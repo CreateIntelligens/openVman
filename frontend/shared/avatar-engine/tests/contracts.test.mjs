@@ -261,6 +261,6 @@ test('a character load that fails mid-speech does not freeze an open mouth', asy
     globalThis.fetch = previous;
     globalThis.cancelAnimationFrame = previousCancel;
   }
-  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0 });
+  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] });
   assert.equal(player.restarted, true, 'the old character keeps playing after a failed switch');
 });

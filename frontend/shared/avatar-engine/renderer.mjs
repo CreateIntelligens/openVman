@@ -18,8 +18,7 @@ void main(){gl_Position=vec4(point.x/90.-1.,1.-point.y/90.,0.,1.);uv=source;dent
 const FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 uv;in float dentalCoverage;in vec2 restUv;flat in int surface;out vec4 color;
-uniform float realTeeth;
-uniform sampler2D skin;uniform sampler2D dental;uniform float exposure;uniform float opening;uniform float reach;uniform float tilt;
+uniform sampler2D skin;uniform sampler2D dental;uniform float exposure;uniform float opening;uniform float reach;uniform float tilt;uniform float sealed;
 uniform vec4 teeth;uniform vec2 lipProbe;uniform vec4 cheekProbes;
 vec3 oral(vec2 p){
   float side=abs(p.x);
@@ -43,51 +42,68 @@ vec3 oral(vec2 p){
   float tongueTop=lowerEdge-.012-.35*max(0.,lowerEdge-teeth.x)+.05*side*side;
   float tongue=smoothstep(tongueTop-.02,tongueTop+.03,p.y)*(1.-side*side);
   vec3 col=mix(back,lip*vec3(.64,.38,.38)*(.55+.45*depth),tongue*.85);
-  vec3 enamel=vec3(.97,.94,.88)*mix(vec3(1.),skinTint,.25)*light;
+  vec3 enamel=vec3(.72,.69,.64)*mix(vec3(1.),skinTint,.3)*light;
   // Crowns separate at the biting edge and merge towards the gum, so grooves fade
   // away from it instead of ruling a straight line through every tooth.
   float lowerEdgeNear=1.-smoothstep(lowerEdge+.006,lowerEdge+.05,p.y);
-  float lowerBody=mix(1.,crown.b,.3+.7*lowerEdgeNear);
-  // Teeth are always solid; how much shows is decided by the lips parting over them,
-  // so they are uncovered from under the lip instead of fading in from transparent.
+  // Grooves run the height of the crown, softly, and the biting edge catches more light
+  // than the root, as the original's lower row does.
+  // Only a hint of each gap: evenly ruled dark gaps read as a fence of false teeth.
+  float lowerBody=mix(1.,pow(crown.b,1.2),.75)*mix(1.18,.74,smoothstep(lowerEdge,lowerEdge+.09,p.y));
+  // Teeth are solid; how much shows is decided by the lips parting over them, so they
+  // are uncovered from under the lip instead of fading in. Only a slit too narrow to
+  // show them is drawn as the lips' crease (below).
   float showTeeth=1.;
   float lowerTeeth=showTeeth*smoothstep(lowerEdge-.009,lowerEdge+.009,p.y)*(1.-smoothstep(.62,.95,side));
   // Shaded enamel falls towards the person's warm oral tone, not towards grey.
   vec3 shaded=lip*vec3(.36,.24,.24);
-  col=mix(col,mix(shaded,enamel*lowerBody*mix(1.,.92,lowerEdgeNear),.3+.66*depth),lowerTeeth*.95);
+  col=mix(col,mix(shaded,enamel*lowerBody,.3+.66*depth),lowerTeeth*.95);
   float upperEdge=teeth.x+seam-.02*side*side-(1.-crown.g)*.01;
   // Upper teeth overlap the lower row and shade it, which keeps closed rows legible.
-  col*=1.-.4*(1.-smoothstep(0.,.024,p.y-upperEdge));
+  // Kept faint: a strong band here ran across every tooth like a brace wire.
+  col*=1.-.15*(1.-smoothstep(0.,.024,p.y-upperEdge));
   float upperEdgeNear=smoothstep(upperEdge-.05,upperEdge-.006,p.y);
-  float upperBody=mix(1.,crown.r,.3+.7*upperEdgeNear);
+  // Shallow gaps between crowns; deep ones read as brackets.
+  float upperBody=mix(1.,crown.r,.15+.35*upperEdgeNear);
   float upperTeeth=showTeeth*(1.-smoothstep(upperEdge-.009,upperEdge+.009,p.y))*(1.-smoothstep(.54,.9,side));
   float shadow=mix(.45,1.,smoothstep(0.,.07,p.y-(teeth.w+seam)));
   float upperDepth=1.-smoothstep(.14,.84,side);
   col=mix(col,mix(shaded,enamel*upperBody,(.26+.62*upperDepth)*shadow),upperTeeth*.9);
   float rim=smoothstep(0.,.14,dentalCoverage);
-  return mix(lip*vec3(.46,.28,.29),col,rim);
+  // The opening's edge falls to near black, as the original's does; a lip-red edge
+  // outlined the opening like lip liner. Shut lips only meet in a shaded crease: a
+  // black edge there ruled a hard line from corner to corner.
+  vec3 crease=lip*vec3(.8,.6,.6);
+  vec3 edge=mix(crease,lip*vec3(.32,.17,.17),smoothstep(.012,.05,opening));
+  // Until the lips actually part the whole slit is that crease, its middle included.
+  // Over the teeth the lip meets enamel, not a dark gap; a black edge there drew an
+  // outline round every row.
+  edge=mix(edge,col,.55*max(lowerTeeth,upperTeeth));
+  return mix(crease,mix(edge,col,rim),smoothstep(.006,.025,opening));
 }
 void main(){
-  // The video's own real teeth, sampled from where they rest in the frame.
-  if(surface>=3){color=vec4(texture(skin,uv).rgb,realTeeth);return;}
   vec4 mapped;
   if(surface==0){
     // MSAA can evaluate just outside a triangle, so this ramp must tolerate overshoot.
     float wet=clamp(restUv.x,0.,1.);
     // Only the wet inner rim darkens; shading the whole lip dulled it while talking.
     mapped=texture(skin,uv);mapped.rgb*=1.-.14*exposure*pow(wet,6.);
+    // Lips shut over a smile meet in a soft shaded crease, as the original's do.
+    mapped.rgb*=1.-vec3(.1,.16,.16)*sealed*(1.-exposure)*pow(wet,10.);
     // The lip rolls into the mouth rather than ending at a cut edge; the last sliver
     // falls towards the interior so the opening is as soft as the face around it.
     // A wide, gentle gradient: a narrow one drew a hairline that read as a crack.
     float rolled=smoothstep(.55,1.,wet)*exposure*.5;
-    mapped.rgb=mix(mapped.rgb,texture(skin,lipProbe).rgb*vec3(.46,.28,.29),rolled*.72);
+    mapped.rgb=mix(mapped.rgb,texture(skin,lipProbe).rgb*vec3(.24,.11,.11),rolled*.72);
     mapped.a*=clamp(restUv.y,0.,1.);
   }else{
     vec4 seam=texture(skin,restUv);
     // Past the unzipped part the lips still touch, so the video's own seam stays: the
     // opening grows out from the middle instead of appearing as a full-width line.
     float parted=1.-smoothstep(reach-.14,reach+.04,abs(uv.x));
-    mapped=vec4(mix(seam.rgb,oral(uv),parted*smoothstep(0.,.14,dentalCoverage)),1.);
+    // oral() already fades its rim to the lip's shadow; fading again to the seam here
+    // left a pale ring of resting lip colour round the opening, like a pasted-in hole.
+    mapped=vec4(mix(seam.rgb,oral(uv),parted),1.);
   }
   color=mapped;
 }`;
@@ -133,7 +149,7 @@ export class SurfaceRenderer {
       this.skin = this.texture(180, 180, null);
       this.dental = this.texture(...asset.atlasSize, asset.teeth);
       this.locations = Object.fromEntries(
-        ['skin', 'dental', 'exposure', 'opening', 'reach', 'tilt', 'teeth', 'lipProbe', 'cheekProbes', 'realTeeth']
+        ['skin', 'dental', 'exposure', 'opening', 'reach', 'tilt', 'sealed', 'teeth', 'lipProbe', 'cheekProbes']
           .map(name => [name, g.getUniformLocation?.(this.program, name)]),
       );
     } catch (error) {
@@ -171,7 +187,7 @@ export class SurfaceRenderer {
     g.uniform1f(at.opening, dental.opening);
     g.uniform1f(at.reach, dental.reach);
     g.uniform1f(at.tilt, dental.tilt);
-    g.uniform1f(at.realTeeth, geometry.realTeeth ?? 0);
+    g.uniform1f(at.sealed, dental.sealed ?? 0);
     g.uniform4f(at.teeth, dental.upperEdge, dental.lowerEdge, dental.bend, dental.upperLip);
     g.uniform2f(at.lipProbe, dental.lipProbe[0], dental.lipProbe[1]);
     g.uniform4f(at.cheekProbes, dental.cheekProbes[0], dental.cheekProbes[1],
@@ -182,16 +198,6 @@ export class SurfaceRenderer {
     if (!geometry.neutral) {
       g.bufferData(g.ARRAY_BUFFER, geometry.cavity, g.DYNAMIC_DRAW);
       g.drawArrays(g.TRIANGLE_FAN, 0, geometry.cavity.length / 7);
-      if (geometry.realTeeth > 0) {
-        // Blend colour only; the cavity's coverage alpha stays as it was.
-        g.enable(g.BLEND); g.blendFuncSeparate(g.SRC_ALPHA, g.ONE_MINUS_SRC_ALPHA, g.ZERO, g.ONE);
-        g.bufferData(g.ARRAY_BUFFER, geometry.restCavity, g.DYNAMIC_DRAW);
-        // Two strips: the fixed upper teeth, then the lower teeth carried by the jaw.
-        const strip = geometry.restCavity.length / 7 / 2;
-        g.drawArrays(g.TRIANGLE_STRIP, 0, strip);
-        g.drawArrays(g.TRIANGLE_STRIP, strip, strip);
-        g.disable(g.BLEND);
-      }
       g.bufferData(g.ARRAY_BUFFER, geometry.skin, g.DYNAMIC_DRAW);
       g.drawElements(g.TRIANGLES, this.asset.indices.length, g.UNSIGNED_INT, 0);
     }

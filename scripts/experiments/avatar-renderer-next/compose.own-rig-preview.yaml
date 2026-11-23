@@ -1,7 +1,7 @@
 # 比較頁獨立站台：正式容器每次換版都會清掉寫進去的檔案，這裡不受 watchtower 影響。
 services:
   preview:
-    image: nginx:1.27-alpine
+    image: nginx:1.31.9-alpine
     container_name: openvman-own-rig-preview
     restart: unless-stopped
     ports:

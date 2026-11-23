@@ -41,8 +41,9 @@ def test_contours_preserve_fractional_positions_and_square_bounds(landmarks):
     restored = restored * (right - left) / 180 + [left, top]
     np.testing.assert_allclose(restored, landmarks[list(video_lips.OUTER_LIP)])
     assert not np.equal(np.floor(restored), restored).all()
-    # Only the lips and one face-scale number leave the tracker, never face landmarks.
-    assert set(frame) == {"region", "outer", "inner", "eyeSpan"}
+    # The lips, one face-scale number and the face around the mouth leave the tracker.
+    assert set(frame) == {"region", "outer", "inner", "eyeSpan", "face"}
+    assert len(frame["face"]) == 2 * video_lips.FACE_POINTS
 
 
 @pytest.mark.parametrize("shape", [(0, 2), (468, 3), (415, 2), (936,)])
@@ -286,3 +287,143 @@ def test_eye_span_is_reported_in_the_same_local_units(landmarks):
     frame = video_lips.contours_from_landmarks(landmarks, 320, 240)
     side = frame["region"][2] - frame["region"][0]
     assert frame["eyeSpan"] == pytest.approx(120 * video_lips.LOCAL_SIZE / side)
+
+
+def _mouth_frame(landmarks, inside):
+    """Skin, lip-red inside the fixture's outer ellipse, `inside` within the inner one."""
+    ys, xs = np.mgrid[0:240, 0:320] + 0.5
+    frame = np.empty((240, 320, 3), np.uint8)
+    frame[:] = (230, 190, 170)
+    frame[((xs - 160) / 30) ** 2 + ((ys - 120) / 10) ** 2 < 1] = (200, 90, 90)
+    inside(frame, ((xs - 160) / 25) ** 2 + ((ys - 120) / 4) ** 2 < 1)
+    return frame
+
+
+def test_shut_lips_drawn_open_by_the_tracker_meet_on_their_crease(landmarks):
+    # A full, smiling mouth that is shut: lip all the way through, one thin crease.
+    def crease(frame, _inner):
+        frame[121:123, 135:186] = (110, 50, 50)
+
+    refined = video_lips.refine_inner_lips(landmarks, _mouth_frame(landmarks, crease))
+    inner = refined[list(video_lips.INNER_LIP)]
+    for upper, lower in video_lips.INNER_PAIRS:
+        assert np.allclose(inner[upper], inner[lower])
+    assert abs(inner[5][1] - 122) < 1
+    # Corners and everything else stay as measured.
+    assert np.allclose(inner[[0, 10]], landmarks[list(video_lips.INNER_LIP)][[0, 10]])
+    unchanged = np.ones(len(landmarks), bool)
+    unchanged[list(video_lips.INNER_LIP)] = False
+    assert np.array_equal(refined[unchanged], landmarks[unchanged])
+
+
+@pytest.mark.parametrize("colour", [(240, 235, 225), (40, 20, 20)], ids=["teeth", "dark"])
+def test_a_mouth_showing_teeth_or_its_inside_keeps_the_measured_line(landmarks, colour):
+    def opening(frame, inner):
+        frame[inner] = colour
+
+    refined = video_lips.refine_inner_lips(landmarks, _mouth_frame(landmarks, opening))
+    assert np.array_equal(refined, landmarks)
+
+
+def test_without_a_frame_the_measured_line_is_kept(landmarks):
+    assert np.array_equal(video_lips.refine_inner_lips(landmarks, None), landmarks)
+
+
+def test_a_clip_holds_its_shut_line_still_and_ignores_one_flickering_frame(landmarks):
+    def crease(frame, _inner):
+        frame[121:123, 135:186] = (110, 50, 50)
+
+    def teeth(frame, inner):
+        frame[inner] = (240, 235, 225)
+
+    shut, open_ = _mouth_frame(landmarks, crease), _mouth_frame(landmarks, teeth)
+    clip = [shut, shut, shut, open_, shut, shut, shut]
+    track = [landmarks.copy() for _ in clip]
+    refined = video_lips.refine_inner_track(
+        track, [video_lips.measure_inner_creases(points, rgb) for points, rgb in zip(track, clip)],
+    )
+    inner = [points[list(video_lips.INNER_LIP)] for points in refined]
+    # The lone open frame is outvoted by its neighbours and closes with them.
+    for frame in inner:
+        for upper, lower in video_lips.INNER_PAIRS:
+            assert np.allclose(frame[upper], frame[lower])
+    assert max(abs(frame[5][1] - inner[0][5][1]) for frame in inner) < 0.2
+
+
+def test_a_clip_that_stays_open_keeps_every_measured_frame(landmarks):
+    def teeth(frame, inner):
+        frame[inner] = (240, 235, 225)
+
+    clip = [_mouth_frame(landmarks, teeth)] * 5
+    track = [landmarks.copy() for _ in clip]
+    refined = video_lips.refine_inner_track(
+        track, [video_lips.measure_inner_creases(points, rgb) for points, rgb in zip(track, clip)],
+    )
+    assert all(np.array_equal(points, landmarks) for points in refined)
+
+
+def test_a_clip_mostly_showing_teeth_is_left_as_measured(landmarks):
+    def crease(frame, _inner):
+        frame[121:123, 135:186] = (110, 50, 50)
+
+    def teeth(frame, inner):
+        frame[inner] = (240, 235, 225)
+
+    shut, open_ = _mouth_frame(landmarks, crease), _mouth_frame(landmarks, teeth)
+    clip = [open_] * 8 + [shut] * 3 + [open_] * 4
+    track = [landmarks.copy() for _ in clip]
+    refined = video_lips.refine_inner_track(
+        track, [video_lips.measure_inner_creases(points, rgb) for points, rgb in zip(track, clip)],
+    )
+    assert all(np.array_equal(points, landmarks) for points in refined)
+
+
+def test_each_frame_is_read_against_its_own_points(tmp_path, monkeypatch, landmarks):
+    # The tracker pulls frames lazily; every measurement must see the frame its
+    # points came from, not the first or the next one.
+    video = tmp_path / "01.webm"
+    video.write_bytes(b"own-video")
+    normalized = [SimpleNamespace(x=p[0] / 320, y=p[1] / 240) for p in landmarks]
+
+    class Detector:
+        def __init__(self, **options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def process(self, rgb):
+            return SimpleNamespace(multi_face_landmarks=[SimpleNamespace(landmark=normalized)])
+
+    frames = [np.full((240, 320, 3), index * 10, dtype=np.uint8) for index in range(5)]
+    seen = []
+    measure = video_lips.measure_inner_creases
+
+    def recording(points, rgb):
+        seen.append(int(rgb[0, 0, 0]))
+        return measure(points, rgb)
+
+    monkeypatch.setitem(sys.modules, "mediapipe", SimpleNamespace(
+        solutions=SimpleNamespace(face_mesh=SimpleNamespace(FaceMesh=Detector))))
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda *args: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter(frames))
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {"package": "mediapipe"})
+    monkeypatch.setattr(video_lips, "measure_inner_creases", recording)
+    payload = video_lips.generate_video_lips(video)
+    assert len(payload["frames"]) == 5
+    assert seen == [0, 10, 20, 30, 40]
+
+
+def test_teeth_in_grey_footage_still_read_as_open(landmarks):
+    # No lip red to compare against: teeth are told apart by being brighter.
+    ys, xs = np.mgrid[0:240, 0:320] + 0.5
+    frame = np.empty((240, 320, 3), np.uint8)
+    frame[:] = (190, 190, 190)
+    frame[((xs - 160) / 30) ** 2 + ((ys - 120) / 10) ** 2 < 1] = (140, 140, 140)
+    frame[((xs - 160) / 25) ** 2 + ((ys - 120) / 4) ** 2 < 1] = (240, 240, 240)
+    opened, _ = video_lips.measure_inner_creases(landmarks, frame)
+    assert opened >= video_lips.OPEN_PAIRS
+    assert np.array_equal(video_lips.refine_inner_lips(landmarks, frame), landmarks)

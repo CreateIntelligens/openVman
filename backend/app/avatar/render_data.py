@@ -83,6 +83,10 @@ def _size(value: Any) -> list[int]:
     return value
 
 
+# Every MediaPipe FaceMesh point, xy, in the frame's local units (avatar-pipeline video_lips.py).
+FACE_VALUES = 936
+
+
 def validate_render_data(payload: Any) -> dict:
     if not isinstance(payload, dict):
         raise RenderDataError(ERROR_MESSAGE)
@@ -148,6 +152,13 @@ def _validate_video_geometry(payload: dict) -> dict:
             if not 1 <= eye_span <= 4 * 180:
                 raise RenderDataError(ERROR_MESSAGE)
             clean["eyeSpan"] = eye_span
+        # Optional whole-face points in local units; the forehead and jaw reach well
+        # beyond the mouth crop.
+        if "face" in frame:
+            face = _numbers(frame["face"], FACE_VALUES)
+            if any(not -540 <= value <= 720 for value in face):
+                raise RenderDataError(ERROR_MESSAGE)
+            clean["face"] = face
         clean_frames.append(clean)
     result = {
         "schema": "openvman.render.v2",

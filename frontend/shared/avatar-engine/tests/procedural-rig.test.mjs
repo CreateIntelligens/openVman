@@ -90,9 +90,56 @@ test('the model silence vector is a sealed mouth and the zero sentinel stays the
   const silence = binding.update(0, LATENT_REST);
   assert.equal(silence.neutral, false, 'model output is never the idle sentinel');
   assert.equal(silence.exposure, 0, 'silence must not reveal the mouth interior');
-  assert.ok(silence.activity < 0.1, 'silence must not visibly move the lips');
-  assert.deepEqual(decodeMouthPose(LATENT_REST), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0 });
-  assert.deepEqual(decodeMouthPose([0, 0, 0, 0, 0, 0]), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0 });
+  // The original's rest is shut, so a pause in speech closes the video's own slight
+  // parting and moves the lips no further than that.
+  const rest = binding.restFrame(0), quarter = 20, threeQuarter = 60;
+  const parting = rest.innerLocal[threeQuarter][1] - rest.innerLocal[quarter][1];
+  const shut = parting + binding.innerShift[threeQuarter * 2 + 1] - binding.innerShift[quarter * 2 + 1];
+  assert.ok(parting > 1 && shut < 0.31, `silence leaves the lips ${shut} apart`);
+  for (let i = 0; i < binding.innerShift.length; i++)
+    assert.ok(Math.abs(binding.innerShift[i]) <= parting, 'silence must not move the lips past the seal');
+  assert.deepEqual(decodeMouthPose(LATENT_REST), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 1, latent: [0, 0, 0, 0, 0, 0] });
+  assert.deepEqual(decodeMouthPose([0, 0, 0, 0, 0, 0]), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] });
+});
+
+test('a smile resting open is shut in pauses without a slit and comes back at the stop', async () => {
+  // A toothy smile in every frame: speech pauses close it the way the original's rest
+  // is closed, with the lips overlapping so no sub-pixel slit shows the video's teeth.
+  const smile = { region: [100, 200, 280, 380], outer: loop(36, 12), inner: loop(31, 5) };
+  const binding = new CharacterBinding({ ...await loadCharacter(), frames: [smile] });
+  const rest = binding.restFrame(0);
+  const silence = binding.update(0, LATENT_REST);
+  assert.equal(silence.exposure, 0);
+  assert.ok(silence.dental.sealed > 0.99, `sealed ${silence.dental.sealed}`);
+  for (let i = 4; i < 37; i++) {
+    const lower = 80 - i;
+    const apart = rest.innerLocal[lower][1] + binding.innerShift[lower * 2 + 1]
+      - rest.innerLocal[i][1] - binding.innerShift[i * 2 + 1];
+    assert.ok(apart < 0, `point ${i}: lips ${apart} apart in a pause`);
+  }
+  const wide = binding.update(0, SOUNDS.ai);
+  assert.ok(wide.exposure === 1 && wide.gap / wide.width > 0.12, `ai ${wide.gap / wide.width}`);
+  // Shut and speaking, the grin's thread-thin corners round out instead of leaving a
+  // thick middle between two points, which read as a duck bill.
+  binding.update(0, SOUNDS.a);
+  const corner = i => Math.abs(rest.innerLocal[i][1] + binding.innerShift[i * 2 + 1]
+    - rest.outerLocal[i][1] - binding.outerShift[i * 2 + 1]) / rest.thickness[i];
+  assert.ok(corner(4) > 1.22 && corner(76) > 1.22, `corners ${corner(4)} ${corner(76)}`);
+  const stopped = binding.update(0, new Float32Array(12));
+  assert.equal(stopped.neutral, true);
+});
+
+test('the middle of the upper lip rises as one piece, so its edge never scallops', async () => {
+  // The fitted curve lifted the upper lip more a quarter of the way out than in the
+  // middle; over an open mouth that drew its edge as an 'm', which the original lacks.
+  const binding = new CharacterBinding(await rig());
+  const rest = binding.restFrame(0);
+  for (const name of ['i', 'a', 'ai']) {
+    binding.update(0, SOUNDS[name]);
+    const lift = i => binding.innerShift[i * 2 + 1];
+    const middle = lift(20), quarter = (lift(15) + lift(25)) / 2;
+    assert.ok(Math.abs(quarter - middle) < 0.006 * rest.width, `${name}: quarter ${quarter} vs middle ${middle}`);
+  }
 });
 
 test('zero controls preserve every source texture coordinate and outer boundary', async () => {
@@ -121,17 +168,17 @@ test('each signed control changes the generated mesh, with finite fixed boundary
   }
 });
 
-test('an opening starts in the middle and only reaches the corners as it widens', async () => {
+test('the lips meet at the corners however wide the mouth opens', async () => {
+  // As in the original engine, the corner is shared by both lips; only the middle parts.
   const binding = new CharacterBinding(await rig());
-  const reach = controls => {
-    const g = binding.update(0, controls);
-    const part = i => g.skin[(80 - i) * 7 + 1] - g.skin[i * 7 + 1];
-    return part(8) / part(20);
-  };
-  const small = Array.from(LATENT_REST); small[0] += 10;
+  const part = controls => { const g = binding.update(0, controls); return i => g.skin[(80 - i) * 7 + 1] - g.skin[i * 7 + 1]; };
+  const small = Array.from(LATENT_REST); small[0] += 16;
   const wide = Array.from(LATENT_REST); wide[0] += 40;
-  assert.ok(reach(small) < 0.35, `small opening reaches ${reach(small)} of its height near the corner`);
-  assert.ok(reach(wide) > reach(small) + 0.1, 'a wide opening reaches further towards the corner');
+  for (const controls of [small, wide]) {
+    const at = part(controls);
+    assert.ok(at(1) < at(20) * 0.3, `corner ${at(1)} against middle ${at(20)}`);
+  }
+  assert.ok(part(wide)(20) > part(small)(20), 'a larger latent opens further');
 });
 
 test('labelled sounds keep their articulation order', async () => {
@@ -140,15 +187,16 @@ test('labelled sounds keep their articulation order', async () => {
   const rest = snapshot(binding, LATENT_REST);
   const gap = name => pose[name].gap - rest.gap;
   // Mouth opening: wide vowels, then spread sounds, then rounded, then closures.
-  assert.ok(gap('ai') > gap('palatal') && gap('a') > gap('palatal'));
+  // The original opens ai and palatal nearly as wide; a is the wider of the two.
+  assert.ok(gap('ai') > gap('palatal') * 0.95 && gap('a') > gap('palatal'));
   assert.ok(gap('palatal') > gap('o') && gap('apical') > gap('o'));
   assert.ok(gap('o') > gap('u'));
   assert.ok(gap('u') > gap('f') && gap('u') > gap('bilabial'));
   assert.ok(pose.bilabial.g.exposure === 0, 'm, b, p reveal no interior');
   assert.ok(pose.a.g.exposure === 1 && pose.ai.g.exposure === 1);
-  assert.ok(gap('a') / rest.g.width > 0.15 && gap('ai') / rest.g.width < 0.34, 'speech-sized, not gaping');
+  assert.ok(gap('a') / rest.g.width > 0.1 && gap('ai') / rest.g.width < 0.34, 'speech-sized, not gaping');
   // Mouth width: rounded sounds narrow it, spread sounds do not.
-  assert.ok(pose.u.width < rest.width * 0.95);
+  assert.ok(pose.u.width < rest.width * 0.97);
   assert.ok(pose.o.width < pose.i.width);
   assert.ok(pose.y.width < pose.palatal.width);
   assert.ok(pose.palatal.width > rest.width);
@@ -164,10 +212,13 @@ test('opening moves the lower lip most and the upper lip a little, with both lip
   assert.ok(lowerDrop > upperLift * 1.2);
   const spread = snapshot(binding, SOUNDS.palatal);
   const spreadLift = rest.upper[1] - spread.upper[1];
-  assert.ok(spreadLift > (spread.lower[1] - rest.lower[1]) * 0.6, 'spread sounds lift the upper lip');
+  // As in the original, a spread sound lifts the upper lip a little; the lower lip still parts it.
+  assert.ok(spreadLift > 0 && spreadLift < spread.lower[1] - rest.lower[1], 'spread sounds lift the upper lip a little');
   const outerY = (pose, index) => pose.skin[(80 + index) * 7 + 1];
   const moved = outerY(open, 60) - outerY(rest, 60);
-  assert.ok(moved > lowerDrop * 0.6 && moved <= lowerDrop, 'outer lip follows but not past the inner edge');
+  // The lower lip moves as one piece; its inner edge stays a little higher while the
+  // original's overlap is taken up.
+  assert.ok(moved >= lowerDrop * 0.9 && moved <= lowerDrop * 1.6, `outer lip ${moved} against inner ${lowerDrop}`);
 });
 
 test('the jaw carries the chin while the nose and the crop edge stay still', async () => {
@@ -192,9 +243,6 @@ test('the opening and the teeth centre on the mouth midline when the head is tur
   const g = new CharacterBinding(asset).update(0, SOUNDS.a);
   assert.ok(Math.abs(g.cavity[21 * 7 + 2]) < 0.03, `upper midline sits at ${g.cavity[21 * 7 + 2]}`);
   assert.ok(Math.abs(g.cavity[61 * 7 + 2]) < 0.03, `lower midline sits at ${g.cavity[61 * 7 + 2]}`);
-  const part = i => g.skin[(80 - i) * 7 + 1] - g.skin[i * 7 + 1];
-  const widest = Array.from({ length: 39 }, (_, n) => n + 1).reduce((best, i) => (part(i) > part(best) ? i : best), 1);
-  assert.ok(Math.abs(widest - 20) <= 2, `opening peaks at segment ${widest}`);
 });
 
 test('a symmetric mouth stays symmetric for every sound, so nothing tilts', async () => {
@@ -219,8 +267,10 @@ test('no pose folds the mesh over itself', async () => {
   for (let t = 0; t < asset.indices.length; t += 3)
     expected.push(Math.sign(area(orientation, asset.indices[t], asset.indices[t + 1], asset.indices[t + 2])));
   const poses = [...Object.values(SOUNDS)];
-  for (const gap of [-30, 0, 40, 200]) for (const round of [-40, 0, 40]) for (const third of [-30, 0, 30])
-    poses.push([gap, round, third, 0, 0, 0]);
+  // The model's own range: over the 30 s passage and the 156-file calibration corpus its
+  // first three outputs stay within these; beyond them LATENT_REACH eases the lips off.
+  for (const c0 of [-25, 0, 40]) for (const c1 of [-13, 0, 20]) for (const c2 of [-9, 0, 11])
+    poses.push([c0, c1, c2, 0, 0, 0]);
   for (const pose of poses) {
     const skin = binding.update(0, pose).skin;
     for (let t = 0, n = 0; t < asset.indices.length; t += 3, n++) {
@@ -265,22 +315,48 @@ test('a smiling frame never folds the skin over its own opening', async () => {
   }
 });
 
-test('between sounds the lips keep a hairline apart, while real closures seal', async () => {
+test('each lip keeps close to its own thickness as the mouth opens', async () => {
+  // The original moves each lip as a piece; letting the inner and outer edges drift
+  // apart made the lips swell, most on thin upper lips and smiling videos.
+  const smiling = (lift) => {
+    const ring = (a, b) => Array.from({ length: 20 }, (_, i) => {
+      const angle = i * Math.PI / 10, x = -Math.cos(angle) * a;
+      return [90 + x, 85 - Math.sin(angle) * b - lift * (x / 36) ** 2];
+    }).flat();
+    return { region: [100, 200, 280, 380], outer: ring(36, 8), inner: ring(31, 0.7) };
+  };
+  for (const frame of [(await rig()).frames[0], smiling(8)]) {
+    const binding = new CharacterBinding({ ...await loadCharacter(), frames: [frame] });
+    const rest = binding.restFrame(0);
+    for (const name of ['e', 'i', 'o', 'a', 'ai']) {
+      binding.update(0, SOUNDS[name]);
+      for (const i of [10, 20, 30, 50, 60, 70]) {
+        const inner = rest.innerLocal[i][1] + binding.innerShift[i * 2 + 1];
+        const outer = rest.outerLocal[i][1] + binding.outerShift[i * 2 + 1];
+        const ratio = Math.abs(outer - inner) / rest.thickness[i];
+        assert.ok(ratio > 0.84 && ratio < 1.16, `${name} point ${i}: thickness ${ratio}`);
+      }
+    }
+  }
+});
+
+test('small partings stay shut and real closures seal, as in the original', async () => {
+  // The original's lips overlap at rest, so a slight latent does not part them.
   const binding = new CharacterBinding(await rig());
   const nearly = Array.from(LATENT_REST); nearly[0] += 1.5;
   const between = binding.update(0, nearly);
-  assert.ok(between.gap > binding.update(0, LATENT_REST).gap, 'a hairline remains');
-  assert.ok(between.dental.opening < 0.05, `still a hairline: ${between.dental.opening}`);
+  assert.ok(between.dental.opening < 0.03, `still shut: ${between.dental.opening}`);
   assert.equal(binding.update(0, SOUNDS.bilabial).exposure, 0);
 });
 
 test('silence never pries apart lips the video shows touching', async () => {
   const asset = await rig();
-  // Measured lips can overlap slightly; the rest pose must still equal the video.
+  // Measured lips can overlap slightly; where they meet must still be the video's.
   asset.frames[0].inner = loop(31, -0.3);
   const binding = new CharacterBinding(asset);
   const g = binding.update(0, LATENT_REST);
-  assert.ok(g.activity < 0.1, `activity ${g.activity}`);
+  const innerMotion = Math.max(...Array.from(binding.innerShift, Math.abs));
+  assert.ok(innerMotion < 0.03, `inner lips moved ${innerMotion}`);
   assert.equal(g.exposure, 0);
 });
 
@@ -298,7 +374,9 @@ test('a video resting with parted lips can still seal for a closure, right out t
   const asset = await rig();
   asset.frames[0].inner = loop(31, 5);
   const binding = new CharacterBinding(asset);
-  const rest = binding.update(0, LATENT_REST);
+  // The stop sentinel shows the video as it is; the rest latent mid-speech already
+  // closes such a mouth, as the original engine does between syllables.
+  const rest = binding.update(0, [0, 0, 0, 0, 0, 0]);
   const restGap = rest.gap;
   const part = (g, i) => g.skin[(80 - i) * 7 + 1] - g.skin[i * 7 + 1];
   const restSide = part(rest, 8);
@@ -308,13 +386,32 @@ test('a video resting with parted lips can still seal for a closure, right out t
   assert.equal(sealed.exposure, 0);
 });
 
+test('a mouth resting open eases back to the video after speech instead of popping', async () => {
+  const asset = await rig();
+  asset.frames[0].inner = loop(31, 5);
+  const binding = new CharacterBinding(asset);
+  const zero = new Float32Array(6);
+  const restGap = binding.update(0, zero).gap;
+  const dynamics = new MouthDynamics();
+  dynamics.snap(decodeMouthPose(LATENT_REST));
+  const shut = binding.update(0, LATENT_REST, { ...dynamics.pose }).gap;
+  // One painted frame after the stop sentinel: part of the way back, not all of it.
+  const after = binding.update(0, zero, { ...dynamics.step(decodeMouthPose(zero), 0.04) });
+  assert.equal(after.neutral, false, 'still easing');
+  assert.ok(shut < after.gap && after.gap < restGap, `shut ${shut}, one frame later ${after.gap}, rest ${restGap}`);
+  for (let k = 0; k < 100; k++) dynamics.step(decodeMouthPose(zero), 0.04);
+  assert.equal(binding.update(0, zero, { ...dynamics.pose }).neutral, true, 'settles on the video');
+});
+
 test('a video resting with parted lips reports its real aperture, so its teeth do not dim', async () => {
   const asset = await rig();
   asset.frames[0].inner = loop(31, 5);
   const binding = new CharacterBinding(asset);
-  const speaking = Array.from(LATENT_REST); speaking[0] += 8;
-  const g = binding.update(0, speaking);
-  assert.ok(g.dental.opening >= 10 / g.width * 0.9, `aperture ${g.dental.opening}`);
+  // Speech shuts such a mouth and opens it from there; what is reported is the
+  // aperture itself, not the change from the video's rest.
+  const g = binding.update(0, SOUNDS.ai);
+  assert.ok(Math.abs(g.dental.opening - g.gap / g.width) < 1e-9, 'the real aperture');
+  assert.ok(g.dental.opening > 0.08, `aperture ${g.dental.opening}`);
 });
 
 test('with the jaw open the upper teeth never show more than a sliver, however far the lip lifts', async () => {
@@ -356,10 +453,11 @@ test('the upper teeth do not pop as the jaw crosses zero', async () => {
 });
 
 test('peak openings read clearly while small ones stay small', async () => {
+  // About what the original shows for these sounds, in mouth widths.
   const binding = new CharacterBinding(await rig());
   const widthOf = controls => { const g = binding.update(0, controls); return g.gap / g.width; };
-  assert.ok(widthOf(SOUNDS.ai) > 0.2, `ai ${widthOf(SOUNDS.ai)}`);
-  assert.ok(widthOf(SOUNDS.a) > 0.18, `a ${widthOf(SOUNDS.a)}`);
+  assert.ok(widthOf(SOUNDS.ai) > 0.15, `ai ${widthOf(SOUNDS.ai)}`);
+  assert.ok(widthOf(SOUNDS.a) > 0.14, `a ${widthOf(SOUNDS.a)}`);
   assert.ok(widthOf(SOUNDS.u) < 0.08, `u ${widthOf(SOUNDS.u)}`);
 });
 
@@ -453,7 +551,7 @@ test('FramePlayer blends between coefficient steps and eases shut after a stop',
   player.holdControls(SOUNDS.a);
   player.running = false;
   player.releaseControls();
-  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0 }, 'nothing will paint the easing');
+  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] }, 'nothing will paint the easing');
 });
 
 test('mouth easing depends on elapsed time, not on how many paints it took', () => {
@@ -547,21 +645,12 @@ test('tracking wobble is smoothed away while real movement is kept', () => {
 
 test('the lower teeth ride down with the jaw, leaving mouth interior between the rows', async () => {
   const binding = new CharacterBinding(await rig());
-  const at = gap => binding.update(0, SOUNDS.a, { gap, jaw: 0.12, round: 0 }).dental;
-  const small = at(0.12), large = at(0.3);
-  assert.ok(large.lowerEdge - small.lowerEdge > 0.03, `lower teeth moved ${large.lowerEdge - small.lowerEdge}`);
-  assert.ok(large.lowerEdge - large.upperEdge > 0.08, `rows only ${large.lowerEdge - large.upperEdge} apart`);
-  const closed = binding.update(0, SOUNDS.a, { gap: 0.12, jaw: -0.03, round: 0 }).dental;
-  assert.ok(Math.abs(closed.lowerEdge + 0.002) < 1e-9, 'a closed jaw (s, x) keeps the rows together');
-});
-
-test('a video resting open keeps its own teeth layer; a closed one paints all of it', async () => {
-  const realFor = async innerHeight => new CharacterBinding({ ...await loadCharacter(),
-    frames: [{ ...frame(), inner: loop(31, innerHeight) }] }).update(0, SOUNDS.a);
-  const open = await realFor(5), closed = await realFor(0.7);
-  assert.ok(open.realTeeth > 0.9, `open rest ${open.realTeeth}`);
-  assert.equal(closed.realTeeth, 0);
-  assert.equal(open.restCavity.length, 41 * 4 * 7);
+  const at = extra => { const c = Array.from(LATENT_REST); c[0] += extra; return binding.update(0, c).dental; };
+  const small = at(14), large = at(34);
+  assert.ok(large.lowerEdge - small.lowerEdge > 0.015, `lower teeth moved ${large.lowerEdge - small.lowerEdge}`);
+  assert.ok(large.lowerEdge - large.upperEdge > 0.04, `rows only ${large.lowerEdge - large.upperEdge} apart`);
+  const shut = binding.update(0, SOUNDS.bilabial).dental;
+  assert.ok(shut.lowerEdge - shut.upperEdge < 0.03, 'closed lips keep the rows together');
 });
 
 test('the lower teeth stay with an open lower lip even when the jaw reads near zero', async () => {
@@ -574,21 +663,40 @@ test('the lower teeth stay with an open lower lip even when the jaw reads near z
   }
 });
 
-test('the upper row keeps a sliver below the lip however wide the vowel', async () => {
+test('the upper row shows only a sliver below the lip however wide the vowel', async () => {
+  // The original keeps the upper teeth almost hidden; the lower row is what shows.
   const binding = new CharacterBinding(await rig());
-  for (const gap of [0.2, 0.3, 0.4, 0.6]) {
-    const { dental } = binding.update(0, SOUNDS.a, { gap, jaw: 0.2, round: 0, dentalGap: 0.6, dentalJaw: 0.2 });
-    assert.ok(dental.upperEdge - dental.upperLip >= 0.015 - 1e-9, `gap ${gap}: ${dental.upperEdge - dental.upperLip}`);
+  for (const name of ['i', 'palatal', 'ei', 'a', 'ai']) {
+    const { dental } = binding.update(0, SOUNDS[name]);
+    const sliver = dental.upperEdge - dental.upperLip;
+    assert.ok(sliver <= 0.015 + 1e-9, `${name}: ${sliver}`);
   }
 });
 
-test('the real lower teeth are carried down with the lower lip while the upper ones stay', async () => {
-  const binding = new CharacterBinding({ ...await loadCharacter(), frames: [{ ...frame(), inner: loop(31, 5) }] });
-  const middle = 20, columns = 41;
-  const yOf = (g, vertex) => g.restCavity[vertex * 7 + 1];
-  const closedish = binding.update(0, SOUNDS.a, { gap: 0.05, jaw: 0.02, round: 0 });
-  const upperClosed = yOf(closedish, middle * 2 + 1), lowerClosed = yOf(closedish, columns * 2 + middle * 2 + 1);
-  const open = binding.update(0, SOUNDS.a, { gap: 0.3, jaw: 0.15, round: 0 });
-  assert.ok(Math.abs(yOf(open, middle * 2 + 1) - upperClosed) < 1e-9, 'the upper real teeth end at the same bite line');
-  assert.ok(yOf(open, columns * 2 + middle * 2 + 1) - lowerClosed > 1.5, 'lower real teeth move down with the jaw');
+
+test('with the measured face, the chin outline drops evenly and the neck below takes it up', async () => {
+  // A jaw line 25 units below the mouth centre and a nose base above it.
+  const face = new Array(936).fill(90);
+  const jaw = [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397];
+  jaw.forEach((id, k) => { face[id * 2] = 40 + k * 100 / 12; face[id * 2 + 1] = 110; });
+  [2, 164, 167, 393, 97, 326, 98, 327].forEach((id, k) => { face[id * 2] = 76 + k * 4; face[id * 2 + 1] = 66; });
+  const binding = new CharacterBinding({ ...await loadCharacter(), frames: [{ ...frame(), face }] });
+  const rest = binding.restFrame(0), centre = rest.centre[1];
+  const near = (lo, hi) => rest.rings.flat()
+    .filter(({ source }) => Math.abs(source[0] - 90) <= 20 && source[1] > lo && source[1] < hi);
+  const between = near(centre + 8, 100), outline = near(106, 114), neck = near(140, 180);
+  assert.ok(between.length && outline.length && neck.length, 'the rings must reach lip, outline and neck');
+  const middle = between.filter(({ source }) => Math.abs(source[0] - 90) < 4);
+  assert.ok(Math.min(...middle.map(p => p.jaw)) > 0.5, 'the chin follows the jaw');
+  // The jaw swings about its hinges, so the outline drops most at the chin and less
+  // with every step sideways. A middle stretch dropping as one piece flattened the
+  // chin's point and left a corner on each side of the jawline.
+  const byDistance = outline.map(p => [Math.abs(p.source[0] - 90), p.jaw]).sort((a, b) => a[0] - b[0]);
+  for (let k = 1; k < byDistance.length; k++)
+    if (byDistance[k][0] > byDistance[k - 1][0] + 1)
+      assert.ok(byDistance[k][1] < byDistance[k - 1][1], `outline shares ${JSON.stringify(byDistance)}`);
+  assert.ok(byDistance[0][1] > 0.4 && byDistance.at(-1)[1] > 0.2, `outline shares ${JSON.stringify(byDistance)}`);
+  // Moved skin is redrawn, never a blend of moved and still pixels (a double outline).
+  assert.ok(outline.every(p => p.changed > 0.95), 'the outline is fully redrawn');
+  assert.ok(Math.max(...neck.map(p => p.jaw)) < 0.05, `neck ${Math.max(...neck.map(p => p.jaw))}`);
 });

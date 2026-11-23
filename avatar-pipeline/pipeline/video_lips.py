@@ -32,6 +32,10 @@ INNER_LIP = (
 
 # MediaPipe FaceMesh outer eye corners (right, left).
 OUTER_EYE_CORNERS = (33, 263)
+# Every FaceMesh point is kept, in the same local units, so the renderer can follow
+# this person's own chin, jaw line, folds and nose without regenerating data each
+# time it uses another point. Rounded to 0.01 units, far below a pixel.
+FACE_POINTS = 468
 
 
 def sha256_file(path: Path) -> str:
@@ -56,7 +60,7 @@ def contours_from_landmarks(points, width: int, height: int):
         raise ValueError("Invalid video dimensions")
     values = np.asarray(points, dtype=np.float64)
     if (
-        values.ndim != 2 or values.shape[0] < 416
+        values.ndim != 2 or values.shape[0] < FACE_POINTS
         or values.shape[1] != 2 or not np.isfinite(values).all()
     ):
         raise ValueError("Expected finite measured face xy coordinates")
@@ -85,7 +89,168 @@ def contours_from_landmarks(points, width: int, height: int):
         "outer": local(outer).reshape(-1).tolist(),
         "inner": local(inner).reshape(-1).tolist(),
         "eyeSpan": eye_span * scale,
+        "face": np.round((values[:FACE_POINTS] - top_left) * scale, 2).reshape(-1).tolist(),
     }
+
+
+# Inner-lip pairs (upper, lower) between the two corners, as INNER_LIP positions.
+INNER_PAIRS = tuple((k, 20 - k) for k in range(1, 10))
+# A parting narrower than this share of the mouth width is the shut lips' own crease.
+SEAM_WIDTH = 0.04
+# This many inner pairs showing an opening make the whole mouth open.
+OPEN_PAIRS = 3
+# Frames voting on whether the mouth is open, and the crease's smoothing in frames.
+OPEN_WINDOW = 5
+CREASE_SMOOTHING = 2.5
+# A clip open in at least this share of its frames is left as measured.
+OPEN_CLIP = 0.7
+
+
+def _luma(rgb):
+    return rgb[..., 0] * 0.3 + rgb[..., 1] * 0.59 + rgb[..., 2] * 0.11
+
+
+def _sample(rgb, points):
+    """Bilinear RGB at subpixel points (n, 2), clamped to the frame."""
+    height, width = rgb.shape[:2]
+    x = np.clip(points[:, 0], 0, width - 1.001)
+    y = np.clip(points[:, 1], 0, height - 1.001)
+    x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
+    image = rgb.astype(np.float64)
+    top = image[y0, x0] * (1 - fx) + image[y0, x0 + 1] * fx
+    bottom = image[y0 + 1, x0] * (1 - fx) + image[y0 + 1, x0 + 1] * fx
+    return top * (1 - fy) + bottom * fy
+
+
+def _redness(colour):
+    return (colour[..., 0] - colour[..., 1]) / np.maximum(colour[..., 0], 1)
+
+
+def measure_inner_creases(points, rgb):
+    """Read one frame between each pair of inner lip points.
+
+    FaceMesh often draws a smiling, shut mouth as slightly open, its inner line
+    running through the middle of full lips. Dark mouth or teeth (pale, not
+    lip-red) between a pair is a real opening; only lip with a thin crease means the
+    lips touch there. Returns how many pairs are open and, for each pair that reads
+    shut, where its crease lies relative to the pair's midpoint (NaN otherwise).
+    """
+    values = np.asarray(points, dtype=np.float64)
+    offsets = np.full((len(INNER_PAIRS), 2), np.nan)
+    if rgb is None:
+        return len(INNER_PAIRS), offsets
+    outer = values[list(OUTER_LIP)]
+    inner = values[list(INNER_LIP)]
+    mouth_width = np.linalg.norm(outer[10] - outer[0])
+    steps = 96
+    fractions = np.linspace(0, 1, steps)[:, None]
+    opened_pairs = 0
+    for pair, (upper_k, lower_k) in enumerate(INNER_PAIRS):
+        upper, lower = inner[upper_k], inner[lower_k]
+        span = lower - upper
+        length = np.linalg.norm(span)
+        if not length > 0:
+            offsets[pair] = 0
+            continue
+        # The lips themselves, between each outer edge and its inner line.
+        lip = np.concatenate([
+            _sample(rgb, outer[upper_k] + (upper - outer[upper_k]) * fractions),
+            _sample(rgb, lower + (outer[lower_k] - lower) * fractions),
+        ])
+        lip_luma = np.median(_luma(lip))
+        lip_red = np.median(_redness(lip))
+        colour = _sample(rgb, upper + span * fractions)
+        luma = _luma(colour)
+        dark = luma < 0.6 * lip_luma
+        if lip_red > 0.1:
+            teeth = (luma > 0.6 * lip_luma) & (_redness(colour) < 0.5 * lip_red)
+        else:
+            # Lips with no red to tell them from teeth (grey or pale footage): teeth
+            # are then simply clearly brighter than the lips.
+            teeth = luma > 1.15 * lip_luma
+        if (dark | teeth).sum() * length / (steps - 1) >= SEAM_WIDTH * mouth_width:
+            opened_pairs += 1
+            continue
+        # The darkest line, to a fraction of a sample: whole samples stepped the
+        # crease up and down from frame to frame, and the lip shook with it.
+        darkest = int(np.argmin(luma))
+        position = float(darkest)
+        if 0 < darkest < steps - 1:
+            left, middle, right = luma[darkest - 1:darkest + 2]
+            curve = left - 2 * middle + right
+            if curve > 0:
+                position += 0.5 * (left - right) / curve
+        offsets[pair] = span * (position / (steps - 1) - 0.5)
+    return opened_pairs, offsets
+
+
+def _apply_creases(points, offsets):
+    values = np.array(points, dtype=np.float64)
+    inner_index = np.array(INNER_LIP)
+    for pair, (upper_k, lower_k) in enumerate(INNER_PAIRS):
+        if np.isnan(offsets[pair]).any():
+            continue
+        middle = (values[inner_index[upper_k]] + values[inner_index[lower_k]]) / 2
+        values[inner_index[upper_k]] = middle + offsets[pair]
+        values[inner_index[lower_k]] = middle + offsets[pair]
+    return values
+
+
+def refine_inner_lips(points, rgb):
+    """One frame on its own: shut pairs move onto their crease, corners stay.
+
+    A mouth showing teeth or its inside across several pairs is open: a pair that
+    reads shut there sits on one tooth, and closing it alone would zigzag the line.
+    """
+    opened, offsets = measure_inner_creases(points, rgb)
+    if opened >= OPEN_PAIRS:
+        return np.array(points, dtype=np.float64)
+    return _apply_creases(points, offsets)
+
+
+def refine_inner_track(track, measurements):
+    """Refine a whole clip, so the line holds still from frame to frame.
+
+    Whether the mouth is open is decided by the frames around each one, and each
+    crease is averaged with its neighbours while the mouth stays shut: decided one
+    frame at a time, a smile flickered between open and shut, and the measured
+    crease wandered by a pixel, which shook the upper lip.
+    """
+    count = len(track)
+    opened = np.array([measured[0] >= OPEN_PAIRS for measured in measurements])
+    # A clip that shows its teeth most of the time is an open smile: the few frames
+    # that read shut there are teeth in shadow, and closing them jumped the line.
+    if count and opened.mean() >= OPEN_CLIP:
+        return [np.array(points, dtype=np.float64) for points in track]
+    half = OPEN_WINDOW // 2
+    shut = np.array([
+        opened[max(0, index - half):index + half + 1].mean() < 0.5
+        for index in range(count)
+    ])
+    offsets = np.array([measured[1] for measured in measurements])
+    refined = []
+    for index in range(count):
+        if not shut[index]:
+            refined.append(np.array(track[index], dtype=np.float64))
+            continue
+        # Neighbours in the same shut stretch, weighted by distance in time.
+        start = index
+        while start > 0 and shut[start - 1] and index - start < 3 * CREASE_SMOOTHING:
+            start -= 1
+        end = index
+        while end < count - 1 and shut[end + 1] and end - index < 3 * CREASE_SMOOTHING:
+            end += 1
+        window = offsets[start:end + 1]
+        weights = np.exp(-0.5 * ((np.arange(start, end + 1) - index) / CREASE_SMOOTHING) ** 2)
+        smoothed = np.full((len(INNER_PAIRS), 2), np.nan)
+        for pair in range(len(INNER_PAIRS)):
+            valid = ~np.isnan(window[:, pair, 0])
+            # A frame outvoted to shut borrows its neighbours' crease.
+            if valid.any():
+                smoothed[pair] = (window[valid, pair] * weights[valid, None]).sum(0) / weights[valid].sum()
+        refined.append(_apply_creases(track[index], smoothed))
+    return refined
 
 
 def _video_stream(video: Path):
@@ -279,11 +444,24 @@ def generate_video_lips(video: Path, *, progress=None):
     frames = []
     tracking = {"fullFrameFrames": 0, "roiFrames": 0, "relocations": 0}
     iterator = _rgb_frames(video, width, height)
+    latest = {}
+
+    def remembered():
+        # The tracker yields each frame's points before pulling the next frame, so
+        # the frame kept here is the one those points were measured on.
+        for rgb in iterator:
+            latest["rgb"] = rgb
+            yield rgb
+
+    track, measurements = [], []
     try:
-        measured = _tracked_landmarks(mp, iterator, width, height, tracking)
+        measured = _tracked_landmarks(mp, remembered(), width, height, tracking)
         try:
             for index, points in enumerate(measured):
-                frames.append(contours_from_landmarks(points, width, height))
+                # Each frame is checked as it is measured, so a bad one fails at once.
+                contours_from_landmarks(points, width, height)
+                track.append(points)
+                measurements.append(measure_inner_creases(points, latest.get("rgb")))
                 if progress:
                     progress(index + 1)
         finally:
@@ -292,6 +470,8 @@ def generate_video_lips(video: Path, *, progress=None):
         close = getattr(iterator, "close", None)
         if close is not None:
             close()
+    for points in refine_inner_track(track, measurements):
+        frames.append(contours_from_landmarks(points, width, height))
     if not frames:
         raise ValueError("Video has no decodable frames")
     if sha256_file(video) != video_hash:
@@ -304,7 +484,7 @@ def generate_video_lips(video: Path, *, progress=None):
         "frames": frames,
         "provenance": {
             "videoSha256": video_hash,
-            "generator": "openvman.video-lips.v1",
+            "generator": "openvman.video-lips.v2",
             "implementationSha256": sha256_file(Path(__file__)),
             "detector": _detector_provenance(mp),
             "tracking": tracking,

@@ -109,7 +109,8 @@ PLAY = """async ({url, box, face, start, count, stopAfter}) => {
   await finished;
   clearInterval(logger); native.stop();
   // A stop leaves the player easing shut; give it time, then confirm it reached the source.
-  await new Promise(resolve => setTimeout(resolve, 600));
+  // The speaking weight eases out over about 0.65 s before the frame is the video's own.
+  await new Promise(resolve => setTimeout(resolve, 1000));
   const settled = {stoppedAt, neutral: newer.player.lastGeometry.neutral, controls: Array.from(newer.player.controls),
     liveSources: newer.controller.liveSources.size, state: newer.state, duration: audio.duration,
     scheduledSeconds: audible === null ? null : context.currentTime - audible};
@@ -171,9 +172,15 @@ def grid_sheet(cells, path, columns=4, scale=2):
     sheet.save(path)
 
 
+def zoom_in(page):
+    """The page opens zoomed on the face; only click when it is not."""
+    if page.get_attribute("#close-up", "aria-pressed") != "true":
+        page.click("#close-up")
+
+
 def close_up_drives_both(page):
     """Both columns must keep moving on screen while zoomed, at a desktop column width."""
-    page.click("#close-up")
+    zoom_in(page)
     page.click("#play")
     page.wait_for_function("comparison.native.telemetry.chunks >= 20")
     page.evaluate("""async () => {
@@ -318,7 +325,7 @@ def main():
 
             # Controls and close-up at the widths people actually open this on.
             context, page = fresh({"width": 1400, "height": 1000})
-            page.click("#close-up")
+            zoom_in(page)
             page.wait_for_timeout(300)
             page.screenshot(path=str(args.out / "page-close-up.png"))
             for width in (320, 375, 414, 768):

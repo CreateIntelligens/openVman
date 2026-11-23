@@ -25,7 +25,7 @@ label{display:flex;gap:.5rem;align-items:center}select{font:inherit;padding:.5re
 <p>左邊是原版引擎，右邊是新版。按播放後，兩邊會跟同一句語音對嘴，聲音只播一次。</p>
 <nav aria-label="對照控制">
 <button id="play" disabled>播放 5 秒語音</button><button id="play-long" disabled>播放 30 秒語音</button><button id="stop" disabled>停止</button>
-<button id="neutral" disabled>回到待機動作</button><button id="close-up" disabled aria-pressed="false">放大看臉</button>
+<button id="neutral" disabled>回到待機動作</button><button id="close-up" disabled aria-pressed="true">放大看臉</button>
 <label>人物 <select id="character" disabled><option value="">範例人物</option></select></label>
 </nav>
 <output id="status" role="status">載入中</output>
@@ -101,6 +101,8 @@ try{
  const frameFace=()=>{
   const on=closeUp.getAttribute('aria-pressed')==='true';
   const box=document.querySelector('.view').getBoundingClientRect();
+  // Before layout the view has no size yet; the resize listener frames it later.
+  if(!box.width||!box.height)return;
   const {canvas,player}=newer,[left,top,right,bottom]=player.binding.region(player.videoFrame);
   const fit=Math.min(box.width/canvas.width,box.height/canvas.height);
   const zoom=box.height/((bottom-top)*2.4*fit);
@@ -113,6 +115,8 @@ try{
   frameFace();
  };
  window.addEventListener('resize',frameFace);
+ // The mouth is what this page compares, so it opens framed on the face.
+ frameFace();
  document.querySelector('#neutral').onclick=()=>{
   stop();newer.video.play().then(()=>{newer.player.start();status.textContent='待機動作播放中'}).catch(fail);
  };

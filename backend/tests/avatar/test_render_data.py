@@ -329,3 +329,13 @@ def test_eye_span_face_scale_is_kept_when_valid_and_optional():
         payload["frames"][0]["eyeSpan"] = bad
         with pytest.raises(render_data.RenderDataError):
             render_data.validate_render_data(payload)
+
+
+def test_lower_face_points_are_kept_when_valid():
+    payload = _video_geometry()
+    payload["frames"][0]["face"] = [90.0] * render_data.FACE_VALUES
+    assert render_data.validate_render_data(payload)["frames"][0]["face"] == [90.0] * render_data.FACE_VALUES
+    for bad in ([90.0] * 10, [90.0] * (render_data.FACE_VALUES - 1) + [999.0], "x"):
+        payload["frames"][0]["face"] = bad
+        with pytest.raises(render_data.RenderDataError):
+            render_data.validate_render_data(payload)
