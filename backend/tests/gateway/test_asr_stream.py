@@ -217,6 +217,33 @@ def test_a_garbled_final_is_replaced_by_the_judged_interim(monkeypatch):
     assert client.judged == [("proj-x", "who am i", "OMI")]
 
 
+def test_spaced_chinese_is_tidied_and_does_not_trigger_a_judgement(monkeypatch):
+    # 2026-11-30 dev 實測：Gemini 有時逐字加空格，暫定與定稿只差在空格。
+    client, _ = _client(monkeypatch, judge=lambda interim, final: "不該被問")
+    upstream = ScriptedUpstream([
+        {"interimInputTranscription": {"text": "請問痛風要怎麼控制飲食?"}},
+        {"inputTranscription": {"text": "請 問 痛 風 要 怎 麼 控 制 飲 食 ?"}},
+        {"interimInputTranscription": {"text": "我 想 問 CO2"}},
+        {"inputTranscription": {"text": "我想問 CO2"}},
+        # 同日實測：暫定「我肚子很痛。應該看哪一科？」、定稿只差標點，也不必問。
+        {"interimInputTranscription": {"text": "我肚子很痛。應該看哪一科？"}},
+        {"inputTranscription": {"text": "我肚子很痛，應該看哪一科?"}},
+    ])
+    monkeypatch.setattr(asr_stream.websockets, "connect", lambda *a, **kw: upstream)
+
+    with client.websocket_connect("/api/v1/asr/stream?project_id=proj-x") as ws:
+        assert ws.receive_json() == {"type": "ready"}
+        ws.send_bytes(b"\x01\x00" * 1600)
+        assert ws.receive_json() == {"type": "interim", "text": "請問痛風要怎麼控制飲食?"}
+        assert ws.receive_json() == {"type": "final", "text": "請問痛風要怎麼控制飲食?"}
+        assert ws.receive_json() == {"type": "interim", "text": "我想問 CO2"}
+        assert ws.receive_json() == {"type": "final", "text": "我想問 CO2"}
+        assert ws.receive_json() == {"type": "interim", "text": "我肚子很痛。應該看哪一科？"}
+        assert ws.receive_json() == {"type": "final", "text": "我肚子很痛，應該看哪一科?"}
+
+    assert client.judged == []
+
+
 @pytest.mark.parametrize(
     ("routes", "codes"),
     [

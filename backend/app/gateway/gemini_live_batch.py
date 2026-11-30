@@ -51,18 +51,9 @@ class LiveBatchResult:
     completed_by: str
 
 
-# Live 定稿有時把中文逐字用空格隔開（「請 問 痛 風 ?」），字幕與 Brain 都會照樣收到。
-# 只拿掉中文字之間、中文字與緊接標點之間的空格，英文單字之間的照留。
-_CJK_GAP = re.compile(r"(?<=[　-鿿＀-￯])\s+(?=[　-鿿＀-￯?!,.:;])")
-
-
-def _tidy(text: str) -> str:
-    return _CJK_GAP.sub("", text)
-
-
 def _join_finals(finals: list[str]) -> str:
     joined = ""
-    for text in map(_tidy, finals):
+    for text in map(gemini.tidy_transcript, finals):
         if joined and not (_CJK.match(joined[-1]) and _CJK.match(text[0])):
             joined += " "
         joined += text

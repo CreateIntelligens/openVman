@@ -30,6 +30,7 @@ import logging
 import os
 import threading
 import time
+import unicodedata
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -110,6 +111,19 @@ async def _project_routes(current, project_id: str, requested: str | None) -> li
     except Exception as exc:  # noqa: BLE001 - 查不到分流就用部署預設，不擋收音
         logger.warning("asr stream language routes failed: %s", exc)
         return []
+
+
+def _same_words(interim: str, final: str) -> bool:
+    """True when the two differ only in punctuation, width or spacing.
+
+    Gemini 的暫定與定稿常只差「？／?」「。／，」；這種情況不值得多問 Jev 0.3～0.7 秒。
+    """
+    def words(text: str) -> str:
+        return "".join(
+            ch for ch in unicodedata.normalize("NFKC", text).casefold()
+            if not unicodedata.category(ch).startswith(("P", "Z"))
+        )
+    return words(interim) == words(final)
 
 
 async def _judge_final(project_id: str, routes: list[str], interim: str, final: str) -> str:
@@ -492,7 +506,7 @@ async def asr_stream(websocket: WebSocket) -> None:
                         await websocket.send_json({"type": "interim", "text": text})
                     if text := event.final:
                         final = text.strip()
-                        if last_interim.strip() and last_interim.strip() != final:
+                        if last_interim.strip() and not _same_words(last_interim, final):
                             final = await _judge_final(project_id, routes, last_interim.strip(), final)
                         last_interim = ""
                         await websocket.send_json({"type": "final", "text": final})

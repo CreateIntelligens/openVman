@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 from dataclasses import dataclass
 
 GEMINI_LIVE_URL = (
@@ -88,12 +89,22 @@ def parse_setup_reply(raw: str | bytes) -> bool:
     return "setupComplete" in json.loads(raw)
 
 
+# Live 轉寫有時把中文逐字用空格隔開（「請 問 痛 風 ?」）。只拿掉中文字之間、中文字與緊接
+# 標點之間的空格，英文單字之間的照留。暫定與定稿都處理：只差在空格時，串流就不必多問 Jev
+# 該送哪一個。
+_CJK_GAP = re.compile(r"(?<=[　-鿿＀-￯])\s+(?=[　-鿿＀-￯?!,.:;])")
+
+
+def tidy_transcript(text: str) -> str:
+    return _CJK_GAP.sub("", text)
+
+
 def parse_live_message(raw: str | bytes) -> LiveEvent:
     message = json.loads(raw)
     content = message.get("serverContent") or {}
     return LiveEvent(
-        interim=(content.get("interimInputTranscription") or {}).get("text") or "",
-        final=(content.get("inputTranscription") or {}).get("text") or "",
+        interim=tidy_transcript((content.get("interimInputTranscription") or {}).get("text") or ""),
+        final=tidy_transcript((content.get("inputTranscription") or {}).get("text") or ""),
         generation_complete=bool(
             content.get("generationComplete") or content.get("turnComplete"),
         ),

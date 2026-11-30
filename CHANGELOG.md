@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- **[2026-11-30]** **Gemini 串流辨識也不再逐字加空格，且只差空格時不再多問 Jev**：上一筆只修了批次（gemini-live-batch）；官方前台用 `gemini-live` 串流（`WS /api/v1/asr/stream`）時，暫定與定稿仍會出現「請 問 痛 風 ?」。去空格移到兩條路共用的 `gemini_transcription.parse_live_message`，暫定與定稿都處理。過去兩者只差在空格或標點（「？／?」「。／，」，同日實測三句有兩句如此）也會被當成不同、多問一次 Jev 該送哪個（約 0.3～0.7 秒）；現在比對時忽略空格、標點與全半形（`asr_stream._same_words`），只有字真的不同才問。
+
 - **[2026-11-30]** **gemini-live-batch 的轉寫不再逐字加空格，正式站華語預設改用它**：Gemini Live 的定稿有時把中文逐字用空格隔開（「請 問 痛 風 ?」），原樣出現在字幕、送進 Brain。`backend/app/gateway/gemini_live_batch.py` 現在拿掉中文字之間、中文字與緊接標點之間的空格，英文單字之間照留。正式站 `.env` 同時把預設 ASR 從 Breeze 改成 `ASR_PROVIDER=gemini-live-batch`（刪掉舊名 `WHISPER_PROVIDER`）：11/27 醫院現場華語在吵雜環境經 Breeze 轉出亂碼，華語不需要 Breeze。台語分流仍走專案的台語引擎（預設 Breeze），程式內建預設值不變。dev 實測每句約 1.5～2.4 秒，比 Breeze 多約 1～1.8 秒。
 
 - **[2026-11-30]** **語音辨識吐出亂碼時不再送進對話**：11/27 醫院現場 Breeze 在吵雜環境回了「又得得照��場就算一家…」，原樣送給 Brain 當成使用者的話。`POST /api/v1/asr/transcribe` 與 `/api/v1/asr/preview` 現在遇到辨識結果含 U+FFFD（引擎亂吐不完整字元）時，`text` 回空字串，並新增 `suspect`、`suspect_reasons`（`replacement_char`）兩個回應欄位；官方前台本來就把空結果當沒聽清楚。後端記 `asr_transcript_discarded` 警告（含 trace_id、引擎、字數）。
