@@ -159,3 +159,39 @@ def test_batch_delete_rejects_empty_list():
     with _client() as client:
         response = client.post("/brain/sessions/batch-delete", json={"session_ids": []})
     assert response.status_code == 422
+
+
+def test_export_accepts_the_admin_datetime_boundaries(tmp_path, monkeypatch):
+    from routes import sessions as sessions_routes
+
+    store = SessionStore(db_path=str(tmp_path / "sessions.db"))
+    store.append_message("today", "default", "user", "hello")
+    monkeypatch.setattr(
+        sessions_routes, "get_session_store", lambda project_id="default": store,
+    )
+    today = sessions_routes.datetime.now(sessions_routes._TZ_TAIPEI).date().isoformat()
+
+    with _client() as client:
+        # 後台日期時間欄位送的就是這幾種樣子（含與不含秒數）。
+        for date_from, date_to in (
+            (f"{today}T00:00:00", f"{today}T23:59:59"),
+            (f"{today}T00:00", f"{today}T23:59"),
+            (today, today),
+        ):
+            response = client.get(
+                "/brain/sessions/export",
+                params={"project_id": "p", "date_from": date_from, "date_to": date_to},
+            )
+            assert response.status_code == 200, (date_from, response.text)
+            assert response.json()["total_sessions"] == 1
+
+        bad = client.get(
+            "/brain/sessions/export",
+            params={"project_id": "p", "date_from": f"{today}T25:00"},
+        )
+        assert bad.status_code == 400
+        reversed_range = client.get(
+            "/brain/sessions/export",
+            params={"project_id": "p", "date_from": f"{today}T12:00", "date_to": "2000-01-01T00:00"},
+        )
+        assert reversed_range.status_code == 400

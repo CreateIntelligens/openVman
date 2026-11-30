@@ -48,6 +48,22 @@ def _months_ago(months: int, base: datetime | None = None) -> date:
     return date(year, month, min(base.day, calendar.monthrange(year, month)[1]))
 
 
+# 後台的起訖欄位是日期時間（datetime-local），送來的是 2026-11-27T00:00 或帶秒數；
+# 儲存層本來就會照時分秒篩，這裡只負責擋掉格式錯的值與超出保留期的日期。
+_BOUNDARY_FORMATS = ("%Y-%m-%d", "%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S")
+
+
+def _parse_boundary(value: str) -> date | None:
+    """Date part of a date or local datetime boundary, None when the format is invalid."""
+    text = value.strip().replace(" ", "T")
+    for fmt in _BOUNDARY_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def _validate_date_range(
     date_from: str | None,
     date_to: str | None,
@@ -59,21 +75,21 @@ def _validate_date_range(
     minimum = _months_ago(max_months)
     parsed_from: date | None = None
     if date_from:
-        try:
-            parsed_from = datetime.strptime(date_from, "%Y-%m-%d").date()
-        except ValueError as exc:
+        parsed_from = _parse_boundary(date_from)
+        if parsed_from is None:
             raise HTTPException(
-                status_code=400, detail="無效的開始日期格式，請使用 YYYY-MM-DD",
-            ) from exc
+                status_code=400,
+                detail="無效的開始日期格式，請使用 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
+            )
         if parsed_from < minimum:
             raise HTTPException(status_code=400, detail=limit_msg)
     if date_to:
-        try:
-            parsed_to = datetime.strptime(date_to, "%Y-%m-%d").date()
-        except ValueError as exc:
+        parsed_to = _parse_boundary(date_to)
+        if parsed_to is None:
             raise HTTPException(
-                status_code=400, detail="無效的結束日期格式，請使用 YYYY-MM-DD",
-            ) from exc
+                status_code=400,
+                detail="無效的結束日期格式，請使用 YYYY-MM-DD 或 YYYY-MM-DDTHH:MM[:SS]",
+            )
         if parsed_from and parsed_to < parsed_from:
             raise HTTPException(
                 status_code=400, detail="結束日期不能早於開始日期",
