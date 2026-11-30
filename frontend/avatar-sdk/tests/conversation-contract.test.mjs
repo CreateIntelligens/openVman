@@ -895,6 +895,37 @@ test("pushPcm holds the start of an utterance so the mouth model sees enough aud
   assert.deepEqual(speaking, ["start", "stop"]);
 });
 
+test("a longer reply holds the start of its audio longer", async () => {
+  // 起播緩衝依回答長度：77 個中文字約 19 秒，開播前先收著約 0.77 秒；短回答照預設 150 ms。
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const longReply = "永".repeat(77);
+  const { runtimeCalls, sdk } = await loadSdk({
+    audioBlocked: true,
+    streamEvents: [{ data: { reply: longReply }, event: "done" }],
+  });
+  const avatar = await sdk.init({ audioOutput: "silent", characterId: "000" });
+
+  const pending = avatar.ask("長一點的問題");
+  await wait(400);
+  assert.equal(runtimeCalls.pushedAudio, 0, "a long reply is still being held at 400 ms");
+  await wait(600);
+  assert.ok(runtimeCalls.pushedAudio > 0, "it plays once the proportional lead has passed");
+  assert.equal(await pending, longReply);
+});
+
+test("audioLeadMs 0 also turns the proportional lead off", async () => {
+  const { runtimeCalls, sdk } = await loadSdk({
+    audioBlocked: true,
+    streamEvents: [{ data: { reply: "永".repeat(77) }, event: "done" }],
+  });
+  const avatar = await sdk.init({ audioLeadMs: 0, audioOutput: "silent", characterId: "000" });
+
+  const pending = avatar.ask("長一點的問題");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(runtimeCalls.pushedAudio > 0);
+  await pending;
+});
+
 test("audioLeadMs 0 keeps playing chunks as soon as they arrive", async () => {
   const { runtimeCalls, sdk } = await loadSdk({ audioBlocked: true });
   const avatar = await sdk.init({ audioLeadMs: 0, audioOutput: "silent", characterId: "000" });

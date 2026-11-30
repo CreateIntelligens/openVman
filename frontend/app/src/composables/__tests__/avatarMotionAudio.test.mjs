@@ -86,3 +86,50 @@ test("a motion error is reported and does not discard the answer's audio", async
   assert.deepEqual(errors, ["decoder unavailable"]);
   assert.deepEqual(played, ["pcm"]);
 });
+
+test("the start of speech is held for the lead, chunks stay in order, and the lead is read once", async () => {
+  const played = [];
+  const pending = [];
+  let reads = 0;
+  const gate = createAvatarMotionAudioGate({ enabled: () => false, playing: () => played.length > 0,
+    prepare: () => assert.fail("沒有動作切換時不該準備"), play: async (data) => { played.push(data); },
+    onPreparing: (value) => pending.push(value), onError: assert.fail,
+    lead: () => { reads += 1; return 120; } });
+  const startedAt = Date.now();
+  const first = gate.play("a");
+  const second = gate.play("b");
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(played, [], "nothing plays before the lead has passed");
+  await Promise.all([first, second]);
+  assert.ok(Date.now() - startedAt >= 110);
+  assert.deepEqual(played, ["a", "b"]);
+  assert.equal(reads, 1, "one lead per start of speech");
+  assert.deepEqual(pending.at(-1), false);
+  await gate.play("c");
+  assert.deepEqual(played, ["a", "b", "c"], "chunks while playing are not held again");
+});
+
+test("the handoff and the lead run together; speech starts when both are done", async () => {
+  const played = [];
+  const ready = deferred();
+  const gate = createAvatarMotionAudioGate({ enabled: () => true, playing: () => false,
+    prepare: () => ready.promise, play: async (data) => { played.push(data); },
+    onPreparing: () => {}, onError: assert.fail, lead: () => 80 });
+  const startedAt = Date.now();
+  const done = gate.play("pcm");
+  ready.resolve();
+  await done;
+  assert.ok(Date.now() - startedAt >= 70, "a fast handoff still waits for the lead");
+  assert.deepEqual(played, ["pcm"]);
+});
+
+test("cancelling during the lead drops the held speech", async () => {
+  const played = [];
+  const gate = createAvatarMotionAudioGate({ enabled: () => false, playing: () => false,
+    prepare: () => assert.fail(), play: async (data) => { played.push(data); },
+    onPreparing: () => {}, onError: assert.fail, lead: () => 50 });
+  const held = gate.play("old");
+  gate.cancel();
+  await held;
+  assert.deepEqual(played, []);
+});

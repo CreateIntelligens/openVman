@@ -1,3 +1,4 @@
+import { speechStartLeadMs } from "../../shared/avatar/speechStartLead";
 import { watchPlaybackClock, type PlaybackClockTimers } from "../../shared/speech/tts/playbackClockWatch";
 import { OpenVmanAvatarError } from "./errors";
 import type { AvatarRuntime } from "./runtime";
@@ -40,6 +41,8 @@ export class AvatarAudio {
   // pushPcm 一段話的開頭先扣住 leadMs，一次送進 runtime 再開始播：嘴型模型需要往後看
   // 一段音訊，只有一小包時張不開嘴。
   private held: Int16Array[] = [];
+  // 下一段話開頭要扣住多久；ask() 依回答長度設定，沒設就用 leadMs。
+  private nextLeadMs: number | null = null;
   private leadTimer: number | null = null;
   private idleTimer: number | null = null;
   private speakingTimer: number | null = null;
@@ -111,20 +114,31 @@ export class AvatarAudio {
     await this.prepare();
     if (this.destroyed || generation !== this.playbackGeneration) return;
     this.cancelIdle();
-    if (this.leadMs > 0 && (this.leadTimer !== null || !this.utteranceOpen)) {
+    const lead = this.nextLeadMs ?? this.leadMs;
+    if (lead > 0 && (this.leadTimer !== null || !this.utteranceOpen)) {
       this.held.push(chunk);
       if (this.leadTimer === null) {
+        this.nextLeadMs = null;
         this.leadTimer = window.setTimeout(() => {
           this.leadTimer = null;
           const held = this.held;
           this.held = [];
           if (generation !== this.playbackGeneration || this.destroyed) return;
           for (const pending of held) this.startPcm(pending);
-        }, this.leadMs);
+        }, lead);
       }
       return;
     }
     this.startPcm(chunk);
+  }
+
+  /**
+   * The next utterance will speak `text`: hold its start in proportion to the
+   * text's length (see speechStartLead). A host that set audioLeadMs to 0 keeps
+   * no hold at all.
+   */
+  expectSpeech(text: string): void {
+    this.nextLeadMs = this.leadMs > 0 ? speechStartLeadMs(text, this.leadMs) : 0;
   }
 
   /**
@@ -203,6 +217,7 @@ export class AvatarAudio {
     this.cancelClockCheck?.();
     this.playbackGeneration += 1;
     this.held = [];
+    this.nextLeadMs = null;
     this.utteranceOpen = false;
     for (const timer of [this.leadTimer, this.idleTimer, this.speakingTimer]) {
       if (timer !== null) window.clearTimeout(timer);

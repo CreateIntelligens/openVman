@@ -25,6 +25,7 @@ export interface AvatarConversationDeps {
   onSentence(index: number, text: string): void;
   playAudio(source: ArrayBuffer): Promise<void>;
   pushPcm(chunk: Int16Array): Promise<void>;
+  expectSpeech(text: string): void;
   untilIdle(): Promise<void>;
 }
 
@@ -248,6 +249,8 @@ export class AvatarConversation {
    * /v1/audio/speech.
    */
   private async speak(text: string, signal: AbortSignal): Promise<void> {
+    // 起播前先收著的音訊依回答長度加大，越長越不容易在中途見底。
+    this.deps.expectSpeech(text);
     if (!this.speechStreamMissing) {
       const response = await this.send(
         `${this.resourceBaseUrl}/api/v1/tts/stream`,

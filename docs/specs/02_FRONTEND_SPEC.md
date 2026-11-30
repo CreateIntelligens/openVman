@@ -123,7 +123,7 @@
 
 * `avatarMotionSession.ts` 管理影片解碼器與片段切換（底層為 `frontend/shared/avatar/motion` 的 `MotionSegmentPlayer`、`MotionVideoCache`）。解碼器快取上限為 3 個（`deviceMemory` ≤ 4 的裝置為 2 個）；新片段解出畫面前舊動作照常播放，切換來源的瞬間以 `#avatar-motion-held` 暫留畫面。
 * 狀態來源：`avatarMotionAudio.ts` 的 `resolveAvatarMotionIntent()`。正在播放或準備開口為 `speaking`；回答思考中或 TTS 尚未出聲為 `thinking`；其餘為 `idle`。
-* 開口交接：`createAvatarMotionAudioGate()` 讓這一輪的第一段 PCM 等到說話畫面交接完成才送進播放器；停止回答時取消閘門，尚在等待的 PCM 一併丟棄。
+* 開口交接：`createAvatarMotionAudioGate()` 讓這一輪的第一段 PCM 等到說話畫面交接完成、而且起播緩衝也到了才送進播放器，聲音與嘴型一起放出；停止回答時取消閘門，尚在等待的 PCM 一併丟棄。起播緩衝依回答長度（`frontend/shared/avatar/speechStartLead.ts`）：預估音長（中文約每秒 4 字）的 4%，官方前台最少 200 ms、最多 800 ms（SDK 的 `ask()` 用同一個算法，下限是 `audioLeadMs`，預設 150 ms）；開口時讀一次就歸零，Live 模式的聲音不受影響。
 * 舞台上的 `AvatarMotionControls` 提供打招呼與道別按鈕，虛擬人回答中或舞台未就緒時停用。
 
 素材準備與測試頁見 [角色動作測試頁](../guides/avatar-motion-lab.md#接入正式-vman)。

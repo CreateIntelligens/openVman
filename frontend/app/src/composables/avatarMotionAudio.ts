@@ -5,7 +5,11 @@ export function resolveAvatarMotionIntent(input: {
   return input.thinking || input.ttsPending ? 'thinking' : 'idle'
 }
 
-/** Keep initial PCM behind the visual handoff; cancellation drops stale chunks. */
+/**
+ * Keep initial PCM behind the visual handoff and the start lead; cancellation
+ * drops stale chunks. Audio and mouth are released together, so holding the
+ * start never puts the mouth ahead of the sound.
+ */
 export function createAvatarMotionAudioGate<T>(options: {
   enabled: () => boolean
   playing: () => boolean
@@ -13,6 +17,8 @@ export function createAvatarMotionAudioGate<T>(options: {
   play: (data: T) => Promise<void>
   onPreparing: (pending: boolean) => void
   onError: (error: unknown) => void
+  /** How long to hold the start of speech, in ms; read once when speech starts. */
+  lead?: () => number
 }) {
   let generation = 0
   let pending = 0
@@ -20,24 +26,30 @@ export function createAvatarMotionAudioGate<T>(options: {
   return {
     async play(data: T): Promise<void> {
       const revision = generation
-      const needsHandoff = options.enabled() && !options.playing()
-      if (needsHandoff) {
+      const starting = !options.playing()
+      if (starting && !preparation) {
+        const handoff = options.enabled()
+        const leadMs = options.lead?.() ?? 0
+        if (handoff || leadMs > 0) {
+          const current = Promise.all([
+            handoff ? options.prepare().catch(options.onError) : null,
+            leadMs > 0 ? new Promise((resolve) => setTimeout(resolve, leadMs)) : null,
+          ]).finally(() => {
+            if (preparation === current) preparation = null
+          })
+          preparation = current
+        }
+      }
+      const held = starting ? preparation : null
+      if (held) {
         pending += 1
         options.onPreparing(true)
       }
       try {
-        if (needsHandoff) {
-          if (!preparation) {
-            const current = options.prepare().catch(options.onError).finally(() => {
-              if (preparation === current) preparation = null
-            })
-            preparation = current
-          }
-          await preparation
-        }
+        if (held) await held
         if (revision === generation) await options.play(data)
       } finally {
-        if (needsHandoff && revision === generation) {
+        if (held && revision === generation) {
           pending -= 1
           options.onPreparing(pending > 0)
         }

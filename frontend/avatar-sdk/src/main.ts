@@ -248,6 +248,7 @@ async function createInstance(
       emit("sentence", { index, text, type: "sentence" }),
     playAudio: (source) => audio.playAudio(source),
     pushPcm: (chunk) => audio.pushPcm(chunk),
+    expectSpeech: (text) => audio.expectSpeech(text),
     untilIdle: () => audio.untilIdle(),
   });
 

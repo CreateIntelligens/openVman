@@ -21,6 +21,7 @@ import type StatusToast from "../components/StatusToast.vue";
 import { serverErrorText } from "../utils/serverErrorText";
 import { activeLockedLanguage } from "../types/lockedLanguage";
 import type { Greeting } from "./greeting";
+import { speechStartLeadMs } from "../../../shared/avatar/speechStartLead";
 
 interface ConversationOptions {
   settings: ReturnType<typeof useSettingsStore>;
@@ -32,6 +33,9 @@ interface ConversationOptions {
   fetchPersonas: (projectId: string, options: { syncSelected: boolean }) => Promise<void>;
   getProjectDefaultVoice?: () => { provider?: string; voice?: string } | string | null | undefined;
 }
+// 短回答的起播緩衝下限。11/26 月會 353 題用 200 ms 下限 0 斷音；150 ms 是 SDK 的預設，官方前台不必那麼省。
+const SPEECH_START_MIN_LEAD_MS = 200;
+
 export function useAvatarConversation({ settings, stage, languageRoutes, turnTiming, ttsProviders, statusToastRef, fetchPersonas, getProjectDefaultVoice }: ConversationOptions) {
   const { wasm, fatalError, rendererDisabled, bootstrapRenderer } = stage;
   const isStarted = ref(false);
@@ -90,6 +94,9 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     resend: (...args) => { void handleSend(...args); },
   });
   const motionAudioPreparing = ref(false);
+  // 這一段回答開口前要先收著多久（依回答長度，見 speechStartLead）；開口時讀一次就歸零，
+  // Live 模式與之後沒設定的聲音不會沿用。
+  let speechLeadMs = 0;
   const motionAudio = createAvatarMotionAudioGate<ArrayBuffer | string>({
     enabled: () => wasm.motionEnabled.value,
     playing: () => audio.isPlaying.value,
@@ -97,6 +104,11 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     play: audio.playChunk,
     onPreparing: (pending) => { motionAudioPreparing.value = pending; },
     onError: (error) => console.warn("[motion] Speaking handoff failed; continuing audio:", error),
+    lead: () => {
+      const lead = speechLeadMs;
+      speechLeadMs = 0;
+      return lead;
+    },
   });
 
   const typewriter = useTypewriter({
@@ -173,6 +185,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
   const replySpeech = createReplySpeech({
     speak: (segment) => {
       pendingText = segment;
+      speechLeadMs = speechStartLeadMs(segment, SPEECH_START_MIN_LEAD_MS);
       turnTiming.mark("tts_start");
       return ttsStreamer.speak(segment, replySpeakOptions);
     },
@@ -185,6 +198,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
   function beginReply(context: UtteranceContext): void {
     audioStall.reset();
     replySpeech.cancel();
+    speechLeadMs = 0;
     isFinalReceived = true;
     clearUnderrunTimer();
     audio.resetSchedule();
@@ -248,6 +262,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
       motionAudio.cancel();
       ttsPending.value = false;
       replySpeech.cancel();
+      speechLeadMs = 0;
       ttsStreamer.cancel();
       audio.flush();
       wasm.clearAudio();
