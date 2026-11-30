@@ -141,6 +141,7 @@ def test_asr_openapi_exposes_transcript_fields(asr_client):
     assert set(fields) == {
         "text", "provider", "elapsed_seconds", "language",
         "language_check", "language_routes", "glossary",
+        "suspect", "suspect_reasons",
     }
     for route in ("transcribe", "preview"):
         operation = schema["paths"][f"/api/v1/asr/{route}"]["post"]

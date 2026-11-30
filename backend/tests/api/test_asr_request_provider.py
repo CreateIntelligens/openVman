@@ -470,3 +470,34 @@ def test_gemini_live_batch_is_explicit_and_gets_project_context(setup, monkeypat
         attempts.clear()
         assert _upload(client, keys[0][1], "gemini-live-batch").status_code == 503
         assert attempts == []
+
+
+def test_a_garbled_transcript_is_emptied_and_flagged(setup, monkeypatch):
+    app, _runtime, _root, _owner, keys, _attempts = setup
+    # 11/27 醫院現場 Breeze 實際吐回的那句：含 U+FFFD 的亂碼不能送進對話。
+    garbled = "?又得得照��場就算一家就長一連一���長����團自己家一�"
+
+    async def breeze(*args, **kwargs):
+        return garbled
+
+    monkeypatch.setitem(ingestion_audio._TRANSCRIBERS, "breeze", breeze)
+    with TestClient(app) as client:
+        reply = _upload(client, keys[0][1], provider="breeze")
+
+    assert reply.status_code == 200
+    body = reply.json()
+    assert body["text"] == ""
+    assert body["suspect"] is True
+    assert body["suspect_reasons"] == ["replacement_char"]
+    assert body["provider"] == "breeze"
+
+
+def test_a_clean_transcript_is_returned_unflagged(setup):
+    app, _runtime, _root, _owner, keys, _attempts = setup
+    with TestClient(app) as client:
+        reply = _upload(client, keys[0][1], provider="breeze")
+
+    body = reply.json()
+    assert body["text"] == "breeze 辨識結果"
+    assert body["suspect"] is False
+    assert body["suspect_reasons"] == []

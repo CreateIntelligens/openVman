@@ -53,6 +53,8 @@ class AsrTranscription(BaseModel):
     language_check: dict[str, Any] | None
     language_routes: list[str]
     glossary: str
+    suspect: bool = False
+    suspect_reasons: list[str] = []
 
 
 def _check_asr_clip(file_path: str, max_seconds: float) -> float:
@@ -115,6 +117,16 @@ async def _record_transcription_usage(
     except Exception as exc:
         # 記帳故障不能把已完成的辨識變成上傳失敗。
         logger.warning("ASR usage recording failed: %s", type(exc).__name__)
+
+
+# 引擎吐出不完整的 UTF-8 片段時解碼成 U+FFFD：Whisper 類模型（Breeze）在吵雜或過長的
+# 音檔上亂吐 byte token 才會這樣，整句已不可信，刪掉那幾個字也救不回原意。
+_REPLACEMENT_CHAR = "\ufffd"
+
+
+def transcript_suspect_reasons(text: str) -> list[str]:
+    """Why a transcript must not reach the conversation; empty when it looks usable."""
+    return ["replacement_char"] if _REPLACEMENT_CHAR in text else []
 
 
 async def _transcribe_routed(
@@ -192,8 +204,15 @@ async def _transcribe_routed(
         provider=result.provider or "",
         elapsed_seconds=elapsed_seconds,
     )
+    reasons = transcript_suspect_reasons(result.content)
+    if reasons:
+        # 回空字串：前台與整合方本來就把空結果當「沒聽清楚」，不會送進對話。
+        _result_logger.warning(
+            "asr_transcript_discarded trace_id=%s provider=%s reasons=%s chars=%d",
+            trace_id, result.provider or "-", ",".join(reasons), len(result.content),
+        )
     return {
-        "text": result.content,
+        "text": "" if reasons else result.content,
         # 實際辨識的引擎：指定的掛掉由備援接手時不是同一個；全掛時是空字串。
         "provider": result.provider or "",
         "elapsed_seconds": elapsed_seconds,
@@ -203,6 +222,9 @@ async def _transcribe_routed(
         "language_routes": routes,
         # 這次實際送給引擎的詞表（空字串：專案沒設、拿不到，或沒帶專案）。
         "glossary": prompt,
+        # 辨識結果不可信、已清空 text 時為 true；原因例如 replacement_char（亂碼）。
+        "suspect": bool(reasons),
+        "suspect_reasons": reasons,
     }
 
 

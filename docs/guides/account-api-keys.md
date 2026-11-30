@@ -47,7 +47,7 @@ curl --fail-with-body \
 
 `file` 必填，`project_id`、逗號分隔的 `language_routes`、`provider` 選填，皆為 multipart form。`project_id` 是能力清單中的原始識別值，`label` 只供顯示；不可把專案名稱當 ID。指定非批次引擎回 422、未授權回 403、部署未設定回 503；明確指定時僅呼叫該引擎，台語分流不覆蓋選擇，上游失敗回 502，不暗中備援，也不寫入帳號偏好。
 
-省略或只送空白 `provider` 時沿用帳號偏好、部署預設與既有備援；候選限帳號授權，保留原部署預設的相容例外。回應包含 `text`、實際 `provider`、`elapsed_seconds`、`language`、`language_check`、`language_routes` 與 `glossary`。這條既有路徑所有上游失敗時可能仍回 HTTP 200、`provider` 為空、文字為「（音訊轉錄失敗）」；整合者須一併判斷，不能只看 HTTP 成功。
+省略或只送空白 `provider` 時沿用帳號偏好、部署預設與既有備援；候選限帳號授權，保留原部署預設的相容例外。回應包含 `text`、實際 `provider`、`elapsed_seconds`、`language`、`language_check`、`language_routes`、`glossary`、`suspect` 與 `suspect_reasons`。辨識結果含 U+FFFD（引擎亂吐出不完整字元，常見於 Breeze 在吵雜或過長的音檔上）時整句不可信：`text` 回空字串、`suspect: true`、`suspect_reasons: ["replacement_char"]`，不會把亂碼送進對話；其他情況 `suspect` 為 `false`、`suspect_reasons` 為空陣列。整合者拿到空的 `text` 時請使用者再說一次，不要送出聊天。這條既有路徑所有上游失敗時可能仍回 HTTP 200、`provider` 為空、文字為「（音訊轉錄失敗）」；整合者須一併判斷，不能只看 HTTP 成功。
 
 Chat、TTS 與其他應用 API 也帶相同標頭，請求／回應契約維持各端點定義。可由部署的 `/openapi.json` 與 `/docs` 查詢，Swagger 的 AccountBearer 可填 JWT 或完整 API key；管理 key 的端點使用 SessionBearer。
 
