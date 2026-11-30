@@ -4,6 +4,8 @@
 
 ### Fixed
 
+- **[2026-11-30]** **gemini-live-batch 的轉寫不再逐字加空格，正式站華語預設改用它**：Gemini Live 的定稿有時把中文逐字用空格隔開（「請 問 痛 風 ?」），原樣出現在字幕、送進 Brain。`backend/app/gateway/gemini_live_batch.py` 現在拿掉中文字之間、中文字與緊接標點之間的空格，英文單字之間照留。正式站 `.env` 同時把預設 ASR 從 Breeze 改成 `ASR_PROVIDER=gemini-live-batch`（刪掉舊名 `WHISPER_PROVIDER`）：11/27 醫院現場華語在吵雜環境經 Breeze 轉出亂碼，華語不需要 Breeze。台語分流仍走專案的台語引擎（預設 Breeze），程式內建預設值不變。dev 實測每句約 1.5～2.4 秒，比 Breeze 多約 1～1.8 秒。
+
 - **[2026-11-30]** **語音辨識吐出亂碼時不再送進對話**：11/27 醫院現場 Breeze 在吵雜環境回了「又得得照��場就算一家…」，原樣送給 Brain 當成使用者的話。`POST /api/v1/asr/transcribe` 與 `/api/v1/asr/preview` 現在遇到辨識結果含 U+FFFD（引擎亂吐不完整字元）時，`text` 回空字串，並新增 `suspect`、`suspect_reasons`（`replacement_char`）兩個回應欄位；官方前台本來就把空結果當沒聽清楚。後端記 `asr_transcript_discarded` 警告（含 trace_id、引擎、字數）。
 
 - **[2026-11-30]** **後台對話紀錄選了起訖時間就查不出、也匯出不了**：後台的起訖欄位是日期時間，送出 `2026-11-27T00:00:00` 這種值，但 `GET /brain/sessions`、`/brain/sessions/export` 的日期檢查只收 `YYYY-MM-DD`，一律回 400「無效的開始日期格式」。現在也接受 `YYYY-MM-DDTHH:MM` 與 `YYYY-MM-DDTHH:MM:SS`（照時分秒篩，儲存層原本就支援），保留期與「結束不能早於開始」的檢查不變。

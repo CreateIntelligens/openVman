@@ -475,3 +475,18 @@ async def test_dispatcher_passes_the_project_to_transcribe(monkeypatch):
     monkeypatch.setattr(ingestion_audio, "transcribe", fake)
     await dispatcher._process("audio", "c.wav", "t", ENGINE, None, "proj-1")
     assert seen == {"provider": ENGINE, "project_id": "proj-1"}
+
+
+@pytest.mark.parametrize(
+    ("finals", "expected"),
+    [
+        # 2026-11-30 dev 實測 Gemini Live 回的樣子。
+        (["請 問 痛 風 要 怎 麼 控 制 飲 食 ?"], "請問痛風要怎麼控制飲食?"),
+        (["我肚子很痛，應該看哪一科？"], "我肚子很痛，應該看哪一科？"),
+        (["我 想 問 CO2 的 問題"], "我想問 CO2 的問題"),
+        (["hours in the morning"], "hours in the morning"),
+        (["請 問", "營 業 時 間"], "請問營業時間"),
+    ],
+)
+def test_finals_drop_spaces_between_chinese_characters(finals, expected):
+    assert gemini_live_batch._join_finals(finals) == expected
