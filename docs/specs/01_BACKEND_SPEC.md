@@ -388,7 +388,7 @@ ws.send(JSON.stringify(payload));
 |---|---|
 | 選用方式 | 請求的 `provider`、帳號偏好、專案預設或 `ASR_PROVIDER`。不進預設鏈也不當備援，專案順位表裡有也要被選到才跑；授權方式與其他引擎相同。不能指定為專案的台語引擎（Gemini 聽不懂台語） |
 | 憑證 | `resolve_gemini_credential(專案)`：專案綁了金鑰用專案的，否則用部署預設。`project_id` 先經權限解析，拿不到沒權限專案的金鑰。讀不出金鑰視為未設定：明確指定回 503 |
-| 請求 | 每個請求一條新工作階段，模型為 `ASR_GEMINI_STREAM_MODEL`。ffmpeg 轉 16 kHz 單聲道 PCM，先切掉頭尾不是講話的部分（20 ms 一格比音量，門檻為底噪加上最大聲與底噪差距的 30%、最多高出底噪 10 dB；頭尾各留 0.6 秒，開頭或結尾的字比最大聲小 30 dB 內都不會被切到；句中停頓不動；最大聲與底噪差不到 12 dB 時整段照送），再在前面補 0.3 秒靜音，不照實際時間一次送完，`automaticActivityDetection.disabled` 並以 `activityStart`／`activityEnd` 框住。語言來自專案語言分流（沒有分流時用 `ASR_GEMINI_STREAM_LANGUAGES`），詞表逐詞放 `customVocabulary` |
+| 請求 | 每個請求一條新工作階段，模型為 `ASR_GEMINI_STREAM_MODEL`。ffmpeg 轉 16 kHz 單聲道 PCM，先切掉頭尾不是講話的部分（20 ms 一格比音量，門檻為底噪加上最大聲與底噪差距的 30%、最多高出底噪 10 dB；頭尾各留 0.6 秒，開頭或結尾 0.6 秒內的輕聲（實測比最大聲小 30 dB 內）不會被切到；更長一段跟底噪一樣大的輕聲仍可能被切，光看音量分不出來，這種音量 Gemini 整段照送也常聽不出；句中停頓不動；最大聲與底噪差不到 12 dB 時整段照送），再在前面補 0.3 秒靜音，不照實際時間一次送完，`automaticActivityDetection.disabled` 並以 `activityStart`／`activityEnd` 框住。語言來自專案語言分流（沒有分流時用 `ASR_GEMINI_STREAM_LANGUAGES`），詞表逐詞放 `customVocabulary` |
 | 判定收完 | 收到 `generationComplete` 結束並合併所有 `inputTranscription`。靜音或雜訊只會收到 `voiceActivity: ACTIVITY_END`，再等 0.5 秒沒有定稿就回空字串。上游都不回算逾時，不當靜音 |
 | 記錄 | 每次一行 `gemini_live_batch ... timings=`：`audio_seconds`、`trimmed_lead`、`trimmed_tail`（秒），以及從開始算起的 `connected`、`setup`、`sent`、`done`（秒） |
 | 逾時與斷路 | 與其他批次引擎相同：連線上限 `ASR_CONNECT_TIMEOUT_SECONDS`，牆鐘為單站預算（見 6.4），每站一行 `upstream_attempt`。關閉碼 1011／1012／1013 視同 5xx 累計斷路；1008 這類請求問題與專案金鑰讀取失敗不累計 |
