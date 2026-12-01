@@ -41,13 +41,17 @@ _MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 _SERVER_SIDE_CLOSE_CODES = frozenset({1011, 1012, 1013})
 _CJK = re.compile(r"[　-鿿＀-￯]")
 
-# 切靜音：20 ms 一格算音量。講話前留 0.25 秒（加上面補的 0.3 秒，起頭仍有 0.55 秒），講完留
-# 0.35 秒給輕聲收尾的字。最大聲與底噪差不到 12 dB 分不出哪裡在講話，就整段照送。
+# 切靜音：20 ms 一格算音量，門檻是底噪往上「與最大聲差距的 30%」，最多高出底噪 10 dB（錄音
+# 很乾淨時門檻才不會跟著最大聲升高）。最大聲與底噪差不到 12 dB 分不出哪裡在講話，就整段照送。
+# 頭尾各留 0.6 秒：開頭或結尾那個字比最大聲小 20～30 dB 時，輕的音節跟環境音一樣大，光看音量
+# 分不出來；原本留 0.25／0.35 秒會切進真話 0.23～0.34 秒（2026-12-01 重現），0.6 秒全部留住，
+# 每句只少省約 0.16 秒。
 _TRIM_FRAME_SAMPLES = 320
-_TRIM_KEEP_BEFORE_SECONDS = 0.25
-_TRIM_KEEP_AFTER_SECONDS = 0.35
+_TRIM_KEEP_BEFORE_SECONDS = 0.6
+_TRIM_KEEP_AFTER_SECONDS = 0.6
 _TRIM_MIN_SPAN_DB = 12.0
 _TRIM_THRESHOLD_FRACTION = 0.3
+_TRIM_MAX_ABOVE_FLOOR_DB = 10.0
 
 
 class GeminiLiveBatchError(RuntimeError):
@@ -81,7 +85,8 @@ def trim_silence(pcm: bytes) -> tuple[bytes, float, float]:
     floor, peak = np.percentile(level, 10), np.percentile(level, 95)
     if peak - floor < _TRIM_MIN_SPAN_DB:
         return pcm, 0.0, 0.0
-    voiced = np.flatnonzero(level > floor + _TRIM_THRESHOLD_FRACTION * (peak - floor))
+    above_floor = min(_TRIM_THRESHOLD_FRACTION * (peak - floor), _TRIM_MAX_ABOVE_FLOOR_DB)
+    voiced = np.flatnonzero(level > floor + above_floor)
     rate = gemini.SAMPLE_RATE
     start = max(0, int(voiced[0]) * _TRIM_FRAME_SAMPLES - int(rate * _TRIM_KEEP_BEFORE_SECONDS))
     end = min(

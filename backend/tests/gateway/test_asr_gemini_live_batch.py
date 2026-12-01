@@ -511,9 +511,9 @@ def test_trim_cuts_lead_and_tail_but_keeps_margins():
 
     speech, lead, tail = gemini_live_batch.trim_silence(pcm)
 
-    assert lead == pytest.approx(0.75, abs=0.03)
-    assert tail == pytest.approx(1.65, abs=0.03)
-    assert len(speech) / 32000 == pytest.approx(1.6, abs=0.03)
+    assert lead == pytest.approx(0.4, abs=0.03)
+    assert tail == pytest.approx(1.4, abs=0.03)
+    assert len(speech) / 32000 == pytest.approx(2.2, abs=0.03)
 
 
 def test_trim_works_over_room_noise_too():
@@ -521,8 +521,25 @@ def test_trim_works_over_room_noise_too():
 
     _, lead, tail = gemini_live_batch.trim_silence(pcm)
 
-    assert lead == pytest.approx(0.55, abs=0.05)
-    assert tail == pytest.approx(1.05, abs=0.05)
+    assert lead == pytest.approx(0.2, abs=0.05)
+    assert tail == pytest.approx(0.8, abs=0.05)
+
+
+@pytest.mark.parametrize("quiet_db", [20, 25, 30])
+def test_trim_keeps_a_quiet_first_and_last_word(quiet_db):
+    # PR Agent 指出、2026-12-01 重現：門檻跟著最大聲走時，頭尾輕聲的字會被當成靜音切掉。
+    quiet = 8000 * 10 ** (-quiet_db / 20)
+    lead_pad, tail_pad = 0.8, 1.4
+    pcm = (
+        _noise(lead_pad, amplitude=150, seed=3)
+        + _tone(0.4, amplitude=quiet) + _tone(1.0) + _tone(0.4, amplitude=quiet)
+        + _noise(tail_pad, amplitude=150, seed=4)
+    )
+
+    _, lead, tail = gemini_live_batch.trim_silence(pcm)
+
+    assert lead <= lead_pad
+    assert tail <= tail_pad
 
 
 def test_trim_keeps_pauses_inside_the_sentence():
@@ -562,5 +579,5 @@ async def test_sends_the_trimmed_clip_and_reports_timings(monkeypatch):
     speech, _, _ = gemini_live_batch.trim_silence(pcm)
     assert audio == b"\0" * (int(16000 * 0.3) * 2) + speech
     assert result.timings["audio_seconds"] == 4.0
-    assert result.timings["trimmed_tail"] > 1.5
+    assert result.timings["trimmed_tail"] > 1.0
     assert set(result.timings) >= {"connected", "setup", "sent", "done"}
