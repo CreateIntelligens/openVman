@@ -1,8 +1,13 @@
 """Transcribe one whole clip through one Gemini Live session.
 
 整段音訊一次送完（不照實際時間慢慢送），關掉伺服器 VAD，用 activityStart／activityEnd
-框住整段，所以一定只算一段話。每個請求開一條新 session：沿用或預熱只省連線與 setup 約
-0.26 秒，但閒置的 session 50–60 秒就被斷線，每條待命連線每小時要重連約 80 次，不值得。
+框住整段，所以一定只算一段話。每個請求開一條新 session：沿用或預熱只省連線與 setup（2026-11-30
+在 dev 連跑 30 次，中位數 0.12 秒），但閒置的 session 50–60 秒就被斷線，每條待命連線每小時要
+重連約 80 次，不值得。
+
+時間幾乎都花在送完音訊之後：約 0.3 秒加上每秒音訊 0.27 秒，靜音也照算（2026-11-30 實測：尾巴
+多 2 秒靜音慢 0.57 秒，分塊大小沒有影響）。前台 VAD 前後各留 0.8／1.4 秒、kiosk 等 2 秒靜音才
+送，所以送出前先切掉頭尾不是講話的部分；句中停頓不動。
 
 判定收完（實測 2026-10-30）：
 
@@ -17,9 +22,11 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 import httpx
+import numpy as np
 import websockets
 
 from app.gateway import gemini_transcription as gemini
@@ -33,6 +40,14 @@ _MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 # Live 用關閉碼回報伺服器端失敗；換算成 5xx，斷路器才會把它算進連續失敗。
 _SERVER_SIDE_CLOSE_CODES = frozenset({1011, 1012, 1013})
 _CJK = re.compile(r"[　-鿿＀-￯]")
+
+# 切靜音：20 ms 一格算音量。講話前留 0.25 秒（加上面補的 0.3 秒，起頭仍有 0.55 秒），講完留
+# 0.35 秒給輕聲收尾的字。最大聲與底噪差不到 12 dB 分不出哪裡在講話，就整段照送。
+_TRIM_FRAME_SAMPLES = 320
+_TRIM_KEEP_BEFORE_SECONDS = 0.25
+_TRIM_KEEP_AFTER_SECONDS = 0.35
+_TRIM_MIN_SPAN_DB = 12.0
+_TRIM_THRESHOLD_FRACTION = 0.3
 
 
 class GeminiLiveBatchError(RuntimeError):
@@ -49,6 +64,31 @@ class LiveBatchResult:
     finals: tuple[str, ...]
     # generation_complete、activity_end（靜音）、closed：用哪個訊號判定收完。
     completed_by: str
+    # 各段耗時與切掉的靜音秒數，寫進 log 才看得出慢在連線還是在雲端處理。
+    timings: dict[str, float] = field(default_factory=dict)
+
+
+def trim_silence(pcm: bytes) -> tuple[bytes, float, float]:
+    """Cut the non-speech lead and tail; return the clip and seconds cut at each end."""
+    samples = np.frombuffer(pcm[: len(pcm) - len(pcm) % 2], dtype="<i2")
+    frames = len(samples) // _TRIM_FRAME_SAMPLES
+    if frames < 3:
+        return pcm, 0.0, 0.0
+    blocks = samples[: frames * _TRIM_FRAME_SAMPLES].astype(np.float64)
+    blocks = blocks.reshape(frames, _TRIM_FRAME_SAMPLES)
+    # 至少 1（int16 的最小刻度），純零靜音才不會變成 -inf。
+    level = 20 * np.log10(np.maximum(np.sqrt(np.mean(blocks**2, axis=1)), 1.0))
+    floor, peak = np.percentile(level, 10), np.percentile(level, 95)
+    if peak - floor < _TRIM_MIN_SPAN_DB:
+        return pcm, 0.0, 0.0
+    voiced = np.flatnonzero(level > floor + _TRIM_THRESHOLD_FRACTION * (peak - floor))
+    rate = gemini.SAMPLE_RATE
+    start = max(0, int(voiced[0]) * _TRIM_FRAME_SAMPLES - int(rate * _TRIM_KEEP_BEFORE_SECONDS))
+    end = min(
+        len(samples),
+        (int(voiced[-1]) + 1) * _TRIM_FRAME_SAMPLES + int(rate * _TRIM_KEEP_AFTER_SECONDS),
+    )
+    return pcm[start * 2:end * 2], start / rate, (len(samples) - end) / rate
 
 
 def _join_finals(finals: list[str]) -> str:
@@ -91,7 +131,15 @@ async def transcribe_pcm(
     connect_timeout: float,
 ) -> LiveBatchResult:
     """Send 16 kHz mono PCM16 through a fresh session and return its joined finals."""
-    padded = b"\0\0" * int(gemini.SAMPLE_RATE * _LEAD_SILENCE_SECONDS) + pcm
+    started = time.perf_counter()
+    timings = {"audio_seconds": round(len(pcm) / 2 / gemini.SAMPLE_RATE, 2)}
+    # 長音檔（上限 5 分鐘）算音量要幾十毫秒，不佔事件迴圈。
+    speech, timings["trimmed_lead"], timings["trimmed_tail"] = await asyncio.to_thread(trim_silence, pcm)
+    padded = b"\0\0" * int(gemini.SAMPLE_RATE * _LEAD_SILENCE_SECONDS) + speech
+
+    def mark(name: str) -> None:
+        timings[name] = round(time.perf_counter() - started, 3)
+
     try:
         async with websockets.connect(
             gemini.GEMINI_LIVE_URL,
@@ -99,14 +147,18 @@ async def transcribe_pcm(
             max_size=_MAX_MESSAGE_BYTES,
             open_timeout=connect_timeout,
         ) as upstream:
+            mark("connected")
             await upstream.send(gemini.setup_message(transcription, manual_activity=True))
             if not gemini.parse_setup_reply(await upstream.recv()):
                 raise GeminiLiveBatchError("Gemini Live setup rejected")
+            mark("setup")
             await upstream.send(gemini.ACTIVITY_START)
             for start in range(0, len(padded), _CHUNK_BYTES):
                 await upstream.send(gemini.audio_message(padded[start:start + _CHUNK_BYTES]))
             await upstream.send(gemini.ACTIVITY_END)
+            mark("sent")
             finals, completed_by = await _collect_finals(upstream)
+            mark("done")
     # 下面全部 from None：握手請求帶著金鑰，不把它掛在例外鏈上。
     except TimeoutError:
         raise httpx.ConnectTimeout("Gemini Live connect timed out") from None
@@ -121,4 +173,4 @@ async def transcribe_pcm(
         ) from None
     except OSError as exc:
         raise httpx.ConnectError(f"Gemini Live unreachable ({type(exc).__name__})") from None
-    return LiveBatchResult(_join_finals(finals), tuple(finals), completed_by)
+    return LiveBatchResult(_join_finals(finals), tuple(finals), completed_by, timings)

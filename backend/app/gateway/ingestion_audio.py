@@ -334,8 +334,9 @@ async def _transcribe_gemini_live_batch(
         connect_timeout=knob(get_tts_config(), "asr_connect_timeout_seconds"),
     )
     logger.info(
-        "gemini_live_batch trace_id=%s finals=%d completed_by=%s credential=%s",
+        "gemini_live_batch trace_id=%s finals=%d completed_by=%s credential=%s timings=%s",
         trace_id, len(result.finals), result.completed_by, credential.source,
+        " ".join(f"{name}={value}" for name, value in result.timings.items()),
     )
     return _traditional_unless_japanese(result.text)
 

@@ -490,3 +490,77 @@ async def test_dispatcher_passes_the_project_to_transcribe(monkeypatch):
 )
 def test_finals_drop_spaces_between_chinese_characters(finals, expected):
     assert gemini_live_batch._join_finals(finals) == expected
+
+
+def _tone(seconds, amplitude=8000):
+    import numpy as np
+
+    t = np.arange(int(16000 * seconds)) / 16000
+    return (amplitude * np.sin(2 * np.pi * 220 * t)).astype("<i2").tobytes()
+
+
+def _noise(seconds, amplitude=60, seed=0):
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    return rng.normal(0, amplitude, int(16000 * seconds)).astype("<i2").tobytes()
+
+
+def test_trim_cuts_lead_and_tail_but_keeps_margins():
+    pcm = b"\0\0" * 16000 + _tone(1.0) + b"\0\0" * 32000
+
+    speech, lead, tail = gemini_live_batch.trim_silence(pcm)
+
+    assert lead == pytest.approx(0.75, abs=0.03)
+    assert tail == pytest.approx(1.65, abs=0.03)
+    assert len(speech) / 32000 == pytest.approx(1.6, abs=0.03)
+
+
+def test_trim_works_over_room_noise_too():
+    pcm = _noise(0.8, seed=1) + _tone(1.0) + _noise(1.4, seed=2)
+
+    _, lead, tail = gemini_live_batch.trim_silence(pcm)
+
+    assert lead == pytest.approx(0.55, abs=0.05)
+    assert tail == pytest.approx(1.05, abs=0.05)
+
+
+def test_trim_keeps_pauses_inside_the_sentence():
+    pcm = _tone(0.5) + b"\0\0" * 24000 + _tone(0.5)
+
+    speech, lead, tail = gemini_live_batch.trim_silence(pcm)
+
+    assert (speech, lead, tail) == (pcm, 0.0, 0.0)
+
+
+@pytest.mark.parametrize("pcm", [
+    _noise(2.0),            # 只有底噪，分不出講話
+    b"\x01\x00" * 16000,    # 音量完全平
+    b"\0\0" * 600,          # 太短
+    b"",
+])
+def test_trim_leaves_unclear_clips_untouched(pcm):
+    assert gemini_live_batch.trim_silence(pcm) == (pcm, 0.0, 0.0)
+
+
+@pytest.mark.asyncio
+async def test_sends_the_trimmed_clip_and_reports_timings(monkeypatch):
+    import base64
+
+    upstream = FakeLive([_final("hi"), _DONE])
+    _connect(monkeypatch, upstream)
+    pcm = b"\0\0" * 16000 + _tone(1.0) + b"\0\0" * 32000
+
+    result = await gemini_live_batch.transcribe_pcm(
+        pcm, api_key=KEY, transcription={"languageCodes": ["en-US"]}, connect_timeout=2,
+    )
+
+    audio = b"".join(
+        base64.b64decode(message["realtimeInput"]["audio"]["data"])
+        for message in upstream.sent if "audio" in message.get("realtimeInput", {})
+    )
+    speech, _, _ = gemini_live_batch.trim_silence(pcm)
+    assert audio == b"\0" * (int(16000 * 0.3) * 2) + speech
+    assert result.timings["audio_seconds"] == 4.0
+    assert result.timings["trimmed_tail"] > 1.5
+    assert set(result.timings) >= {"connected", "setup", "sent", "done"}
