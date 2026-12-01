@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **[2026-12-01]** **部署手冊補上 Docker Hub 帳號移轉與 image 被拿掉時的處理**：`docs/operations/11_DEPLOYMENT.md` 新增一節，列出原帳號 image 消失時各處的影響（正在跑的容器與 watchtower 不受影響；CI、新主機與本機重建 backend 會失敗）、換帳號的步驟（改 GitHub Secrets、跑一次 Docker Publish、各主機改 `.env` 的 `DOCKERHUB_USERNAME` 後用 compose 重建，watchtower 不會自己換帳號），以及從本機備份 `docker load` 還原的指令。正式站主機同日把正在用的 7 個 image 存成 `~/openVman-backups/images/openvman-images-2026-12-01.tar.zst`。
+
 - **[2026-12-01]** **gemini-live-batch 送出前切掉頭尾靜音，每句快約 0.65 秒**：dev 實測 Gemini 處理時間跟送進去的音訊長度成正比，靜音也照算（每秒約 0.27 秒），連線與 setup 只佔 0.12 秒；官方前台 VAD 每段前後各帶約 0.8／1.4 秒、kiosk 等 2 秒靜音才送。`backend/app/gateway/gemini_live_batch.trim_silence` 在解碼後用音量切掉頭尾不是講話的部分（講話前留 0.25 秒、講完留 0.35 秒，句中停頓不動，分不出講話時整段照送）。混入雜訊的音檔實測，送完到定稿中位從約 1.6 秒降到約 0.95 秒，辨識文字不變。`gemini_live_batch` 那行 log 新增 `timings=`（音訊秒數、切掉的頭尾秒數、連線／setup／送完／收完的累計秒數），之後看正式流量就分得出慢在哪一段。只影響批次，串流 `gemini-live` 不變。
 
 - **[2026-12-01]** **起播緩衝依回答長度加大**：整段回答只打一次 TTS，開播前就知道全文，依字數估音長（中文每秒 4 字、英數每秒 2.5 個字），開播前先收著預估音長的 4%，官方前台介於 200～800 ms，SDK 的 `ask()` 以 `audioLeadMs`（預設 150 ms）為下限、上限 800 ms；規則在 `frontend/shared/avatar/speechStartLead.ts`。原本官方前台沒有起播緩衝，收到一包就播一包，Gemini TTS 送音中途停頓時會斷音（11/24 壓測 34 題斷 1 題）；測試頁用同一套規則，11/24 與 11/26 共 353 題 0 斷音，開口平均晚約 0.45 秒。嘴型與聲音一起延後放出，對嘴不受影響。

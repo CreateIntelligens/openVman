@@ -484,6 +484,40 @@ docker build --target base -t tbdavid2019/openvman-backend-base:latest backend  
 
 ---
 
+### 換 Docker Hub 帳號，或原帳號的 image 被拿掉
+
+Image 都放在 `DOCKERHUB_USERNAME`（目前是 `tbdavid2019`）底下。原帳號的 image 被刪或帳號關掉時：
+
+| 地方 | 會怎樣 |
+|---|---|
+| 正在跑的容器 | 照常跑。image 在主機本機，不會因為 Hub 上沒有而停 |
+| Watchtower | 拉不到新版，只會在 log 報錯，不會停掉或換掉容器 |
+| `./scripts/up.sh`、`docker compose up -d` | 本機已有 image 就照用；本機沒有時才會失敗。`docker compose pull` 會失敗 |
+| CI（Docker Publish） | 帳號或 token 失效時登入那步就失敗，推 `main` 不會再上線 |
+| 新主機、其他部署點 | 拉不到 image，裝不起來 |
+| 本機重建 backend | `backend/Dockerfile` 預設 `FROM tbdavid2019/openvman-backend-base`，拉不到就要整個自己建（見下） |
+
+**移轉到新帳號：**
+
+1. 在 GitHub repo 的 Secrets 把 `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 改成新帳號。
+2. 手動跑一次 Docker Publish（`workflow_dispatch`）或推一個 commit 到 `main`。新帳號底下沒有
+   `openvman-backend-base:source-<指紋>`，CI 會自己重建 base（多平台，較久），再建其他 image。
+3. 每台主機把 `.env` 的 `DOCKERHUB_USERNAME` 改成新帳號，跑 `./scripts/up.sh`。
+   **Watchtower 不會自己換帳號**：它只比對同一個 image 名稱的新版，必須用 compose 重建容器才會
+   改用新名稱的 image。之後 watchtower 照常盯新帳號。
+4. 新帳號的 repository 若設成 private，每台主機要先 `docker login`，否則 watchtower 與 compose 都拉不到。
+5. 確認全部換完再刪舊帳號；`docker-compose.yml` 與 `backend/Dockerfile` 的預設值
+   `tbdavid2019` 一併改掉。
+
+**救急：Hub 上沒有、本機 image 也不見了。**
+
+- 從備份載回：`zstd -dc ~/openVman-backups/images/openvman-images-<日期>.tar.zst | docker load`，
+  再 `./scripts/up.sh`。備份檔是 `docker save` 正式站正在用的 7 個 image（backend、backend-base、
+  api、embedding、admin、avatar、avatar-pipeline），2026-12-01 做第一份。
+- 沒有備份就在主機上自己建：`docker compose build <服務>`。backend 在 compose 裡沒有 `build`，要另外
+  `docker build --build-arg BASE_IMAGE=base -t <帳號>/openvman-backend:latest backend`，會從 base 整個建
+  （要編譯套件，十幾分鐘且很吃磁碟 I/O；一次只建一個，見全域 Docker 規則）。
+
 ## 八、指令速查
 
 | 目的 | 指令 |
