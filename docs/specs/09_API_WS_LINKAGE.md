@@ -7,14 +7,16 @@
 
 | 源端 (From) | 目的端 (To) | 類型 | 說明 |
 | :--- | :--- | :--- | :--- |
-| Frontend | Backend `/api/v1/chat/stream`（`/api/v1/chat` 為非串流版本） | REST (POST, SSE) | 文字對話；Backend 代理至 Brain，逐句回傳回覆 |
+| Frontend | Backend `/api/v1/chat/stream`（`/api/v1/chat` 為非串流版本） | REST (POST, SSE) | 文字對話；Backend 代理至 Brain 對話角色 `api-chat`（`BRAIN_CHAT_URL`），逐句回傳回覆 |
 | Frontend | Backend `/api/v1/tts/stream` 或 `/v1/audio/speech` | REST (POST) | 前端拿到回覆句子後自行請求語音合成；IndexTTS／VoxCPM 走串流 PCM 的 `/api/v1/tts/stream`，其他供應商走整段回傳的 `/v1/audio/speech` |
 | Frontend | Backend `/api/v1/ws/{client_id}` | WebSocket | 即時語音（Gemini Live）：麥克風音訊、文字輸入、中斷、攝影機畫面 |
-| Backend (`BrainLiveRelay`) | Brain `/brain/internal/live/{relay_session_id}` | WebSocket（內部） | 每個前端 Session 一條內部連線，帶 `X-Internal-Token` 與使用者／專案標頭 |
+| Backend (`BrainLiveRelay`) | Brain `api-chat` `/brain/internal/live/{relay_session_id}` | WebSocket（內部） | 每個前端 Session 一條內部連線，帶 `X-Internal-Token` 與使用者／專案標頭 |
 | Frontend / Admin | Backend Gateway Routes（`/api/v1/uploads`、`/api/v1/knowledge/*`） | REST (POST) | 文件／媒體檔案上傳 |
-| Backend (Gateway Worker) | Backend (`/api/v1/internal/enrich`) | REST (POST) | 將媒體處理結果作為 enriched context 寫入指定 Session |
-| Backend (`/api/v1/internal/enrich`) | Brain (`/internal/enrich`) | REST (POST) | 驗證 internal token 後轉發 enriched context |
-| Backend (`/api/v1/knowledge/upload`) | Brain (`/brain/knowledge/upload`) | REST (POST) | 將標準化後的知識文件寫入 Brain 工作區並觸發背景索引 |
+| `gateway-worker`（arq，從 `redis` 取媒體任務） | Backend (`/api/v1/internal/enrich`) | REST (POST) | 將媒體處理結果作為 enriched context 寫入指定 Session |
+| Backend (`/api/v1/internal/enrich`) | Brain `api-chat` (`/internal/enrich`) | REST (POST) | 驗證 internal token 後轉發 enriched context |
+| Backend (`/api/v1/knowledge/upload`) | Brain `api` (`/brain/knowledge/upload`，`BRAIN_URL`) | REST (POST) | 將標準化後的知識文件寫入 Brain 工作區並觸發背景索引 |
+
+所有外部請求都先經 `admin` 容器的邊緣 nginx 轉到 Backend；Brain（`api`、`api-chat`）不對外，`/brain/` 在邊緣一律回 404。`BRAIN_CHAT_URL` 留白時，表中送往 `api-chat` 的流量都改送 `api`。服務全貌見 `00_SYSTEM_ARCHITECTURE.md`。
 
 ---
 
@@ -27,7 +29,7 @@
 sequenceDiagram
     participant F as Frontend
     participant B as Backend
-    participant BR as Brain
+    participant BR as Brain (api-chat)
 
     F->>B: POST /api/v1/chat/stream
     B->>BR: 代理請求
@@ -50,7 +52,7 @@ sequenceDiagram
 sequenceDiagram
     participant F as Frontend
     participant B as Backend (/api/v1/ws)
-    participant BR as Brain (/brain/internal/live)
+    participant BR as Brain api-chat (/brain/internal/live)
 
     F->>B: WS: client_init (capabilities: project_id, persona_id, voice_source)
     B-->>F: WS: server_init_ack
@@ -73,7 +75,7 @@ sequenceDiagram
 sequenceDiagram
     participant A as Admin Frontend
     participant B as Backend
-    participant BR as Brain
+    participant BR as Brain (api)
 
     A->>B: POST /api/v1/knowledge/upload
     B->>B: 分類、標準化

@@ -10,59 +10,51 @@
 
 ```mermaid
 graph TD
-    User((使用者)) <--> Frontend[admin - 管理後台]
-    User <--> Backend[backend - 神經中樞]
-    
-    subgraph "Nervous System (Center Hub)"
-        Backend
+    User((使用者)) --> Admin[admin<br/>邊緣 nginx＋管理後台]
+    Admin --> Avatar[avatar<br/>官方前台]
+    Admin --> Backend
+
+    subgraph Hub["神經中樞"]
+        Backend[backend]
+        GatewayWorker[gateway-worker]
     end
-    
-    subgraph "Cognitive & Inference (Spokes)"
-        TTS[外部 TTS 節點 - 語音合成]
-        Brain[api - 認知大腦]
+
+    subgraph Brain["認知（同一個 image）"]
+        Api[api<br/>管理、排程]
+        ApiChat[api-chat<br/>對話]
     end
-    
-    subgraph "Infrastructure (Storage/Queue)"
-        Redis[redis - 任務隊列]
+
+    subgraph Infra["基礎設施"]
+        Redis[(redis<br/>任務佇列)]
+        AvatarPipeline[avatar-pipeline<br/>角色素材]
     end
-    
-    %% Backend is the coordinator
-    Backend <-->|1. 思考請求| Brain
-    Backend <-->|2. 語音合成| TTS
-    Backend <-->|3. 異步任務| Redis
-    
-    %% Cross-service data flow
-    Backend -.->|pdf-inspector / Docling / AnyDoc 轉 Markdown| Brain
-    Frontend -.->|API 設定| Backend
+
+    subgraph External["外部服務"]
+        TTS[外部 TTS]
+        ASR[外部 ASR]
+        LLM[外部 LLM]
+    end
+
+    Backend -->|管理、知識上傳| Api
+    Backend -->|對話、即時語音、enrich| ApiChat
+    Backend -->|語音合成| TTS
+    Backend -->|語音辨識| ASR
+    Backend -->|異步任務| Redis
+    Redis --> GatewayWorker
+    Redis --> AvatarPipeline
+    GatewayWorker -->|enrich| Backend
+    Api --> LLM
+    ApiChat --> LLM
+    Api -.-> Embedding[embedding<br/>選用]
+    ApiChat -.-> Embedding
+    Backend -.-> VLM[vlm<br/>選用]
 ```
 
 ---
 
 ### 2. 實體部署架構 (Service Topology)
 
-這張圖展示了 `backend` 作為中心調度員的核心地位，以及它與周邊專業服務的連接關係：
-
-```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│                          Host / Workstation                              │
-│                                                                          │
-│      [ AI 專業服務商 ]             [ 神經中樞 ]             [ 基礎設施 ]      │
-│     ┌──────────────┐           ┌────────────┐           ┌────────────┐   │
-│     │  外部 TTS    │           │  backend   │           │   redis    │   │
-│     │  節點 (HTTP) │◀─────────▶│ (FastAPI)  │◀─────────▶│ (Queue/DB) │   │
-│     │              │           │ (Reflexes) │           │   (RAM)    │   │
-│     └──────────────┘           └────────────┘           └────────────┘   │
-│            ▲                          │                        ▲         │
-│            │           ┌──────────────┴──────────────┐         │         │
-│            │           ▼                             ▼         │         │
-│            │   ┌────────────┐                 ┌────────────┐   │         │
-│            │   │    api     │                 │   admin    │   │         │
-│            │   │(Brain Core)│                 │ (Frontend) │   │         │
-│            │   │  (GPU 1)   │                 │   (CPU)    │   │         │
-│            │   └────────────┘                 └────────────┘   │         │
-│                                                                        │
-└──────────────────────────────────────────────────────────────────────────┘
-```
+所有服務跑在同一個 Docker network，只有 `admin` 對主機開埠（`PORT` 預設 8786、`HTTPS_PORT` 預設 8787），公開 TLS 由主機 nginx（`infra/nginx/native/`）轉入。服務之間的連線見上圖與 `00_SYSTEM_ARCHITECTURE.md`；部署到哪台機器見 `docs/operations/11_DEPLOYMENT.md`。
 
 ---
 
@@ -70,11 +62,18 @@ graph TD
 
 | 服務名稱 | 職責 | 主要技術 | 資源建議 |
 | :--- | :--- | :--- | :--- |
-| **`backend`** | **神經中樞 (Center)** | FastAPI (Python) | 輕量 (CPU) |
-| **`api`** | 認知大腦 (Brain) | FastAPI, LanceDB | 中量 (CPU/GPU) |
-| **`vlm`** | 視覺辨識眼睛 (optional) | Qwen2.5-VL via vLLM | **重型 (GPU)** |
-| **`admin`** | 管理後台前端 | React, Nginx | 輕量 (CPU) |
+| **`backend`** | **神經中樞 (Center)**，含 Gateway 路由 | FastAPI (Python) | 輕量 (CPU) |
+| **`gateway-worker`** | 媒體上傳的非同步處理 | arq（同 backend image） | 輕量 (CPU) |
+| **`api`** | Brain 管理角色：管理 API、知識上傳、排程，單程序 | FastAPI, LanceDB | 中量 (CPU/GPU) |
+| **`api-chat`** | Brain 對話角色：對話、即時語音、enrich，多 worker | 同 `api` image | 中量 (CPU/GPU) |
+| **`embedding`** | 向量化 (optional，profile `embedding`) | PyTorch | **GPU** |
+| **`vlm`** | 視覺辨識眼睛 (optional，profile `vlm`) | Qwen3-VL via vLLM | **重型 (GPU)** |
+| **`avatar`** | 官方前台靜態檔 | Vue, Nginx | 輕量 (CPU) |
+| **`admin`** | 管理後台前端與邊緣 nginx（唯一對外開埠） | React, Nginx | 輕量 (CPU) |
+| **`avatar-pipeline`** | 角色素材產生 | arq, MediaPipe, ffmpeg | 中量 (CPU) |
 | **`redis`** | 任務隊列與暫存 | Redis 7 | 輕量 (RAM) |
+| **`prometheus`**／**`grafana`** | 監控 | Prometheus, Grafana | 輕量 |
+| **`watchtower`** | 自動拉新 image 換版 | Watchtower | 輕量 |
 
 文件解析不是獨立 compose service。PDF 上傳時由 `backend` container 內的 `pdf-inspector` 先判斷是否可走 text-based fast path；不適合 fast path 的 PDF，以及 DOCX / PPTX / XLSX，會交由 Python Docling 套件 in-process 轉成 Markdown，失敗時依設定 fallback 到 Rust-backed AnyDoc。
 
@@ -84,8 +83,8 @@ graph TD
 
 1.  **請求/響應 (Request/Response)**：`backend` 向 `api` 或外部 TTS 節點（IndexTTS、VoxCPM、CosyVoice 等）發起同步請求。
 2.  **串流 (Streaming)**：`api` -> `backend` -> 外部 TTS 節點的 Token-to-Audio 流式處理。
-3.  **非同步任務 (Async Tasks)**：`backend` 將繁重任務（如多模態預處理）丟進 `redis` 隊列。
-4.  **視覺觀察 (Vision Observation)**：`backend` 的 camera/media gateway 呼叫 OpenAI-compatible VLM，將短描述經 Backend 的 `/api/v1/internal/enrich` 轉給 Brain 的 `/internal/enrich`，注入 session context。
+3.  **非同步任務 (Async Tasks)**：`backend` 將媒體預處理丟進 `redis` 隊列由 `gateway-worker` 處理，角色素材任務由 `avatar-pipeline` 處理。
+4.  **視覺觀察 (Vision Observation)**：`backend` 的 camera/media gateway 呼叫 OpenAI-compatible VLM，將短描述經 Backend 的 `/api/v1/internal/enrich` 轉給 Brain `api-chat` 的 `/internal/enrich`，注入 session context。
 
 ---
 
@@ -97,7 +96,7 @@ graph TD
 docker compose --profile vlm up -d vlm
 ```
 
-預設模型為 `Qwen/Qwen2.5-VL-3B-Instruct`，對 backend 暴露內部 OpenAI-compatible endpoint。這個預設刻意避開 `vllm/vllm-openai:latest`，因為新版 image 可能要求比目前 Driver 560 / CUDA 12.6 更高的 CUDA runtime。
+預設模型為 `Qwen/Qwen3-VL-4B-Instruct-FP8`（`VLM_MODEL` 可改），對 backend 暴露內部 OpenAI-compatible endpoint。這個預設刻意避開 `vllm/vllm-openai:latest`，因為新版 image 可能要求比目前 Driver 560 / CUDA 12.6 更高的 CUDA runtime。
 
 ```env
 VISION_LLM_API_KEY=local-vlm

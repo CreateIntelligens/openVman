@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **[2026-12-01]** **架構文件對上實際跑的服務**：`docs/specs/00_SYSTEM_ARCHITECTURE.md` 的 mermaid 與 ASCII 圖改畫 Brain 的 `api`／`api-chat` 兩個角色（Backend 以 `BRAIN_URL`／`BRAIN_CHAT_URL` 分流）、`admin` 邊緣 nginx（唯一對外開埠）、`avatar`、`gateway-worker`＋`redis`、`avatar-pipeline`、選用的 `embedding`／`vlm`、監控與主機 nginx，並新增外部依賴表（LLM、Clef／Jev、TTS、ASR、2MD）。Gateway 與 Brain 之間照程式改成 HTTP 單向（知識上傳給 `api`、媒體 enrich 經 Backend 給 `api-chat`），不是共用檔案。順手修掉簡體字「表现层」、重複的「認知認知層」、兩個「### 5.」與 Docling runbook 的路徑。`09_API_WS_LINKAGE.md` 的通訊表與時序圖標明送往 `api` 或 `api-chat`；`10_MICROSERVICES_GUIDE.md` 的架構圖與服務清單補齊所有服務，VLM 預設模型更正為 `Qwen/Qwen3-VL-4B-Instruct-FP8`。
+
 - **[2026-12-01]** **部署手冊補上 Docker Hub 帳號移轉與 image 被拿掉時的處理**：`docs/operations/11_DEPLOYMENT.md` 新增一節，列出原帳號 image 消失時各處的影響（正在跑的容器與 watchtower 不受影響；CI、新主機與本機重建 backend 會失敗）、換帳號的步驟（改 GitHub Secrets、跑一次 Docker Publish、各主機改 `.env` 的 `DOCKERHUB_USERNAME` 後用 compose 重建，watchtower 不會自己換帳號），以及從本機備份 `docker load` 還原的指令。正式站主機同日把正在用的 7 個 image 存成 `~/openVman-backups/images/openvman-images-2026-12-01.tar.zst`。
 
 - **[2026-12-01]** **gemini-live-batch 送出前切掉頭尾靜音，每句快約 0.65 秒**：dev 實測 Gemini 處理時間跟送進去的音訊長度成正比，靜音也照算（每秒約 0.27 秒），連線與 setup 只佔 0.12 秒；官方前台 VAD 每段前後各帶約 0.8／1.4 秒、kiosk 等 2 秒靜音才送。`backend/app/gateway/gemini_live_batch.trim_silence` 在解碼後用音量切掉頭尾不是講話的部分（講話前留 0.25 秒、講完留 0.35 秒，句中停頓不動，分不出講話時整段照送）。混入雜訊的音檔實測，送完到定稿中位從約 1.6 秒降到約 0.95 秒，辨識文字不變。`gemini_live_batch` 那行 log 新增 `timings=`（音訊秒數、切掉的頭尾秒數、連線／setup／送完／收完的累計秒數），之後看正式流量就分得出慢在哪一段。只影響批次，串流 `gemini-live` 不變。
