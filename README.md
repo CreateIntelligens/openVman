@@ -18,7 +18,7 @@ openVman 是可自行部署的虛擬人對話系統：前台以 2D 影片角色�
 | `embedding` | `brain/embedding/` | EmbeddingGemma 2（GPU） | 向量嵌入服務，Brain 與其他 stack 共用 |
 | `redis` | — | Redis 7 | gateway 佇列、快取與跨 worker 狀態 |
 | `prometheus`、`grafana` | `infra/` | — | 指標收集與監控儀表板 |
-| `watchtower` | — | — | 自動拉取 Docker Hub 上的新版 image |
+| `watchtower` | — | — | 自動拉取 registry（公司 GHCR）上的新版 image |
 
 ```
 瀏覽器 ── HTTPS ──> 主機 nginx（Let's Encrypt，compose 外）
@@ -195,7 +195,7 @@ docker compose exec -e BOOTSTRAP_ADMIN_PASSWORD backend \
 
 ### 更新流程
 
-正式環境只透過 CI 更新：push 到 `main` → GitHub Actions（`docker-publish.yml`）建置並推送 `tbdavid2019/openvman-*` image → watchtower 每小時檢查並換上新版。在正式目錄本機 build 的 image 會被 watchtower 拉回遠端版本。服務增刪或 ports、volumes、environment 等結構變更，需更新 repository 後重新執行 `./scripts/up.sh --remove-orphans`。
+正式環境只透過 CI 更新：push 到 `main` → GitHub Actions（`docker-publish.yml`）建置並推送 `ghcr.io/createintelligens/openvman-*` image → watchtower 每 5 分鐘檢查並換上新版。從舊 Docker Hub（`tbdavid2019`）切換的步驟見部署手冊的「image 來源」一節。在正式目錄本機 build 的 image 會被 watchtower 拉回遠端版本。服務增刪或 ports、volumes、environment 等結構變更，需更新 repository 後重新執行 `./scripts/up.sh --remove-orphans`。
 
 開發請使用 worktree 並疊加 `docker-compose.dev.yml`（掛載原始碼、前端 HMR、停用 watchtower）。首次部署、疑難排解、CI 細節與 worktree 流程見 [部署手冊](docs/operations/11_DEPLOYMENT.md)。
 

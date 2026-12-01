@@ -13,6 +13,11 @@ on:
 
 permissions:
   contents: read
+  # 推到公司 GHCR 用內建的 GITHUB_TOKEN，不靠任何個人帳號。
+  packages: write
+
+env:
+  IMAGE_PREFIX: ghcr.io/createintelligens
 
 # 同一分支只建最新的 commit：連續 push 讓多個 run 同時寫同一個 GHA 快取 scope，
 # 會互相覆蓋而出現 "cache entry no longer exists"，而且舊 commit 的映像也沒人要。
@@ -33,7 +38,7 @@ jobs:
 
   # backend 的 parser stack（docling / Rust 編譯的 pdf-inspector）建一次要半小時以上，
   # 而且幾乎不會變。它是 backend/Dockerfile 的 `base` stage，單獨建成
-  # openvman-backend-base；只在 runner 之前的 stage 有改動、Docker Hub 上還沒有、
+  # openvman-backend-base；只在 runner 之前的 stage 有改動、GHCR 上還沒有、
   # 或手動要求時才重建。backend 每次 push 只疊 requirements 與 app。
   backend-base:
     name: backend-base (linux/amd64,linux/arm64)
@@ -47,16 +52,17 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Log in to Docker Hub
+      - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Decide whether the base image needs rebuilding
         id: decide
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/openvman-backend-base
+          IMAGE: ${{ env.IMAGE_PREFIX }}/openvman-backend-base
           FORCE: ${{ github.event.inputs.rebuild_base }}
           BEFORE: ${{ github.event.before }}
         run: |
@@ -97,8 +103,8 @@ jobs:
           push: true
           tags: |
             ${{ steps.decide.outputs.source_ref }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/openvman-backend-base:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/openvman-backend-base:${{ github.sha }}
+            ${{ env.IMAGE_PREFIX }}/openvman-backend-base:latest
+            ${{ env.IMAGE_PREFIX }}/openvman-backend-base:${{ github.sha }}
           cache-from: type=gha,scope=backend-base
           cache-to: type=gha,mode=max,scope=backend-base,ignore-error=true
 
@@ -106,7 +112,7 @@ jobs:
         id: resolve
         env:
           SOURCE_REF: ${{ steps.decide.outputs.source_ref }}
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/openvman-backend-base
+          IMAGE: ${{ env.IMAGE_PREFIX }}/openvman-backend-base
         run: |
           digest="$(docker buildx imagetools inspect --format '{{json .Manifest}}' "$SOURCE_REF" | python -c 'import json, sys; print(json.load(sys.stdin)["digest"])')"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -116,7 +122,7 @@ jobs:
       - name: Retag the reused base for this commit
         if: steps.decide.outputs.rebuild != 'true'
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/openvman-backend-base
+          IMAGE: ${{ env.IMAGE_PREFIX }}/openvman-backend-base
           DIGEST: ${{ steps.resolve.outputs.digest }}
         run: docker buildx imagetools create -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:latest" "$IMAGE@$DIGEST"
 
@@ -124,6 +130,8 @@ jobs:
     name: ${{ matrix.image }} (${{ matrix.platforms }})
     runs-on: ubuntu-latest
     needs: backend-base
+    env:
+      DOCKERHUB_MIRROR: ${{ secrets.DOCKERHUB_USERNAME }}
     strategy:
       fail-fast: false
       matrix:
@@ -167,7 +175,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Log in to Docker Hub
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 過渡期：DOCKERHUB_* secrets 還在時，同一份 image 也推一份到舊的 Docker Hub，
+      # 還沒切到 GHCR 的主機照樣自動換版。刪掉 secrets 就不再推；登入失敗（token 被收回）
+      # 也只略過同步，不讓 GHCR 這邊失敗。
+      - name: Log in to Docker Hub (transition mirror)
+        id: hub
+        if: env.DOCKERHUB_MIRROR != ''
+        continue-on-error: true
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -176,7 +197,7 @@ jobs:
       - name: Decide whether this image needs rebuilding
         id: decide
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/openvman-${{ matrix.image }}
+          IMAGE: ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}
           CONTEXT: ${{ matrix.context }}
           DOCKERFILE: ${{ matrix.file }}
           IMAGE_NAME: ${{ matrix.image }}
@@ -217,7 +238,7 @@ jobs:
       - name: Retag unchanged image with this commit
         if: steps.decide.outputs.rebuild != 'true'
         env:
-          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/openvman-${{ matrix.image }}
+          IMAGE: ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}
           SOURCE_REF: ${{ steps.decide.outputs.source_ref }}
         run: docker buildx imagetools create -t "$IMAGE:${GITHUB_SHA}" -t "$IMAGE:latest" "$SOURCE_REF"
 
@@ -233,18 +254,29 @@ jobs:
           # forced base rebuild that changes dependencies without changing source.
           pull: true
           build-args: |
-            BASE_IMAGE=${{ secrets.DOCKERHUB_USERNAME }}/openvman-backend-base@${{ needs.backend-base.outputs.digest }}
+            BASE_IMAGE=${{ env.IMAGE_PREFIX }}/openvman-backend-base@${{ needs.backend-base.outputs.digest }}
             EDGE_TTS_REFRESH=${{ github.run_id }}
           push: true
           tags: |
             ${{ steps.decide.outputs.source_ref }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/openvman-${{ matrix.image }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/openvman-${{ matrix.image }}:${{ github.sha }}
-          # build cache 存在 Docker Hub 的 :buildcache tag，不用 GitHub Actions 快取：api（CUDA＋
+            ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:latest
+            ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:${{ github.sha }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          # build cache 存在 registry 的 :buildcache tag，不用 GitHub Actions 快取：api（CUDA＋
           # PyTorch）好幾 GB，GHA 快取上限 10 GB 又跟其他 image 共用，一直被擠掉，11/25 那次 38 分鐘
-          # 裡有 31 分鐘在重傳快取。Docker Hub 上已有的 layer 不必再傳。gha 那行只是過渡期讀舊快取。
+          # 裡有 31 分鐘在重傳快取。registry 上已有的 layer 不必再傳。舊 Docker Hub 的快取是公開的，
+          # 搬到 GHCR 的頭幾次也讀它，免得第一次全部重編。
           cache-from: |
-            type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/openvman-${{ matrix.image }}:buildcache
+            type=registry,ref=${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:buildcache
+            ${{ env.DOCKERHUB_MIRROR && format('type=registry,ref={0}/openvman-{1}:buildcache', env.DOCKERHUB_MIRROR, matrix.image) || '' }}
             type=gha,scope=${{ matrix.image }}
           # 快取匯出失敗不該讓已建好的映像推送失敗。
-          cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/openvman-${{ matrix.image }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+          cache-to: type=registry,ref=${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+
+      - name: Mirror to Docker Hub (transition)
+        if: steps.hub.outcome == 'success'
+        continue-on-error: true
+        env:
+          IMAGE: ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}
+          MIRROR: ${{ env.DOCKERHUB_MIRROR }}/openvman-${{ matrix.image }}
+        run: docker buildx imagetools create -t "$MIRROR:${GITHUB_SHA}" -t "$MIRROR:latest" "$IMAGE:${GITHUB_SHA}"

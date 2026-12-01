@@ -300,14 +300,14 @@ class ImageFingerprintTests(unittest.TestCase):
         outputs = base_job.split("    outputs:\n", 1)[1].split(
             "    steps:\n", 1
         )[0]
-        # A registry name includes DOCKERHUB_USERNAME, which is a secret;
-        # GitHub suppresses secret-containing outputs between jobs.
+        # Only the digest crosses jobs: an output that ever contained a secret
+        # (the registry name used to be DOCKERHUB_USERNAME) is suppressed.
         self.assertEqual(
             outputs.strip(),
             "digest: ${{ steps.resolve.outputs.digest }}",
         )
         self.assertIn(
-            "BASE_IMAGE=${{ secrets.DOCKERHUB_USERNAME }}"
+            "BASE_IMAGE=${{ env.IMAGE_PREFIX }}"
             "/openvman-backend-base@${{ needs.backend-base.outputs.digest }}",
             workflow,
         )

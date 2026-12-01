@@ -38,7 +38,7 @@ openVman 採用三層（邏輯上為四層）解耦架構，將「低延遲的�
 | `embedding` | 向量化服務 | compose profile `embedding`，選用；也可用 `EMBEDDING_SERVICE_URL` 指向外部節點 |
 | `vlm` | 視覺辨識（OpenAI 相容 API） | compose profile `vlm`，選用；由 Backend 的 vision gateway 呼叫 |
 | `prometheus`／`grafana` | 監控 | Prometheus 抓 `backend`、`api`、`api-chat` 的指標 |
-| `watchtower` | 自動換版 | 每 300 秒檢查 Docker Hub，只換掉標了 `com.centurylinklabs.watchtower.enable` 的容器 |
+| `watchtower` | 自動換版 | 每 300 秒檢查 registry（公司 GHCR），只換掉標了 `com.centurylinklabs.watchtower.enable` 的容器 |
 | 主機 nginx | 公開 TLS | 不在 compose 裡；由 `infra/nginx/native/` 的範本產生，轉進 `admin` |
 
 #### 2.6 外部依賴

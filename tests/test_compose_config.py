@@ -45,16 +45,17 @@ def test_default_compose_uses_public_images_and_starts_watchtower():
         {
             "COMPOSE_PROFILES": "",
             "DOCKERHUB_USERNAME": "",
+            "OPENVMAN_IMAGE_PREFIX": "",
             "ENV": "prod",
         },
     )
     services = config["services"]
 
     assert services["backend"]["image"] == (
-        "tbdavid2019/openvman-backend:latest"
+        "ghcr.io/createintelligens/openvman-backend:latest"
     )
     assert services["admin"]["image"] == (
-        "tbdavid2019/openvman-admin:latest"
+        "ghcr.io/createintelligens/openvman-admin:latest"
     )
     assert services["admin"]["build"]["target"] == "runner"
     assert "watchtower" in services
@@ -72,11 +73,28 @@ def test_default_compose_uses_public_images_and_starts_watchtower():
     assert "/app" not in volume_targets(services["admin"])
 
 
+def test_image_source_switches_only_when_the_host_env_says_so():
+    # 還沒切到 GHCR 的主機 .env 有 DOCKERHUB_USERNAME：拉同一個 main 也不會換來源。
+    def backend_image(env: dict[str, str]) -> str:
+        base = {"COMPOSE_PROFILES": "", "ENV": "prod",
+                "DOCKERHUB_USERNAME": "", "OPENVMAN_IMAGE_PREFIX": ""}
+        return compose_config({**base, **env})["services"]["backend"]["image"]
+
+    assert backend_image({"DOCKERHUB_USERNAME": "tbdavid2019"}) == (
+        "tbdavid2019/openvman-backend:latest"
+    )
+    assert backend_image({
+        "DOCKERHUB_USERNAME": "tbdavid2019",
+        "OPENVMAN_IMAGE_PREFIX": "ghcr.io/createintelligens",
+    }) == "ghcr.io/createintelligens/openvman-backend:latest"
+
+
 def test_dev_compose_restores_worktree_mounts_and_disables_watchtower():
     config = compose_config(
         {
             "COMPOSE_PROFILES": "embedding",
             "DOCKERHUB_USERNAME": "",
+            "OPENVMAN_IMAGE_PREFIX": "",
             "ENV": "prod",
             "PORT": "18786",
             "HTTPS_PORT": "18787",

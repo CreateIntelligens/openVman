@@ -7,14 +7,14 @@
 #                    a Rust extension with no wheel) + runtime apt packages. Slow,
 #                    rarely changes.
 #   runner           published as openvman-backend. FROM ${BASE_IMAGE}, which is
-#                    the Hub base by default so a routine build only installs
+#                    the GHCR base by default so a routine build only installs
 #                    requirements.txt and copies app/. Pass
 #                    --build-arg BASE_IMAGE=base to build everything locally.
 #
 # runner is deliberately a single layer on top of base: installing requirements
 # straight into base's venv adds only the delta, whereas copying /opt/venv from
 # a builder would re-emit the whole multi-GB venv on every build.
-ARG BASE_IMAGE=tbdavid2019/openvman-backend-base:latest
+ARG BASE_IMAGE=ghcr.io/createintelligens/openvman-backend-base:latest
 
 # ---------------------------------------------------------------- builder
 FROM python:3.11-slim AS builder

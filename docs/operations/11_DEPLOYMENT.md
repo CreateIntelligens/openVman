@@ -262,13 +262,14 @@ migration 前的 session。詳見 [帳號管理手冊](account-administration.md
 ./scripts/up.sh --remove-orphans
 ```
 
-compose 同時保留 `image` 與 `build`，因此會先拉取 `.env` 指定的
-`tbdavid2019/openvman-*` image，遠端不存在時才從 Dockerfile build。這些
-repository 目前都是 public，新主機不需要 `docker login`。
+compose 同時保留 `image` 與 `build`，因此會先拉取 `ghcr.io/createintelligens/openvman-*`
+image（`.env` 的 `OPENVMAN_IMAGE_PREFIX` 可改），遠端不存在時才從 Dockerfile build。
+GHCR package 設成 public 後新主機不需要 `docker login`；還是 private 時要先
+`docker login ghcr.io`（見「image 來源」一節）。
 
 Watchtower 由同一份 compose 啟動，使用 Docker API `1.44`（相容 Docker Engine 29），
 只監控標記 `com.centurylinklabs.watchtower.enable=true` 的 container，每 300 秒檢查
-一次（只用 HEAD 比對 image 摘要，Docker Hub 不把 HEAD 算進拉取限流；8 個 image 每小時約 96 次）。
+一次（只用 HEAD 比對 image 摘要；8 個 image 每小時約 96 次）。
 推上 `main` 後，Docker Publish 建完 image 再等最多 5 分鐘換版；
 急需上線時在主機上跑一次性的 watchtower（重啟常駐的 watchtower 不會立刻檢查，要等滿一個間隔）：
 `docker run --rm -v /var/run/docker.sock:/var/run/docker.sock nickfedor/watchtower:1.24.0 --run-once --label-enable --cleanup`。
@@ -391,7 +392,7 @@ Backend 在 dev 也照 `BACKEND_WORKERS`（預設 4）開多個 process、不自
 程式後要 `docker restart` 該容器；想要自動重載就在 worktree 的 `.env` 寫 `BACKEND_WORKERS=1`。
 兩個 Brain 服務都掛同一份 worktree 資料與原始碼，同時把 dev container 的 Watchtower
 label 設為 `false`，避免同一台
-主機的正式 Watchtower 把本機開發 image 換回 Docker Hub 版本。
+主機的正式 Watchtower 把本機開發 image 換回 registry 上的版本。
 
 worktree 自己的 git-ignored `.env`：
 
@@ -413,7 +414,7 @@ Vite HMR 會從瀏覽器實際連入的 HTTPS origin 推導 WebSocket port，所
 
 ## 七、CI/CD
 
-`.github/workflows/docker-publish.yml` 在 `main` push 時登入 Docker Hub，使用
+`.github/workflows/docker-publish.yml` 在 `main` push 時用內建的 `GITHUB_TOKEN`（`packages: write`）登入 GHCR，使用
 Buildx + QEMU 建立並推送：
 
 | Image | Platforms | 用途 |
@@ -426,7 +427,7 @@ Buildx + QEMU 建立並推送：
 | `openvman-api` | `linux/amd64` | CUDA Brain API |
 | `openvman-embedding` | `linux/amd64` | CUDA/PyTorch Embedding |
 
-Repository Secrets 必須包含 `DOCKERHUB_USERNAME` 與 `DOCKERHUB_TOKEN`。
+推 GHCR 不需要任何 Repository Secret。`DOCKERHUB_USERNAME`／`DOCKERHUB_TOKEN` 只在過渡期用來同步一份到舊 Docker Hub（見「image 來源」一節），刪掉就不再同步。
 
 **只有相同建置輸入已發布，才略過建置。** `scripts/image_fingerprint.py` 從各
 Dockerfile 的 `COPY`／`ADD` 自動收集來源，對 Git 中的檔案內容與執行權限產生
@@ -476,7 +477,7 @@ python -m unittest discover -s tests -p 'test_image_fingerprint.py' -v
 
 ```bash
 docker build --build-arg BASE_IMAGE=base -t openvman-backend:local backend
-docker build --target base -t tbdavid2019/openvman-backend-base:latest backend   # 只建 base
+docker build --target base -t ghcr.io/createintelligens/openvman-backend-base:latest backend   # 只建 base
 ```
 
 `protocol-contracts` workflow 使用 `actions/checkout@v6` 與 `actions/setup-python@v7`，
@@ -484,32 +485,37 @@ docker build --target base -t tbdavid2019/openvman-backend-base:latest backend  
 
 ---
 
-### 換 Docker Hub 帳號，或原帳號的 image 被拿掉
+### image 來源：從 Docker Hub 切到公司 GHCR
 
-Image 都放在 `DOCKERHUB_USERNAME`（目前是 `tbdavid2019`）底下。原帳號的 image 被刪或帳號關掉時：
+CI 推到 `ghcr.io/createintelligens/openvman-*`。`docker-compose.yml` 的 image 前綴依序看
+`.env` 的 `OPENVMAN_IMAGE_PREFIX`、舊的 `DOCKERHUB_USERNAME`，都沒有才用 GHCR。所以舊主機
+`.env` 還有 `DOCKERHUB_USERNAME=tbdavid2019` 時，拉新版 repo 也不會換來源；過渡期 CI 仍同步
+一份到 Docker Hub（`DOCKERHUB_*` secrets 還在才同步，登入失敗只略過同步），那些主機照樣自動換版。
 
-| 地方 | 會怎樣 |
-|---|---|
-| 正在跑的容器 | 照常跑。image 在主機本機，不會因為 Hub 上沒有而停 |
-| Watchtower | 拉不到新版，只會在 log 報錯，不會停掉或換掉容器 |
-| `./scripts/up.sh`、`docker compose up -d` | 本機已有 image 就照用；本機沒有時才會失敗。`docker compose pull` 會失敗 |
-| CI（Docker Publish） | 帳號或 token 失效時登入那步就失敗，推 `main` 不會再上線 |
-| 新主機、其他部署點 | 拉不到 image，裝不起來 |
-| 本機重建 backend | `backend/Dockerfile` 預設 `FROM tbdavid2019/openvman-backend-base`，拉不到就要整個自己建（見下） |
+**GHCR 第一次發布後（組織 owner 做一次）：** 7 個 package（`openvman-backend-base`、`backend`、
+`api`、`embedding`、`avatar`、`admin`、`avatar-pipeline`）設成 public，並確認都連到
+`CreateIntelligens/openVman`。還沒設 public 前，主機要先 `docker login ghcr.io`
+（帳號＋有 `read:packages` 的 token）才拉得到。
 
-**移轉到新帳號：**
+**每台主機切換：**
 
-1. 在 GitHub repo 的 Secrets 把 `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 改成新帳號。
-2. 手動跑一次 Docker Publish（`workflow_dispatch`）或推一個 commit 到 `main`。新帳號底下沒有
-   `openvman-backend-base:source-<指紋>`，CI 會自己重建 base（多平台，較久），再建其他 image。
-3. 每台主機把 `.env` 的 `DOCKERHUB_USERNAME` 改成新帳號，跑 `./scripts/up.sh`。
-   **Watchtower 不會自己換帳號**：它只比對同一個 image 名稱的新版，必須用 compose 重建容器才會
-   改用新名稱的 image。之後 watchtower 照常盯新帳號。
-4. 新帳號的 repository 若設成 private，每台主機要先 `docker login`，否則 watchtower 與 compose 都拉不到。
-5. 確認全部換完再刪舊帳號；`docker-compose.yml` 與 `backend/Dockerfile` 的預設值
-   `tbdavid2019` 一併改掉。
+1. 確認 GHCR 上已有這次 `main` 的 image（Actions 的 Docker Publish 綠了）。
+2. `docker compose stop watchtower`，免得切到一半被換版。
+3. `.env` 刪掉 `DOCKERHUB_USERNAME` 那行（或寫 `OPENVMAN_IMAGE_PREFIX=ghcr.io/createintelligens`）。
+4. `docker compose pull`，再 `./scripts/up.sh`。**Watchtower 不會自己換來源**：它只比對同一個
+   image 名稱的新版，一定要用 compose 重建容器才會改用 GHCR 的 image。
+5. `docker ps` 確認每個容器的 image 都是 `ghcr.io/createintelligens/...`、健康檢查通過，再
+   `docker compose start watchtower`。
+6. 要退回：`.env` 寫 `OPENVMAN_IMAGE_PREFIX=tbdavid2019` 再跑一次 `./scripts/up.sh`（Docker Hub
+   還在同步時才有新版可退）。
 
-**救急：Hub 上沒有、本機 image 也不見了。**
+全部主機都切完、新流程跑順後，才刪掉 repo 的 `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`
+兩個 secrets；刪了 CI 就不再同步 Docker Hub。
+
+原來源（Docker Hub）的 image 被拿掉時，正在跑的容器照常跑，Watchtower 只會在 log 報錯；
+`docker compose pull` 與新主機會失敗，本機重建 backend 要整個自己建（見下）。
+
+**救急：registry 上拉不到、本機 image 也不見了。**
 
 - 從備份載回：`zstd -dc ~/openVman-backups/images/openvman-images-<日期>.tar.zst | docker load`，
   再 `./scripts/up.sh`。備份檔是 `docker save` 正式站正在用的 7 個 image（backend、backend-base、

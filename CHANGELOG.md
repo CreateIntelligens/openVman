@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **[2026-12-01]** **image 改推公司 GHCR，不再依賴個人 Docker Hub 帳號**：`.github/workflows/docker-publish.yml` 改用內建 `GITHUB_TOKEN`（`packages: write`）推 `ghcr.io/createintelligens/openvman-*`（backend-base、backend、api、embedding、avatar、admin、avatar-pipeline），平台與 registry 快取行為不變，舊 Docker Hub 的公開快取也一併讀，第一次不必全部重編。過渡期 `DOCKERHUB_*` secrets 還在時同步推一份到 `tbdavid2019/openvman-*`（登入失敗只略過同步），刪掉 secrets 就停。`docker-compose.yml` 的 image 前綴依序看 `.env` 的 `OPENVMAN_IMAGE_PREFIX`、舊的 `DOCKERHUB_USERNAME`，都沒有才用 GHCR，所以還沒切換的主機拉新版 repo 不會換來源；`backend/Dockerfile` 的 `BASE_IMAGE` 預設改 GHCR。部署手冊新增各主機切換、退回與組織 owner 要做的步驟。
+
 - **[2026-12-01]** **架構文件對上實際跑的服務**：`docs/specs/00_SYSTEM_ARCHITECTURE.md` 的 mermaid 與 ASCII 圖改畫 Brain 的 `api`／`api-chat` 兩個角色（Backend 以 `BRAIN_URL`／`BRAIN_CHAT_URL` 分流）、`admin` 邊緣 nginx（唯一對外開埠）、`avatar`、`gateway-worker`＋`redis`、`avatar-pipeline`、選用的 `embedding`／`vlm`、監控與主機 nginx，並新增外部依賴表（LLM、Clef／Jev、TTS、ASR、2MD）。Gateway 與 Brain 之間照程式改成 HTTP 單向（知識上傳給 `api`、媒體 enrich 經 Backend 給 `api-chat`），不是共用檔案。順手修掉簡體字「表现层」、重複的「認知認知層」、兩個「### 5.」與 Docling runbook 的路徑。`09_API_WS_LINKAGE.md` 的通訊表與時序圖標明送往 `api` 或 `api-chat`；`10_MICROSERVICES_GUIDE.md` 的架構圖與服務清單補齊所有服務，VLM 預設模型更正為 `Qwen/Qwen3-VL-4B-Instruct-FP8`。
 
 - **[2026-12-01]** **部署手冊補上 Docker Hub 帳號移轉與 image 被拿掉時的處理**：`docs/operations/11_DEPLOYMENT.md` 新增一節，列出原帳號 image 消失時各處的影響（正在跑的容器與 watchtower 不受影響；CI、新主機與本機重建 backend 會失敗）、換帳號的步驟（改 GitHub Secrets、跑一次 Docker Publish、各主機改 `.env` 的 `DOCKERHUB_USERNAME` 後用 compose 重建，watchtower 不會自己換帳號），以及從本機備份 `docker load` 還原的指令。正式站主機同日把正在用的 7 個 image 存成 `~/openVman-backups/images/openvman-images-2026-12-01.tar.zst`。
