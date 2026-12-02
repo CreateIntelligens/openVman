@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from app.config import TTSRouterConfig, get_tts_config
+from app.loadtest.repository import LoadtestRepository
 
 from .account_access_repository import AccountAccessRepository
 from .admin_scopes_repository import AdminScopeRepository
@@ -47,6 +48,7 @@ class AuthRuntime:
     project_resource_assignments: ProjectResourceAssignmentRepository
     request_origins: RequestOriginRepository
     temporary_passwords: TemporaryPasswordCipher
+    loadtest: LoadtestRepository
     # 每個 runtime 各自一份，測試與重建 runtime 時不會共用失敗次數。
     password_verify_attempts: FailedAttemptLimiter | RedisAttemptLimiter = field(
         default_factory=FailedAttemptLimiter,
@@ -113,6 +115,7 @@ def build_auth_runtime(config: TTSRouterConfig) -> AuthRuntime:
         temporary_passwords=TemporaryPasswordCipher(
             config.auth_temporary_password_secret or config.session_jwt_secret,
         ),
+        loadtest=LoadtestRepository(database),
     )
 
 

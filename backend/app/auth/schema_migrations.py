@@ -411,6 +411,32 @@ _AI_CLEANUP_ACCESS_SCHEMA_VERSION = 27
 _AI_CLEANUP_ACCESS_MIGRATION_NAME = "add_users_ai_cleanup_access"
 _WEB_SEARCH_ACCESS_SCHEMA_VERSION = 29
 _WEB_SEARCH_ACCESS_MIGRATION_NAME = "add_web_search_access"
+# 壓測暫時開放：同事掃 QR 免登入進官方前台，用的是開放時建的那批臨時帳號。
+# 跟 kiosk 一樣不能放進 _MIGRATIONS：全新資料庫會在那串之後重建 users，
+# users.loadtest 會被丟掉；表與欄位放在同一版一起補。
+_LOADTEST_SCHEMA_VERSION = 30
+_LOADTEST_MIGRATION_NAME = "loadtest_sessions"
+_LOADTEST_STATEMENTS = (
+    # 成員一律由 temporary_credentials.batch_id 查，不另存一份帳號清單。
+    # batch_id 為 NULL 是開放途中的占位：先占住「同時只能一場」，再建帳號批次。
+    # 未關閉的列最多一筆（關閉、到期、批次撤銷或占位作廢都會補上 closed_at）。
+    """
+    CREATE TABLE IF NOT EXISTS loadtest_sessions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        batch_id TEXT REFERENCES temporary_account_batches(id),
+        opened_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+        opened_at TEXT NOT NULL,
+        closes_at TEXT NOT NULL,
+        closed_at TEXT,
+        closed_by TEXT REFERENCES users(id) ON DELETE SET NULL
+    )
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS loadtest_sessions_one_open
+    ON loadtest_sessions((1)) WHERE closed_at IS NULL
+    """,
+)
 _PROJECT_RESOURCE_SCOPE_MIGRATION_NAME = "project_resource_scope"
 
 _PROJECT_RESOURCE_SCOPE_RESOURCES_TABLE = """
@@ -588,31 +614,6 @@ _MIGRATIONS = (
             """
             UPDATE project_policies SET default_mascot_id = NULL
             WHERE default_mascot_id IN ('qqman', 'vrm-sample')
-            """,
-        ),
-    ),
-    (
-        30,
-        "loadtest_sessions",
-        (
-            # 壓測暫時開放：同事掃 QR 免登入進官方前台，用的是開放時建的那批臨時帳號。
-            # 同一時間只能開一次：未關閉的列最多一筆（關閉或到期都會補上 closed_at）。
-            """
-            CREATE TABLE IF NOT EXISTS loadtest_sessions (
-                id TEXT PRIMARY KEY,
-                project_id TEXT NOT NULL,
-                batch_id TEXT NOT NULL,
-                user_ids_json TEXT NOT NULL,
-                opened_by TEXT REFERENCES users(id) ON DELETE SET NULL,
-                opened_at TEXT NOT NULL,
-                closes_at TEXT NOT NULL,
-                closed_at TEXT,
-                closed_by TEXT REFERENCES users(id) ON DELETE SET NULL
-            )
-            """,
-            """
-            CREATE UNIQUE INDEX IF NOT EXISTS loadtest_sessions_one_open
-            ON loadtest_sessions((1)) WHERE closed_at IS NULL
             """,
         ),
     ),

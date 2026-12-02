@@ -62,7 +62,7 @@ class LogoutResponse(_StrictModel):
     ok: bool
 
 
-def _set_session_cookie(
+def set_session_cookie(
     response: Response,
     token: str,
     runtime: AuthRuntime,
@@ -115,7 +115,7 @@ def _formal_login(
 
     runtime.users.record_login(user.id, now=datetime.now(timezone.utc))
     token = runtime.tokens.issue(user)
-    _set_session_cookie(response, token, runtime)
+    set_session_cookie(response, token, runtime)
     return LoginResponse(
         account=AccountProfile.from_record(user, runtime=runtime),
         token=token,
@@ -168,7 +168,8 @@ def _temporary_login(
     user = located[0] if located is not None else None
     password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
     password_matches = verify_password(body.password, password_hash)
-    if user is None or not password_matches:
+    # 壓測帳號只能經 /api/v1/loadtest/join 拿工作階段；就算密碼外流也不能從這裡登入。
+    if user is None or not password_matches or user.loadtest:
         raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
     if require_portal_access and not has_admin_portal_access(user):
         raise HTTPException(
@@ -194,7 +195,7 @@ def _temporary_login(
     expires_at = datetime.fromisoformat(credential.expires_at or "")
     remaining_seconds = max(1, ceil((expires_at - now).total_seconds()))
     token = runtime.tokens.issue(user, now=now, expires_at=expires_at)
-    _set_session_cookie(
+    set_session_cookie(
         response,
         token,
         runtime,
@@ -358,7 +359,7 @@ def change_own_password(
     except PasswordValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     token = runtime.tokens.issue(user)
-    _set_session_cookie(response, token, runtime)
+    set_session_cookie(response, token, runtime)
     return LoginResponse(
         account=AccountProfile.from_record(user, runtime=runtime),
         token=token,

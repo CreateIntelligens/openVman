@@ -172,6 +172,20 @@ def _authenticate_connection(
     if not token:
         raise _unauthorized()
 
+    user = _token_user(runtime, token)
+    if transport is AuthTransport.COOKIE and require_cookie_origin:
+        enforce_same_origin(connection)
+
+    current = CurrentAccount(
+        user=user,
+        transport=transport,
+        temporary_credential=_live_temporary_credential(runtime, user),
+    )
+    connection.state.current_account = current
+    return current
+
+
+def _token_user(runtime: AuthRuntime, token: str) -> UserRecord:
     try:
         claims = runtime.tokens.decode(token)
     except InvalidSessionTokenError as exc:
@@ -186,33 +200,53 @@ def _authenticate_connection(
         or user.token_version != claims.token_version
     ):
         raise _unauthorized()
+    return user
 
-    if transport is AuthTransport.COOKIE and require_cookie_origin:
-        enforce_same_origin(connection)
 
-    temporary_credential = None
-    if user.account_type is AccountType.TEMPORARY:
-        temporary_credential = runtime.temporary_accounts.get_credential_for_user(
-            user.id
-        )
-        if temporary_credential is None or temporary_credential.expires_at is None:
-            raise _unauthorized()
-        try:
-            expires_at = datetime.fromisoformat(temporary_credential.expires_at)
-        except ValueError as exc:
-            raise _unauthorized() from exc
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        if expires_at <= datetime.now(timezone.utc):
-            raise _unauthorized()
-
-    current = CurrentAccount(
-        user=user,
-        transport=transport,
-        temporary_credential=temporary_credential,
+def _live_temporary_credential(
+    runtime: AuthRuntime,
+    user: UserRecord,
+) -> TemporaryCredentialRecord | None:
+    if user.account_type is not AccountType.TEMPORARY:
+        return None
+    temporary_credential = runtime.temporary_accounts.get_credential_for_user(
+        user.id
     )
-    connection.state.current_account = current
-    return current
+    if temporary_credential is None or temporary_credential.expires_at is None:
+        raise _unauthorized()
+    try:
+        expires_at = datetime.fromisoformat(temporary_credential.expires_at)
+    except ValueError as exc:
+        raise _unauthorized() from exc
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at <= datetime.now(timezone.utc):
+        raise _unauthorized()
+    return temporary_credential
+
+
+def session_cookie_account(
+    connection: HTTPConnection,
+    runtime: AuthRuntime,
+) -> CurrentAccount | None:
+    """The account behind a valid ``openvman_session`` cookie, or None; read-only.
+
+    只看 cookie：API key 驗證會寫使用次數、embed key 會記額度，用來判斷「這個瀏覽器
+    是不是已經登入別的帳號」不能有這些副作用，也不必理會 Bearer。
+    """
+    token = connection.cookies.get(_SESSION_COOKIE_NAME, "")
+    if not token:
+        return None
+    try:
+        user = _token_user(runtime, token)
+        credential = _live_temporary_credential(runtime, user)
+    except HTTPException:
+        return None
+    return CurrentAccount(
+        user=user,
+        transport=AuthTransport.COOKIE,
+        temporary_credential=credential,
+    )
 
 
 def authenticate_request(request: Request, runtime: AuthRuntime) -> CurrentAccount:

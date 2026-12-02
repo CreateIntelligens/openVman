@@ -79,7 +79,10 @@ def set_my_asr_provider(
             status_code=422,
             detail=f"asr provider must be one of: {', '.join(allowed)}",
         )
-    runtime.account_access.set_asr_provider(account.user.id, body.value)
+    # 壓測帳號是掃 QR 的人輪流共用的：選擇不落地，不會帶給下一位（同 _shared_by_visitors；
+    # 嵌入金鑰碰不到這條路由）。從沒存過，讀回來就是部署預設。
+    if not account.user.loadtest:
+        runtime.account_access.set_asr_provider(account.user.id, body.value)
     return get_my_asr_provider(account=account, runtime=runtime)
 
 
@@ -103,9 +106,10 @@ class MyPreferences(_StrictModel):
 
 
 def _shared_by_visitors(account: CurrentAccount) -> bool:
-    # 嵌入金鑰是很多訪客共用一個帳號，存下來會把上一位訪客的選擇帶給下一位。
-    # 不回 403：前台遇到 403 會把整頁換成「權限不足」，這裡只是不存而已。
-    return account.embed_key is not None
+    # 嵌入金鑰是很多訪客共用一個帳號，壓測的 5 個帳號也是掃 QR 的人輪流共用；
+    # 存下來會把上一位訪客的選擇帶給下一位。不回 403：前台遇到 403 會把整頁換成
+    # 「權限不足」，這裡只是不存而已。
+    return account.embed_key is not None or account.user.loadtest
 
 
 @settings_router.get("/my-preferences", response_model=MyPreferences)

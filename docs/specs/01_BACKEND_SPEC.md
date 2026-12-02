@@ -861,15 +861,24 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
 
 | 方法與路徑 | 權限 | 行為 |
 |---|---|---|
-| `GET /api/v1/loadtest/session` | admin／ROOT | `{open, entry_path, project_id, opened_at, closes_at, remaining_seconds}`；沒開放時 `open: false`、其餘為空 |
-| `POST /api/v1/loadtest/session` | admin／ROOT | body 同建臨時帳號批次：`grants`、`defaults`（專案、聲音、人物或小助理），另帶 `duration_minutes`（10～720，預設 120）。已有開放中的回 409；權限超出自己範圍回 403、授權或預設不合法回 422。成功回 201 與上面的狀態 |
-| `POST /api/v1/loadtest/session/close` | admin／ROOT | 撤銷這批臨時帳號並記下關閉；沒開放時也回 200 `open: false` |
-| `POST /api/v1/loadtest/join` | 公開（middleware 放行），只收同站請求（`Origin` 必須與 Host 相同，否則 403） | 開放中：從這批帳號隨機挑一個，設 `openvman_session` cookie（到期 = 開放結束），回 `{project_id, closes_at, remaining_seconds}`。沒開放、已到期或這批已被撤銷回 404。帶著別的帳號的有效工作階段時回 409，除非 body `replace_existing: true` |
+| `GET /api/v1/loadtest/session` | admin／ROOT | `{open, entry_path, project_id, opened_at, closes_at, remaining_seconds, opened_by_you}`。ROOT 與開放者看得到 `project_id`、`opened_at`；其他 admin 只看得到 `open`、`closes_at`、`remaining_seconds`（另兩欄為 null）。沒開放時 `open: false` |
+| `POST /api/v1/loadtest/session` | admin／ROOT | body：`{project_id, voice_provider, voice_id, character_id = "", mascot_id = "", background_id = "", duration_minutes = 120}`（10～720 分鐘），`character_id` 與 `mascot_id` 至少一個，多餘欄位（例如舊的 `grants`）422。後端自己組授權：專案只有這一個，加上這個聲音與有填的人物、小助理、背景。已有開放中的回 409；資源不存在、超出自己的授權範圍或預設不合法回 422。成功回 201 與上面的狀態 |
+| `POST /api/v1/loadtest/session/close` | ROOT 或開放者 | 撤銷這批臨時帳號，撤銷成功才記下關閉；撤銷失敗照常回錯誤，不會假裝關掉。其他 admin 回 403，什麼都不改。沒開放時回 200 `open: false` |
+| `POST /api/v1/loadtest/join` | 公開（middleware 放行），只收同站請求（`Origin` 必須與 Host 相同，否則 403） | body 可省略（視同 `{}`）。開放中：從這批還能用的帳號（沒停用、憑證沒到期）隨機挑一個，設 `openvman_session` cookie，回 `{project_id, closes_at, remaining_seconds}`。已持有本場帳號的 cookie 時沿用同一個帳號。帶著別的帳號的有效工作階段 cookie 時回 409，除非 `replace_existing: true`。沒開放、已到期、這批已撤銷或帳號都不能用回 404 |
 
-- 開放時建一批 5 個臨時帳號（不開後台、不當展示機台、不開 AI 整理與網路搜尋），當下全部啟用，到期時間就是開放結束。join 只讀 auth DB、只簽 token，不寫入；5 個帳號輪流分配，分散 Brain 每個帳號的請求上限。
-- 關閉沿用臨時帳號批次的撤銷：停用帳號、`token_version` 加一，已簽出的工作階段下一個請求就是 401。這批先在帳號頁被撤銷時，join 回 404，關閉照常成功。
-- 狀態存在 auth DB 的 `loadtest_sessions`（migration 30），所有 Backend process 共用；部分唯一索引保證同時只有一筆未關閉，到期的那筆在下一次開放時補上關閉。
-- 還沒做：關閉時刪掉這次在測試專案留下的對話、加入人數統計。
+- **開放流程**：先在任何交易之外做完 5 次 bcrypt；再在一個寫入交易裡把已經結束的列補上 `closed_at`（到期、批次撤銷或帳號都不能用、或占位超過 5 分鐘），插入 `batch_id = NULL` 的占位列（唯一索引撞到就是 409，這時還沒建任何帳號）；接著建臨時帳號批次並在同一個交易內啟用（`first_used_at` = 開放時間，`expires_at` = 開放結束），最後把批次掛到占位列。建批次或掛批次失敗時撤銷已建的批次、關掉占位列，再回原本的錯誤。
+- **帳號**：一批 5 個，`users.loadtest = 1`，不開後台、不當展示機台、不開 AI 整理與網路搜尋。密碼只存雜湊、不存可解回的密文、也不回傳，沒有人知道；`/api/v1/auth/temporary-login` 與 `/admin-temporary-login` 對壓測帳號一律 401。帳號頁對壓測批次開後台權限（`PATCH /api/v1/temporary-accounts/batches/{id}/admin-portal-access`）回 409。
+- **join**：整支只有唯讀交易、只簽 token。判斷「是否已登入別的帳號」只看 `openvman_session` cookie（不走 API key、Bearer、embed key）。token 到期 = min(開放結束, 憑證到期)；cookie `max_age` 與回應的 `remaining_seconds` 再以工作階段上限（`AUTH_SESSION_LIFETIME_SECONDS`）截短。5 個帳號隨機分配，分散 Brain 每個帳號的請求上限。
+- **現況只有一個來源**：`LoadtestRepository.current(now)`（`runtime.loadtest`）在一個唯讀交易裡 join 場次、批次、憑證與帳號，回傳場次與還能用的帳號；`GET /session`、開放時的 409、join、關閉都用它。時間一律轉成 UTC 再比較。
+- **壓測帳號只能做前台問答**：middleware 對 `users.loadtest = 1` 的帳號套白名單（`app/auth/loadtest_access.py` 的 `loadtest_route_allowed`），其餘一律 403（`壓測帳號只能使用前台問答。`）。白名單是官方前台問答流程會打的路徑：`/api/v1/auth/me`、`POST /api/v1/auth/logout`、`GET /api/v1/me/capabilities`、`GET/PUT /api/v1/settings/my-preferences`、`GET/PUT /api/v1/settings/my-asr-provider`、`GET /api/v1/projects`、`GET /api/v1/projects/{id}/resources`、`GET /api/v1/personas`、`GET /api/v1/personas/greeting`、`GET /api/v1/tts/providers`、`GET /api/v1/backgrounds`、`GET /static/backgrounds/...`、`GET /api/v1/avatar`、`GET /api/v1/language-routes`、`GET /api/v1/knowledge/qa/nodes`、`GET /api/v1/knowledge/qa/nodes/{id}/merged`、`GET /api/v1/knowledge/qa/images/{id}`、`POST /api/v1/chat`、`POST /api/v1/chat/stream`、`POST /api/v1/tts/stream`、`POST /v1/audio/speech`、`POST /api/v1/asr/transcribe`、`POST /api/v1/voice/interrupt`、`GET /api/v1/vision/health`、`POST /api/v1/vision/describe`、`POST /api/v1/vision/reset`、`POST /api/v1/metrics/turn`、`POST /api/v1/metrics/client-event`。對話匯出、知識文件原文、帳號與臨時帳號管理、壓測開關都碰不到。前台加新的呼叫時要一起加進白名單，否則壓測時整頁變成「權限不足」。
+- **即時語音 WebSocket**（`/api/v1/ws/{client_id}`）：壓測帳號跟廠商帳號一樣，必須先送 `client_init` 並通過專案授權，才處理其他事件；沒先初始化就送事件會被以 1008 關閉，不會開 relay（否則 Brain 不知道專案，會落到全站預設專案）。
+- **共用訪客**：壓測帳號的前台設定（`/api/v1/settings/my-preferences`）跟嵌入金鑰一樣讀回空的、寫入不落 auth DB；`PUT /api/v1/settings/my-asr-provider` 也不落地。
+- **關閉**：沿用臨時帳號批次的撤銷：停用帳號、`token_version` 加一，已簽出的工作階段下一個 HTTP 請求就是 401。這批先在帳號頁被撤銷時，`GET /session` 讀作沒開放、join 回 404，不必關閉就能直接再開放。
+- **資料**：migration 30（在 ROOT 重建 `users` 之後才跑，跟 `kiosk` 一樣不放進 `_MIGRATIONS`）新增 `users.loadtest INTEGER NOT NULL DEFAULT 0` 與 `loadtest_sessions(id, project_id, batch_id NULL → temporary_account_batches, opened_by, opened_at, closes_at, closed_at, closed_by)`；成員一律由 `temporary_credentials.batch_id` 查。部分唯一索引保證同時只有一筆未關閉，所有 Backend process 共用。
+- **已知限制**：
+  - 開放流程在建好批次、還沒掛上場次之間被殺掉時，會留下一批沒人用的壓測帳號：沒人知道密碼、`temporary-login` 擋掉、join 只用已掛上的批次，所以拿不到工作階段；占位列 5 分鐘後自動作廢，帳號留到原本的到期時間，可在帳號頁撤銷。
+  - 撤銷後，已經建立的 WebSocket（即時語音、串流辨識）不會被主動切斷，會持續到斷線為止；新的連線與 HTTP 請求會被擋。
+  - 還沒做：關閉時刪掉這次在測試專案留下的對話、加入人數統計。
 
 ### 帳號最後登入時間（2026-10-15）
 

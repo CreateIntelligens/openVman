@@ -53,6 +53,10 @@ class TemporaryCredentialExpiredError(RepositoryError):
     pass
 
 
+class LoadtestBatchError(RepositoryError):
+    """The batch belongs to a load test, whose accounts must stay front-end only."""
+
+
 @dataclass(frozen=True, slots=True)
 class TemporaryCredentialCreate:
     locator: str
@@ -128,7 +132,10 @@ class TemporaryAccountRepository:
         kiosk: bool = False,
         ai_cleanup_access: bool = False,
         web_search_access: bool = False,
+        loadtest: bool = False,
+        activate_at: datetime | None = None,
     ) -> TemporaryBatch:
+        """Create five accounts; ``activate_at`` starts their clocks in the same transaction."""
         if len(credentials) != 5:
             raise ValueError("a temporary batch must contain exactly five credentials")
         if duration_seconds <= 0:
@@ -147,6 +154,11 @@ class TemporaryAccountRepository:
 
         batch_id = f"tmpbatch_{uuid4().hex}"
         now = now_iso()
+        first_used_at = expires_at = None
+        if activate_at is not None:
+            activated = _as_utc(activate_at)
+            first_used_at = activated.isoformat()
+            expires_at = (activated + timedelta(seconds=duration_seconds)).isoformat()
         try:
             with self.database.transaction(write=True) as connection:
                 creator = connection.execute(
@@ -195,9 +207,9 @@ class TemporaryAccountRepository:
                             role, account_type, disabled, token_version,
                             created_at, updated_at, created_by,
                             admin_portal_access, kiosk, ai_cleanup_access,
-                            web_search_access
+                            web_search_access, loadtest
                         ) VALUES (
-                            ?, ?, ?, ?, 'user', 'temporary', 0, 0, ?, ?, ?, ?, ?, ?, ?
+                            ?, ?, ?, ?, 'user', 'temporary', 0, 0, ?, ?, ?, ?, ?, ?, ?, ?
                         )
                         """,
                         (
@@ -212,6 +224,7 @@ class TemporaryAccountRepository:
                             int(kiosk),
                             int(ai_cleanup_access),
                             int(web_search_access),
+                            int(loadtest),
                         ),
                     )
                     connection.execute(
@@ -219,12 +232,14 @@ class TemporaryAccountRepository:
                         INSERT INTO temporary_credentials(
                             user_id, batch_id, code_locator, first_used_at,
                             expires_at, duration_seconds, password_ciphertext
-                        ) VALUES (?, ?, ?, NULL, NULL, ?, ?)
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             user_id,
                             batch_id,
                             credential.locator,
+                            first_used_at,
+                            expires_at,
                             duration_seconds,
                             credential.password_ciphertext,
                         ),
@@ -251,6 +266,7 @@ class TemporaryAccountRepository:
                         "kiosk": kiosk,
                         "ai_cleanup_access": ai_cleanup_access,
                         "web_search_access": web_search_access,
+                        "loadtest": loadtest,
                     },
                     now=now,
                 )
@@ -481,6 +497,16 @@ class TemporaryAccountRepository:
             _ensure_batch_manageable(
                 connection, actor=_user_from_row(actor), batch_id=batch_id,
             )
+            # 壓測帳號是掃 QR 的任何人都拿得到的工作階段，開了後台等於把後台公開。
+            if connection.execute(
+                """
+                SELECT 1 FROM temporary_credentials
+                JOIN users ON users.id = temporary_credentials.user_id
+                WHERE temporary_credentials.batch_id = ? AND users.loadtest = 1
+                """,
+                (batch_id,),
+            ).fetchone():
+                raise LoadtestBatchError("load test accounts cannot open the admin portal")
             connection.execute(
                 """
                 UPDATE users

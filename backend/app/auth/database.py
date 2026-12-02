@@ -25,6 +25,9 @@ from .schema_migrations import (
     _AI_CLEANUP_ACCESS_SCHEMA_VERSION,
     _LAST_LOGIN_MIGRATION_NAME,
     _LAST_LOGIN_SCHEMA_VERSION,
+    _LOADTEST_MIGRATION_NAME,
+    _LOADTEST_SCHEMA_VERSION,
+    _LOADTEST_STATEMENTS,
     _MIGRATIONS,
     _PROJECT_RESOURCE_ASSIGNMENTS_TABLE,
     _PROJECT_RESOURCE_SCOPE_MIGRATION_NAME,
@@ -215,6 +218,37 @@ class AuthDatabase:
         self._add_ai_cleanup_access()
         self._add_vendor_access()
         self._add_web_search_access()
+        self._add_loadtest()
+
+    def _add_loadtest(self) -> None:
+        """Add users.loadtest and the load test table after the ROOT rebuild of users (schema 30)."""
+        with self.transaction(write=True) as connection:
+            if connection.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = ?",
+                (_LOADTEST_SCHEMA_VERSION,),
+            ).fetchone():
+                return
+            user_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "loadtest" not in user_columns:
+                connection.execute(
+                    """
+                    ALTER TABLE users
+                    ADD COLUMN loadtest INTEGER NOT NULL DEFAULT 0
+                    CHECK (loadtest IN (0, 1))
+                    """
+                )
+            for statement in _LOADTEST_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(
+                "INSERT INTO schema_migrations(version, details_json) VALUES (?, ?)",
+                (
+                    _LOADTEST_SCHEMA_VERSION,
+                    json.dumps({"name": _LOADTEST_MIGRATION_NAME}, separators=(",", ":")),
+                ),
+            )
 
     def _add_web_search_access(self) -> None:
         with self.transaction(write=True) as connection:

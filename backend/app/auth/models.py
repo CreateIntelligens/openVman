@@ -106,6 +106,8 @@ class UserRecord:
     vendor_name: str | None = None
     account_management_access: bool = False
     web_search_access: bool = False
+    # 壓測暫時開放建的帳號：沒人知道密碼、不能用 temporary-login，只能打前台問答的路徑。
+    loadtest: bool = False
 
 
 @dataclass(frozen=True, slots=True)

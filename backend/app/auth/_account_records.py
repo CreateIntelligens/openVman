@@ -54,6 +54,7 @@ def _user_from_row(row: sqlite3.Row) -> UserRecord:
         vendor_name=row["vendor_name"],
         account_management_access=bool(row["account_management_access"]),
         web_search_access=bool(row["web_search_access"]),
+        loadtest=bool(row["loadtest"]),
     )
 
 

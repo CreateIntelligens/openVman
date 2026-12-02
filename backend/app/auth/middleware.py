@@ -13,6 +13,7 @@ from app.cors import api_cors_headers, origin_allowed
 
 from .dependencies import CurrentAccount, authenticate_request
 from .embed import EMBED_KEY_HEADER, cors_headers, is_preflight_target
+from .loadtest_access import LOADTEST_DENIED_DETAIL, loadtest_route_allowed
 from .policy import is_vendor_account
 from .runtime import AuthRuntime, get_auth_runtime
 from .vendor_access import vendor_route_allowed
@@ -145,6 +146,14 @@ class FailClosedAuthMiddleware(BaseHTTPMiddleware):
                 status_code=403,
                 content={"detail": "沒有權限使用這個功能。"},
                 headers={"X-OpenVMan-Operation-Denied": "1"},
+            )
+        # 壓測帳號是公開拿得到的工作階段：只放前台問答，專案讀權限能碰到的其他東西都擋。
+        if current.user.loadtest and not loadtest_route_allowed(
+            request.method, request.scope["path"],
+        ):
+            return JSONResponse(
+                status_code=403,
+                content={"detail": LOADTEST_DENIED_DETAIL},
             )
 
         if not _is_embed_principal(current):

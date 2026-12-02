@@ -137,12 +137,22 @@ async def _handle_websocket_event(
     websocket: WebSocket,
 ) -> None:
     current = session.metadata.get("_current_account")
-    if isinstance(current, CurrentAccount) and is_vendor_account(current.user):
-        if event != "client_init" and not session.metadata.get("client_initialized"):
-            await websocket.close(code=1008, reason="project initialization required")
-            return
-        if event == "set_decision_debug":
-            return
+    # 沒先 client_init 時 relay 不知道專案，Brain 會落到全站預設專案；只能碰自己
+    # 專案的帳號（廠商、壓測）一律先初始化、通過專案授權才處理其他事件。
+    if (
+        isinstance(current, CurrentAccount)
+        and (is_vendor_account(current.user) or current.user.loadtest)
+        and event != "client_init"
+        and not session.metadata.get("client_initialized")
+    ):
+        await websocket.close(code=1008, reason="project initialization required")
+        return
+    if (
+        isinstance(current, CurrentAccount)
+        and is_vendor_account(current.user)
+        and event == "set_decision_debug"
+    ):
+        return
     if event == "client_init":
         await _handle_client_init(data, session, websocket)
     elif event == "client_interrupt":

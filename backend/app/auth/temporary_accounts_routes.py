@@ -26,6 +26,7 @@ from .policy import AccountPolicyError, ensure_can_grant_web_search
 from .repository_errors import InvalidResourceGrantError, UserNotFoundError
 from .runtime import AuthRuntime, get_auth_runtime
 from .temporary_accounts_repository import (
+    LoadtestBatchError,
     TemporaryBatch,
     TemporaryBatchAccount,
     TemporaryCredentialCreate,
@@ -119,8 +120,13 @@ def _new_temporary_password() -> tuple[str, str]:
 
 def new_batch_credentials(
     runtime: AuthRuntime,
+    *,
+    keep_password: bool = True,
 ) -> tuple[list[tuple[str, str]], list[TemporaryCredentialCreate]]:
-    """Five fresh (locator, password) pairs and the credentials to store for them."""
+    """Five fresh (locator, password) pairs and the credentials to store for them.
+
+    ``keep_password=False`` 不存可解回的密文：壓測帳號的密碼沒有任何人該知道。
+    """
     generated: list[tuple[str, str]] = []
     seen_locators: set[str] = set()
     while len(generated) < 5:
@@ -137,8 +143,10 @@ def new_batch_credentials(
         TemporaryCredentialCreate(
             locator=locator,
             password_hash=hash_password(password),
-            password_ciphertext=runtime.temporary_passwords.encrypt(
-                password, locator,
+            password_ciphertext=(
+                runtime.temporary_passwords.encrypt(password, locator)
+                if keep_password
+                else None
             ),
         )
         for locator, password in generated
@@ -333,6 +341,11 @@ def set_temporary_batch_admin_portal_access(
         raise HTTPException(
             status_code=404,
             detail="Temporary batch not found",
+        ) from exc
+    except LoadtestBatchError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Load test accounts cannot open the admin portal",
         ) from exc
     response.headers["Cache-Control"] = "no-store"
     return _temporary_batch_audit(batch, passwords=runtime.temporary_passwords)
