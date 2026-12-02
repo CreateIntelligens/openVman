@@ -30,6 +30,7 @@ export const systemTabs = [
   { key: "ModelProviders", label: "模型供應商", icon: "neurology" },
   { key: "Usage", label: "用量", icon: "data_usage" },
   { key: "SystemStatus", label: "系統狀態", icon: "monitor_heart" },
+  { key: "LoadTest", label: "壓測", icon: "speed" },
 ] as const;
 
 // label 是收合狀態的儲存鍵（admin.navigation.collapsed.<label>），換掉會讓使用者存的狀態失效；畫面只顯示 title。
@@ -76,6 +77,7 @@ export const pageComponents: Record<
   ModelProviders: lazy(() => import("../../pages/ModelProviders")),
   Usage: lazy(() => import("../../pages/Usage")),
   SystemStatus: lazy(() => import("../../pages/SystemStatus")),
+  LoadTest: lazy(() => import("../../pages/LoadTest")),
 };
 
 const tabPathSegments: Record<Tab, string> = {
@@ -93,6 +95,7 @@ const tabPathSegments: Record<Tab, string> = {
   ModelProviders: "model-providers",
   Usage: "usage",
   SystemStatus: "system",
+  LoadTest: "loadtest",
 };
 
 const tabsByPathSegment = Object.fromEntries(
@@ -120,6 +123,7 @@ export const adminSubViews: Partial<Record<Tab, readonly string[]>> = {
   ],
   ModelProviders: ["chat", "decision", "voice", "keys"],
   SystemStatus: ["health", "monitoring"],
+  LoadTest: ["battle", "history"],
 };
 
 export function normalizeAdminRoute(route: AdminRoute): AdminRoute {
@@ -163,6 +167,8 @@ const ACCESS_RANK: Record<TabAccess, number> = { user: 0, admin: 1, root: 2 };
 
 // 全站共用的模型順序與金鑰：只管部分專案的 admin 不能動。
 const ROOT_ONLY_TABS = new Set<Tab>(["ModelProviders"]);
+// 壓測會建臨時帳號、對外開放進場網址，只給管理員。
+const ADMIN_ONLY_TABS = new Set<Tab>(["LoadTest"]);
 
 export type AccessSection =
   | "projects"
@@ -200,6 +206,7 @@ export function visibleAccessSections(access: TabAccess) {
 /** Minimum role for a route; the single source for sidebar, sub-tabs and direct-link guards. */
 export function requiredRouteAccess(route: AdminRoute): TabAccess {
   if (ROOT_ONLY_TABS.has(route.tab)) return "root";
+  if (ADMIN_ONLY_TABS.has(route.tab)) return "admin";
   if (route.tab === "Access") {
     const section = accessSectionOf(route.subView);
     return accessSections.find((item) => item.id === section)!.access;

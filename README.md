@@ -197,7 +197,7 @@ docker compose exec -e BOOTSTRAP_ADMIN_PASSWORD backend \
 
 正式環境只透過 CI 更新：push 到 `main` → GitHub Actions（`docker-publish.yml`）建置並推送 `ghcr.io/createintelligens/openvman-*` image → watchtower 每 5 分鐘檢查並換上新版。從舊 Docker Hub（`tbdavid2019`）切換的步驟見部署手冊的「image 來源」一節。在正式目錄本機 build 的 image 會被 watchtower 拉回遠端版本。服務增刪或 ports、volumes、environment 等結構變更，需更新 repository 後重新執行 `./scripts/up.sh --remove-orphans`。
 
-開發請使用 worktree 並疊加 `docker-compose.dev.yml`（掛載原始碼、前端 HMR、停用 watchtower）。首次部署、疑難排解、CI 細節與 worktree 流程見 [部署手冊](docs/operations/11_DEPLOYMENT.md)。
+一起開發的人請先讀 [CONTRIBUTING.md](CONTRIBUTING.md)：不要直接推 `main`（推上去就上線），開分支發 PR。開發請使用 worktree 並疊加 `docker-compose.dev.yml`（掛載原始碼、前端 HMR、停用 watchtower）。首次部署、疑難排解、CI 細節與 worktree 流程見 [部署手冊](docs/operations/11_DEPLOYMENT.md)。
 
 前端 Docker 建置與開發階段使用 Node.js 24.22.1 LTS；正式前端 image 以 nginx 提供靜態檔。
 

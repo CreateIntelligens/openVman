@@ -2,6 +2,10 @@
 
 ## [2026-12-02]
 
+### Added
+
+- **[2026-12-02]** **壓測會戰的路由骨架與給協作者的開發流程**：後台新增「系統 → 壓測」頁（`/admin/loadtest`、`/admin/loadtest/history`，admin／ROOT 才看得到），官方前台新增 `/loadtest`（印好的 QR 固定指向 `https://<公開網域>/openvman/loadtest`），不經登入頁、目前固定顯示「沒有進行中的會戰」，前台 nginx 加 `location = /loadtest`。會戰開關、免登入進場、問答回報與灌量都還沒做，規劃見 `docs/plans/loadtest-battle.md`。新增給人看的 `CONTRIBUTING.md`（不要直接推 `main`、開分支發 PR、經 dev 實測才上線），README 連過去；`AGENTS.md` 官方前台指令從 `npm` 更正為 `pnpm`。
+
 ### Changed
 
 - **[2026-12-02]** **Brain 100 台容量文件換成重現得出來的量測**：`docs/plans/brain-100-concurrency.md` 原本那張「每個 process 的容量」表（每秒 30 題聽到第一句 8.1／14.8 秒、Brain 約 18 核）同一天就重現不出來，疑似量測時主機上另有壓測，改成 2026-11-16 重量的「上游秒回／上游有延遲」兩組：上游秒回時 Backend＋Brain 到每秒 50 題 p95 仍在 0.9 秒內，100 台平均約 2 核、4.5 GB，上限在 TTS 節點。另補經 Backend 轉發真實 Gemini TTS 的額外時間（每句約 0.16 秒），結果檔 `scripts/experiments/tts-relay/result-gemini.json`。這些是當時程式的數字，之後的效能改動沒有重量。

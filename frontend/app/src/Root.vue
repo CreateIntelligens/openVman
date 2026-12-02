@@ -3,8 +3,10 @@ import { computed, onMounted, watch } from "vue"
 
 import App from "./App.vue"
 import LoginScreen from "./components/auth/LoginScreen.vue"
+import LoadtestScreen from "./components/loadtest/LoadtestScreen.vue"
 import { useAuth } from "./composables/useAuth"
 import { useSessionLogout } from "./composables/useSessionLogout"
+import { isLoadtestPath } from "./loadtestRoute"
 import { cleanupLoggedOutSession } from "./sessionCleanup"
 
 const auth = useAuth()
@@ -24,13 +26,17 @@ watch(
   },
 )
 
+// 會戰進場頁不檢查登入：bootstrap 拿不到帳號會把網址換成 /login。
+const loadtest = isLoadtestPath(window.location.pathname)
+
 onMounted(() => {
-  void auth.bootstrap()
+  if (!loadtest) void auth.bootstrap()
 })
 </script>
 
 <template>
-  <main v-if="auth.loading.value" class="session-state" role="status">
+  <LoadtestScreen v-if="loadtest" />
+  <main v-else-if="auth.loading.value" class="session-state" role="status">
     正在確認登入狀態…
   </main>
   <LoginScreen v-else-if="!auth.account.value" />

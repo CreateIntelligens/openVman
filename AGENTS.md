@@ -53,10 +53,11 @@ pnpm test         # vitest run
 ### Frontend (avatar/app)
 ```bash
 cd frontend/app
-npm install
-npm run dev
-npm run build       # vue-tsc --noEmit + vite build
-npm run type-check  # vue-tsc --noEmit only
+pnpm install
+pnpm dev
+pnpm build          # motion check + vue-tsc --noEmit + vite build
+pnpm type-check     # vue-tsc --noEmit only
+pnpm test           # node --test
 ```
 
 ## Contract Generation
