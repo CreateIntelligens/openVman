@@ -627,6 +627,8 @@ def test_load_test_accounts_cannot_reach_anything_but_the_frontend(
 @pytest.mark.parametrize(("method", "path", "body"), [
     ("POST", "/api/v1/chat", {"project_id": _PROJECT, "message": "你好"}),
     ("POST", "/api/v1/chat/stream", {"project_id": _PROJECT, "message": "你好"}),
+    # 2026-12-02 dev 實測漏掉這條，前台每一輪都變成中斷。
+    ("POST", "/api/v1/chat/accept", {"project_id": _PROJECT}),
     ("POST", "/api/v1/tts/stream", {"text": "你好"}),
     ("POST", "/v1/audio/speech", {"input": "你好"}),
     ("POST", "/api/v1/asr/transcribe", None),

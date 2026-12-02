@@ -45,6 +45,9 @@ _EXACT: frozenset[tuple[str, str]] = frozenset({
     # 文字問答（src/composables/useAvatarTextTurn.ts）。
     ("POST", "/api/v1/chat"),
     ("POST", "/api/v1/chat/stream"),
+    # 回答送達確認（src/composables/useAvatarTextTurn.ts 以 `${chatEndpoint}/accept` 組出，
+    # 字串 grep 不到）；被擋前台會把這輪當成中斷、不出聲。
+    ("POST", "/api/v1/chat/accept"),
     # 語音合成（src/composables/useTtsStreamer.ts：IndexTTS 串流與其他引擎整段）。
     ("POST", "/api/v1/tts/stream"),
     ("POST", "/v1/audio/speech"),
