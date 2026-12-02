@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-02]
+
+### Changed
+
+- **[2026-12-02]** **Gemini 辨識引擎改用看得懂的名稱**：`gemini-live-batch` 原本顯示「Gemini Live 批次」，又 live 又批次讓人搞不清楚，改顯示「Gemini 整段辨識」；串流的 `gemini-live` 在前台設定也從「Gemini Live」改成跟後端一致的「Gemini 串流辨識」。只改顯示文字（`backend/app/system_resources.py`、`frontend/shared/speech/asr/engines.ts`、後台專案權限對話框），引擎 ID 不變，請求的 `provider`、`ASR_PROVIDER`、帳號偏好與專案設定都不受影響；`docs/specs/01_BACKEND_SPEC.md` 補上 ID 裡 live 的由來。
+
 ## [2026-12-01]
 
 ### Changed

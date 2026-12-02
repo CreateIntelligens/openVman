@@ -39,15 +39,15 @@ export const ASR_ENGINE_NOTES: Record<string, { label: string; note: string }> =
     note: "需要 API 金鑰，語音會送出到外部服務。",
   },
   "gemini-live-batch": {
-    label: "Gemini Live 批次",
-    note: "整段上傳後才辨識，比 OpenAI 慢；要邊講邊出字請用 Gemini Live。語音送往 Google，只有選它才用，不當備援。",
+    label: "Gemini 整段辨識",
+    note: "講完整段上傳後才辨識，比 OpenAI 慢；要邊講邊出字請用 Gemini 串流辨識。語音送往 Google，只有選它才用，不當備援。",
   },
   browser: {
     label: "瀏覽器內建辨識",
     note: "由瀏覽器廠商的服務辨識（Chrome 會送到 Google），不經過本站伺服器、不帶專案詞表；部分瀏覽器不支援。",
   },
   "gemini-live": {
-    label: "Gemini Live",
+    label: "Gemini 串流辨識",
     note: "邊講邊出字、講完約 0.5 秒定稿；語音送往 Google。台語分流時改用 Breeze。",
   },
   "r2t2-live": {

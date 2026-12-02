@@ -382,6 +382,8 @@ ws.send(JSON.stringify(payload));
 
 ### 批次引擎 `gemini-live-batch`
 
+畫面上顯示為「Gemini 整段辨識」。ID 裡的 live 指的是它走 Gemini 的 Live API（轉寫模型只開放在 Live API 上），不是邊講邊辨識；ID 是對外參數（請求的 `provider`、`ASR_PROVIDER`、帳號偏好與專案設定都存它），所以不改。
+
 用 Gemini Live 辨識上傳的整檔，適合只能打 `POST /api/v1/asr/transcribe` 的呼叫端想用 Gemini 時。它是批次引擎：使用者講完才開始算，要邊講邊出字、或要即時回應的呼叫端應改用 WSS 串流 `gemini-live`（`/api/v1/asr/stream`）。
 
 | 項目 | 行為 |

@@ -39,7 +39,7 @@ const ASR_ENGINE_LABELS: Record<string, string> = {
   "r2t2-dev": "R2T2 dev",
   sensevoice: "SenseVoice",
   openai: "OpenAI",
-  "gemini-live-batch": "Gemini Live 批次",
+  "gemini-live-batch": "Gemini 整段辨識",
 };
 
 const EMPTY_POLICY: ProjectPolicyInput = {
