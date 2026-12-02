@@ -42,7 +42,7 @@ const artifactDir = process.env.MOTION_ARTIFACT_DIR
   ? resolve(process.env.MOTION_ARTIFACT_DIR)
   : await mkdtemp(join(tmpdir(), 'openvman-motion-vman-'));
 const characterId = process.env.MOTION_CHARACTER_ID ?? 'hciot-motion';
-const pilots = ['proj-9c042e94e0', 'proj-b85afb8bb6'];
+const pilots = ['proj-b85afb8bb6', 'dev-4609506c90'];
 const projectIds = [...new Set((process.env.MOTION_TEST_PROJECT_IDS ?? pilots[0]).split(',').map((id) => id.trim()).filter(Boolean))];
 const skipRwdProjects = new Set((process.env.MOTION_SKIP_RWD_PROJECT_IDS ?? '').split(',').filter(Boolean));
 const readyTimeout = Number(process.env.MOTION_READY_TIMEOUT_MS ?? 120000);

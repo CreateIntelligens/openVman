@@ -17,8 +17,8 @@ from pipeline.bundle import decrypt_inner, encrypt_inner, load_bundle_key
 
 CHARACTER_ID = "hciot-motion"
 LABEL = "HCIOT 醫院動作試用"
-OWNER_PROJECT = "proj-9c042e94e0"
-ALLOWED_PROJECTS = {OWNER_PROJECT, "proj-b85afb8bb6"}
+OWNER_PROJECT = "proj-b85afb8bb6"
+ALLOWED_PROJECTS = {OWNER_PROJECT, "dev-4609506c90"}
 SOURCE = Path("/data/avatar/0624/motion-lab/hciot-v1")
 TARGET = Path("/data/avatar") / CHARACTER_ID
 JOB = Path("/data/avatar-jobs/hciot-vman-install")
@@ -96,7 +96,7 @@ def main():
     existing = next((item for item in response.json()["characters"]
                      if item["char_id"] == CHARACTER_ID), None)
     if existing and existing.get("owner_project_id") != OWNER_PROJECT:
-        raise RuntimeError("同名人物不屬於元復醫院，停止安裝")
+        raise RuntimeError("同名人物不屬於創造智能醫院，停止安裝")
     created = existing is None
     if created:
         neutral = JOB / "neutral"

@@ -12,6 +12,8 @@
 
 ### Changed
 
+- **[2026-12-02]** **醫院專案整併成「創造智能醫院」與「創造智能醫院dev」**：正式站的「創造智能醫院衛教助理」改名為「創造智能醫院」，併入 AWS-dev 的院內行政 FAQ 8 份（拿掉跟既有門診、醫院資訊答案矛盾的 6 題，留 34 題，掛在快速問答「常見問題」底下）；新建「創造智能醫院dev」，用 `scripts/project_mirror.py` 從正式專案鏡像（語言分流含台語、專案政策與人物指派照抄），`MIRRORS` 加上這組對應。元復醫院與 AWS-dev刪除，原本歸屬它們的 9 個人物改歸創造智能醫院；刪除前的專案資料夾、對話 DB 與帳號 DB 備份在主機 `brain/data/backups/merge-hospital-20261202-165932/` 與 backend 容器 `/data/auth/accounts.backup-20261202-165932-before-hospital-merge.db`。`hciot-motion` 動作試用的專案清單（`frontend/app/src/composables/avatarMotionProfile.ts`）換成創造智能醫院與它的 dev，安裝腳本與兩支 e2e 腳本同步改用創造智能醫院。
+
 - **[2026-12-02]** **Brain 100 台容量文件換成重現得出來的量測**：`docs/plans/brain-100-concurrency.md` 原本那張「每個 process 的容量」表（每秒 30 題聽到第一句 8.1／14.8 秒、Brain 約 18 核）同一天就重現不出來，疑似量測時主機上另有壓測，改成 2026-11-16 重量的「上游秒回／上游有延遲」兩組：上游秒回時 Backend＋Brain 到每秒 50 題 p95 仍在 0.9 秒內，100 台平均約 2 核、4.5 GB，上限在 TTS 節點。另補經 Backend 轉發真實 Gemini TTS 的額外時間（每句約 0.16 秒），結果檔 `scripts/experiments/tts-relay/result-gemini.json`。這些是當時程式的數字，之後的效能改動沒有重量。
 
 - **[2026-12-02]** **Gemini 辨識引擎改用看得懂的名稱**：`gemini-live-batch` 原本顯示「Gemini Live 批次」，又 live 又批次讓人搞不清楚，改顯示「Gemini 整段辨識」；串流的 `gemini-live` 在前台設定也從「Gemini Live」改成跟後端一致的「Gemini 串流辨識」。只改顯示文字（`backend/app/system_resources.py`、`frontend/shared/speech/asr/engines.ts`、後台專案權限對話框），引擎 ID 不變，請求的 `provider`、`ASR_PROVIDER`、帳號偏好與專案設定都不受影響；`docs/specs/01_BACKEND_SPEC.md` 補上 ID 裡 live 的由來。

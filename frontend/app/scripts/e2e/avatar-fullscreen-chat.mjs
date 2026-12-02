@@ -25,7 +25,7 @@ const out = process.env.MOTION_ARTIFACT_DIR
   : await mkdtemp(join(tmpdir(), `openvman-fullscreen-chat-${mode}-`));
 const username = process.env.MOTION_TEST_USERNAME;
 const password = process.env.MOTION_TEST_PASSWORD;
-const projectId = 'proj-9c042e94e0';
+const projectId = 'proj-b85afb8bb6';
 const report = { mode, baseURL: base.origin, startedAt: new Date().toISOString(), passed: false,
   layouts: [], checks: [], pageErrors: [], requests: [], preferenceWritesBlocked: 0,
   requestFailures: [], consoleMessages: [], chatResponses: [],
@@ -170,9 +170,9 @@ try {
   await page.getByRole('button', { name: '系統設定', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '系統設定', exact: true });
   const projectField = dialog.locator('.field-card').filter({ has: page.locator('.field-card__label', { hasText: '大腦/知識庫' }) }).getByRole('combobox');
-  if (!(await projectField.innerText()).includes('元復醫院')) {
+  if (!(await projectField.innerText()).includes('創造智能醫院')) {
     await projectField.click();
-    await dialog.getByRole('option', { name: '元復醫院', exact: true }).click();
+    await dialog.getByRole('option', { name: '創造智能醫院', exact: true }).click();
   }
   await dialog.locator('.btn-apply').click();
   await sleep(500);

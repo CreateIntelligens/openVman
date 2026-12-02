@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # 測試專案 → 它鏡像的正式專案。
 MIRRORS = {
     "dev-c0c8fdff34": "proj-0cc5c610b4",  # 鶴記dev → 鶴記
+    "dev-4609506c90": "proj-b85afb8bb6",  # 創造智能醫院dev → 創造智能醫院
 }
 
 _IN_CONTAINER = r'''

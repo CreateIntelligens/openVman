@@ -3,10 +3,10 @@ import type { MotionSegment } from '../../../shared/avatar/motion/motion-control
 export type AvatarMotionState = 'idle' | 'thinking' | 'speaking' | 'greeting' | 'bye'
 export type AvatarMotionGesture = 'greeting' | 'bye'
 
-// The second project id is kept separate so rollout scope can be reviewed without changing playback.
+// 創造智能醫院與它的 dev 鏡像（2026-12-02 元復醫院、AWS-dev 併入創造智能醫院後刪除）。
 export const HCIOT_MOTION_PROJECT_IDS: readonly string[] = [
-  'proj-9c042e94e0',
   'proj-b85afb8bb6',
+  'dev-4609506c90',
 ]
 export const HCIOT_MOTION_CHARACTER_ID = 'hciot-motion'
 export const HCIOT_MOTION_VERSION = 'hciot-v1'
