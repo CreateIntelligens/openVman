@@ -165,18 +165,6 @@ describe("merged access and system status pages", () => {
     expect(parseAdminRoute("/admin/system/monitoring")).toEqual({ tab: "SystemStatus", subView: "monitoring" });
   });
 
-  it("routes the load test page and keeps it to admins", () => {
-    expect(buildAdminPath("LoadTest")).toBe("/admin/loadtest");
-    expect(parseAdminRoute("/admin/loadtest")).toEqual({ tab: "LoadTest" });
-    expect(buildAdminPath("LoadTest", "default", "history")).toBe("/admin/loadtest/history");
-    expect(parseAdminRoute("/admin/loadtest/history")).toEqual({ tab: "LoadTest", subView: "history" });
-    expect(parseAdminRoute("/openvman/admin/loadtest/history")).toEqual({ tab: "LoadTest", subView: "history" });
-    expect(parseAdminRoute("/admin/loadtest/unknown")).toBeNull();
-    expect(canAccessRoute({ tab: "LoadTest" }, "user")).toBe(false);
-    expect(canAccessRoute({ tab: "LoadTest", subView: "history" }, "user")).toBe(false);
-    expect(canAccessRoute({ tab: "LoadTest" }, "admin")).toBe(true);
-  });
-
   it("only accepts known nested views", () => {
     expect(parseAdminRoute("/admin/access/accounts/unknown")).toBeNull();
     expect(parseAdminRoute("/admin/access/graph/extra")).toBeNull();
@@ -247,7 +235,7 @@ describe("merged access and system status pages", () => {
       ["Workspace", ["Chat", "Voice", "Sessions", "Search"]],
       ["Knowledge", ["KnowledgeBase", "Memory", "Workspace"]],
       ["Character", ["Personas", "Avatar", "Tools"]],
-      ["System", ["Access", "ModelProviders", "Usage", "SystemStatus", "LoadTest"]],
+      ["System", ["Access", "ModelProviders", "Usage", "SystemStatus"]],
     ]);
   });
 

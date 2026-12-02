@@ -1,9 +1,17 @@
 /**
- * 會戰進場頁（同事掃 QR 進來）：印好的 QR 固定指向這個網址，不經登入頁。
- * 經公開網域的 /openvman 子路徑時前面多一段 /openvman。規劃見 docs/plans/loadtest-battle.md。
+ * 壓測時暫時開放給同事：掃印好的 QR 進 /loadtest，開的是同一個官方前台，只是不經登入、藏掉測試用不到的東西。
+ * /loadtest/host 是主持人的開關頁，要用管理員帳號登入。經公開網域的 /openvman 子路徑時前面多一段 /openvman。
+ * 規劃見 docs/plans/loadtest.md。
  */
-const LOADTEST_PATHS = new Set(["/loadtest", "/loadtest/", "/openvman/loadtest", "/openvman/loadtest/"])
+function withoutPublicPrefix(pathname: string): string {
+  const path = pathname.startsWith("/openvman/") ? pathname.slice("/openvman".length) : pathname
+  return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path
+}
 
 export function isLoadtestPath(pathname: string): boolean {
-  return LOADTEST_PATHS.has(pathname)
+  return withoutPublicPrefix(pathname) === "/loadtest"
+}
+
+export function isLoadtestHostPath(pathname: string): boolean {
+  return withoutPublicPrefix(pathname) === "/loadtest/host"
 }

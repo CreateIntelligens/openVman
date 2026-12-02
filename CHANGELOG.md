@@ -4,7 +4,7 @@
 
 ### Added
 
-- **[2026-12-02]** **壓測會戰的路由骨架與給協作者的開發流程**：後台新增「系統 → 壓測」頁（`/admin/loadtest`、`/admin/loadtest/history`，admin／ROOT 才看得到），官方前台新增 `/loadtest`（印好的 QR 固定指向 `https://<公開網域>/openvman/loadtest`），不經登入頁、目前固定顯示「沒有進行中的會戰」，前台 nginx 加 `location = /loadtest`。會戰開關、免登入進場、問答回報與灌量都還沒做，規劃見 `docs/plans/loadtest-battle.md`。新增給人看的 `CONTRIBUTING.md`（不要直接推 `main`、開分支發 PR、經 dev 實測才上線），README 連過去；`AGENTS.md` 官方前台指令從 `npm` 更正為 `pnpm`。
+- **[2026-12-02]** **壓測的路由骨架與給協作者的開發流程**：官方前台新增 `/loadtest`（印好的 QR 固定指向 `https://<公開網域>/openvman/loadtest`），不經登入頁，目前固定顯示「目前沒有開放壓測」；之後會改成直接顯示原本的官方前台並打開壓測模式，不另做一份頁面。主持人的開關頁也放在官方前台 `/loadtest/host`，要用 admin／ROOT 登入，一般帳號看到權限不足；沒登入時先登入，登入後網址還原回主持人頁。前台 nginx 加 `location = /loadtest` 與 `/loadtest/host`。同日先放在後台的 `/admin/loadtest` 已拿掉，壓測只在官方前台。開放／關閉、免登入進場、問答回報與灌量都還沒做，規劃見 `docs/plans/loadtest.md`。新增給人看的 `CONTRIBUTING.md`（不要直接推 `main`、開分支發 PR、經 dev 實測才上線），README 連過去；`AGENTS.md` 官方前台指令從 `npm` 更正為 `pnpm`。
 
 ### Changed
 

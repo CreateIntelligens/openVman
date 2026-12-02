@@ -3,10 +3,11 @@ import { computed, onMounted, watch } from "vue"
 
 import App from "./App.vue"
 import LoginScreen from "./components/auth/LoginScreen.vue"
+import LoadtestHost from "./components/loadtest/LoadtestHost.vue"
 import LoadtestScreen from "./components/loadtest/LoadtestScreen.vue"
 import { useAuth } from "./composables/useAuth"
 import { useSessionLogout } from "./composables/useSessionLogout"
-import { isLoadtestPath } from "./loadtestRoute"
+import { isLoadtestHostPath, isLoadtestPath } from "./loadtestRoute"
 import { cleanupLoggedOutSession } from "./sessionCleanup"
 
 const auth = useAuth()
@@ -26,8 +27,21 @@ watch(
   },
 )
 
-// 會戰進場頁不檢查登入：bootstrap 拿不到帳號會把網址換成 /login。
+// 壓測進場頁不檢查登入：bootstrap 拿不到帳號會把網址換成 /login。
 const loadtest = isLoadtestPath(window.location.pathname)
+// 主持人頁要先登入；一般帳號看到的是權限不足。
+const loadtestHost = isLoadtestHostPath(window.location.pathname)
+const isAdmin = computed(() => ["admin", "root"].includes(auth.account.value?.role ?? ""))
+// 沒登入時會先被換到 /login，登入完又換回 /；主持人頁要把網址還原，重新整理才回得來。
+const entryPath = window.location.pathname
+watch(
+  () => auth.account.value,
+  (account) => {
+    if (loadtestHost && account && window.location.pathname !== entryPath) {
+      window.history.replaceState(null, "", entryPath)
+    }
+  },
+)
 
 onMounted(() => {
   if (!loadtest) void auth.bootstrap()
@@ -59,6 +73,16 @@ onMounted(() => {
       </div>
     </section>
   </main>
+  <template v-else-if="loadtestHost">
+    <LoadtestHost v-if="isAdmin" />
+    <main v-else class="session-state">
+      <section class="forbidden-card">
+        <p class="forbidden-symbol" aria-hidden="true">!</p>
+        <h1>權限不足</h1>
+        <p>壓測主持頁只開放給管理員。</p>
+      </section>
+    </main>
+  </template>
   <App v-else />
 </template>
 

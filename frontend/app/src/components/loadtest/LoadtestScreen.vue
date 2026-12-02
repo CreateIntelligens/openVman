@@ -1,13 +1,13 @@
 <script setup lang="ts">
-// 路由骨架：會戰開關、免登入進場與問答回報見 docs/plans/loadtest-battle.md，之後補上。
-// 補上之前一律顯示「沒有進行中的會戰」，不打任何 API。
+// 路由骨架。之後這裡改成：拿到暫時開放的工作階段後，直接顯示原本的官方前台（App.vue）並打開壓測模式，
+// 不另做一份頁面。在那之前一律顯示「沒有開放」，不打任何 API。規劃見 docs/plans/loadtest.md。
 </script>
 
 <template>
   <main class="loadtest-state" role="status">
     <section class="loadtest-card">
-      <h1>壓測會戰</h1>
-      <p>目前沒有進行中的會戰，請等主持人開始後再掃一次。</p>
+      <h1>壓測</h1>
+      <p>目前沒有開放壓測，請等主持人開放後再掃一次。</p>
     </section>
   </main>
 </template>

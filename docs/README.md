@@ -48,7 +48,7 @@
 - [Brain 對話與管理分流（多 worker）](plans/brain-chat-worker-split.md)：WAL、角色旗標、共用狀態處理、Backend 分流與部署的實作規格。
 - [語音對話不再一問一答：插話與連續追問](plans/full-duplex-voice.md)：思考中補一句合併回答已上線；講話中插話待現場回音實測。
 - [產品規格篩選工具](plans/product-spec-filter.md)：Brain `filter_products` 依專案規格表回答選型問題。
-- [壓測頁搬回 openVman：會戰模式](plans/loadtest-battle.md)：同事掃固定 QR 免登入進場、後台開關、loadgen 灌量；目前只有路由骨架。
+- [壓測：暫時開放官方前台給同事測](plans/loadtest.md)：同事掃固定 QR 免登入進原本的官方前台、主持人開關、loadgen 灌量；目前只有路由骨架。
 - [每輪回應延遲](plans/turn-latency.md)：講完到聽到聲音的拆解與剩餘待做。
 - [OpenSpec 變更提案（選用）](../openspec/changes/)
 
