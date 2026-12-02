@@ -591,4 +591,29 @@ _MIGRATIONS = (
             """,
         ),
     ),
+    (
+        30,
+        "loadtest_sessions",
+        (
+            # 壓測暫時開放：同事掃 QR 免登入進官方前台，用的是開放時建的那批臨時帳號。
+            # 同一時間只能開一次：未關閉的列最多一筆（關閉或到期都會補上 closed_at）。
+            """
+            CREATE TABLE IF NOT EXISTS loadtest_sessions (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL,
+                batch_id TEXT NOT NULL,
+                user_ids_json TEXT NOT NULL,
+                opened_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+                opened_at TEXT NOT NULL,
+                closes_at TEXT NOT NULL,
+                closed_at TEXT,
+                closed_by TEXT REFERENCES users(id) ON DELETE SET NULL
+            )
+            """,
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS loadtest_sessions_one_open
+            ON loadtest_sessions((1)) WHERE closed_at IS NULL
+            """,
+        ),
+    ),
 )

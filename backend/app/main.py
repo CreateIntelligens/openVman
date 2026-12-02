@@ -25,6 +25,7 @@ from app.gateway.routes_vision import router as vision_router
 from app.http_metrics import http_metrics_middleware
 from app.internal_routes import router as internal_router
 from app.lifecycle import lifespan
+from app.loadtest.routes import loadtest_router
 from app.openapi import BackendOpenAPI
 from app.project_body_limit import ProjectBodyLimitMiddleware
 from app.project_routes import router as project_router
@@ -67,6 +68,7 @@ app.include_router(model_provider_router)
 app.include_router(project_gemini_credential_router)
 app.include_router(embed_key_router)
 app.include_router(temporary_accounts_router)
+app.include_router(loadtest_router)
 app.include_router(admin_routes.router)
 app.include_router(avatar_routes.router)
 app.include_router(public_characters_routes.router)

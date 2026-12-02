@@ -117,6 +117,35 @@ def _new_temporary_password() -> tuple[str, str]:
     return password[:_TEMPORARY_LOCATOR_LENGTH], password
 
 
+def new_batch_credentials(
+    runtime: AuthRuntime,
+) -> tuple[list[tuple[str, str]], list[TemporaryCredentialCreate]]:
+    """Five fresh (locator, password) pairs and the credentials to store for them."""
+    generated: list[tuple[str, str]] = []
+    seen_locators: set[str] = set()
+    while len(generated) < 5:
+        locator, password = _new_temporary_password()
+        if (
+            locator in seen_locators
+            or runtime.temporary_accounts.get_credential_by_locator(locator)
+            is not None
+        ):
+            continue
+        seen_locators.add(locator)
+        generated.append((locator, password))
+    credentials = [
+        TemporaryCredentialCreate(
+            locator=locator,
+            password_hash=hash_password(password),
+            password_ciphertext=runtime.temporary_passwords.encrypt(
+                password, locator,
+            ),
+        )
+        for locator, password in generated
+    ]
+    return generated, credentials
+
+
 def _temporary_account_state(
     account: TemporaryBatchAccount,
     now: datetime,
@@ -223,29 +252,7 @@ def create_temporary_batch(
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ) -> TemporaryBatchCreated:
     response.headers["Cache-Control"] = "no-store"
-    generated: list[tuple[str, str]] = []
-    seen_locators: set[str] = set()
-    while len(generated) < 5:
-        locator, password = _new_temporary_password()
-        if (
-            locator in seen_locators
-            or runtime.temporary_accounts.get_credential_by_locator(locator)
-            is not None
-        ):
-            continue
-        seen_locators.add(locator)
-        generated.append((locator, password))
-
-    credentials = [
-        TemporaryCredentialCreate(
-            locator=locator,
-            password_hash=hash_password(password),
-            password_ciphertext=runtime.temporary_passwords.encrypt(
-                password, locator,
-            ),
-        )
-        for locator, password in generated
-    ]
+    generated, credentials = new_batch_credentials(runtime)
     try:
         ensure_can_grant_web_search(admin.user, body.web_search_access)
         batch = runtime.temporary_accounts.create_batch(

@@ -4,6 +4,8 @@
 
 ### Added
 
+- **[2026-12-02]** **壓測暫時開放的後端 API**：新增 `GET/POST /api/v1/loadtest/session`、`POST /api/v1/loadtest/session/close`（admin／ROOT）與公開的 `POST /api/v1/loadtest/join`。主持人開放時建一批 5 個只授權測試專案的臨時帳號並當下啟用；同事掃 QR 進 `/loadtest` 時，join 從這批隨機簽一個工作階段（cookie 到期 = 開放結束），只收同站請求，不寫 auth DB；已登入別的帳號時回 409，要前台確認後帶 `replace_existing` 再換。關閉時撤銷這批，所有工作階段當場失效；這批先在帳號頁被撤銷時視同沒開放，關閉照常成功。狀態存在 auth DB 新表 `loadtest_sessions`（migration 30），同時只能開一個。建臨時帳號批次的密碼產生抽成共用的 `new_batch_credentials`。前台的壓測模式與主持頁還沒做；關閉時清測試對話、加入人數也還沒做。契約見 `docs/specs/01_BACKEND_SPEC.md`。
+
 - **[2026-12-02]** **壓測的路由骨架與給協作者的開發流程**：官方前台新增 `/loadtest`（印好的 QR 固定指向 `https://<公開網域>/openvman/loadtest`），不經登入頁，目前固定顯示「目前沒有開放壓測」；之後會改成直接顯示原本的官方前台並打開壓測模式，不另做一份頁面。主持人的開關頁也放在官方前台 `/loadtest/host`，要用 admin／ROOT 登入，一般帳號看到權限不足；沒登入時先登入，登入後網址還原回主持人頁。前台 nginx 加 `location = /loadtest` 與 `/loadtest/host`。同日先放在後台的 `/admin/loadtest` 已拿掉，壓測只在官方前台。開放／關閉、免登入進場、問答回報與灌量都還沒做，規劃見 `docs/plans/loadtest.md`。新增給人看的 `CONTRIBUTING.md`（不要直接推 `main`、開分支發 PR、經 dev 實測才上線），README 連過去；`AGENTS.md` 官方前台指令從 `npm` 更正為 `pnpm`。
 
 ### Changed

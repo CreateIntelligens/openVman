@@ -855,6 +855,22 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
 新建金鑰預設關閉，既有金鑰升級後保留開啟，更新金鑰時省略欄位保留原值。
 
 
+### 壓測暫時開放（2026-12-02）
+
+主持人暫時開放官方前台給同事測，同事掃印好的 QR（`/loadtest`）免登入進場。規劃與前台的部分見 `docs/plans/loadtest.md`。
+
+| 方法與路徑 | 權限 | 行為 |
+|---|---|---|
+| `GET /api/v1/loadtest/session` | admin／ROOT | `{open, entry_path, project_id, opened_at, closes_at, remaining_seconds}`；沒開放時 `open: false`、其餘為空 |
+| `POST /api/v1/loadtest/session` | admin／ROOT | body 同建臨時帳號批次：`grants`、`defaults`（專案、聲音、人物或小助理），另帶 `duration_minutes`（10～720，預設 120）。已有開放中的回 409；權限超出自己範圍回 403、授權或預設不合法回 422。成功回 201 與上面的狀態 |
+| `POST /api/v1/loadtest/session/close` | admin／ROOT | 撤銷這批臨時帳號並記下關閉；沒開放時也回 200 `open: false` |
+| `POST /api/v1/loadtest/join` | 公開（middleware 放行），只收同站請求（`Origin` 必須與 Host 相同，否則 403） | 開放中：從這批帳號隨機挑一個，設 `openvman_session` cookie（到期 = 開放結束），回 `{project_id, closes_at, remaining_seconds}`。沒開放、已到期或這批已被撤銷回 404。帶著別的帳號的有效工作階段時回 409，除非 body `replace_existing: true` |
+
+- 開放時建一批 5 個臨時帳號（不開後台、不當展示機台、不開 AI 整理與網路搜尋），當下全部啟用，到期時間就是開放結束。join 只讀 auth DB、只簽 token，不寫入；5 個帳號輪流分配，分散 Brain 每個帳號的請求上限。
+- 關閉沿用臨時帳號批次的撤銷：停用帳號、`token_version` 加一，已簽出的工作階段下一個請求就是 401。這批先在帳號頁被撤銷時，join 回 404，關閉照常成功。
+- 狀態存在 auth DB 的 `loadtest_sessions`（migration 30），所有 Backend process 共用；部分唯一索引保證同時只有一筆未關閉，到期的那筆在下一次開放時補上關閉。
+- 還沒做：關閉時刪掉這次在測試專案留下的對話、加入人數統計。
+
 ### 帳號最後登入時間（2026-10-15）
 
 - `users.last_login_at`（TEXT，可為 NULL，ISO 8601 UTC），由 migration 22（`add_users_last_login_at`）在 ROOT 重建 `users` 之後補上，跟 `kiosk` 一樣不放進 `_MIGRATIONS`。NULL 表示升級後還沒登入過。

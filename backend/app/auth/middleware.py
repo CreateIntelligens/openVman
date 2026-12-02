@@ -24,6 +24,8 @@ _PUBLIC_EXACT_PATHS = frozenset(
         "/api/v1/auth/admin-login",
         "/api/v1/auth/admin-temporary-login",
         "/api/v1/auth/temporary-login",
+        # 壓測暫時開放：掃 QR 的人還沒有帳號；開關與身分檢查在路由裡做。
+        "/api/v1/loadtest/join",
         "/api/v1/health",
         "/api/v1/characters",
         "/healthz",

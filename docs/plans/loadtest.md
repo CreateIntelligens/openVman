@@ -23,7 +23,7 @@
 | `/loadtest?slot=N` | 同一台的多個視窗（第二期） | 每個視窗都是完整的原介面 |
 | `/loadtest/host` | 主持人（admin／ROOT 登入） | 開放／關閉、選測試專案、顯示 QR、加入人數；之後加灌量控制與結果 |
 | `POST /api/v1/loadtest/join` | `/loadtest` | 開放中才核發只限本次的 cookie；列入 middleware 的公開路徑 |
-| `GET/POST /api/v1/loadtest/session` | `/loadtest/host` | 讀取狀態、開放（帶 project_id）、關閉 |
+| `GET/POST /api/v1/loadtest/session`、`POST /api/v1/loadtest/session/close` | `/loadtest/host` | 讀取狀態、開放（body 同建臨時帳號批次：grants、defaults，加 duration_minutes）、關閉 |
 | `/api/v1/loadtest/runs*` | `/loadtest/host` | 灌量（loadgen）開始、停止、狀態、歷史（第三期） |
 
 QR 內容固定為 `https://<公開網域>/openvman/loadtest`，已先產生（2026-12-02）。網址不含秘密（repo 是公開的），安全靠開關：預設關閉；開放時任何人掃了都能進，但只能用測試專案、只能問答。
@@ -54,7 +54,7 @@ QR 內容固定為 `https://<公開網域>/openvman/loadtest`，已先產生（2
 ## 分期與分工
 
 0. 路由骨架（2026-12-02 完成）：`/loadtest`（不經登入，先固定顯示「目前沒有開放壓測」）、`/loadtest/host`（admin／ROOT 登入後才看得到，先放佔位內容）、前台 nginx 兩條 location。
-1. 後端 API（維護者做）＋ 原介面的壓測模式與主持人頁（前端同事做）。
+1. 後端 API（2026-12-02 完成，契約見 `docs/specs/01_BACKEND_SPEC.md`「壓測暫時開放」；關閉時清對話、加入人數還沒做）＋ 原介面的壓測模式與主持人頁（前端同事做）。
 2. 多視窗（固定 N 個、自動找上限）與即時加入名單（前端）。
 3. loadgen 與灌量控制、歷史結果。
 
