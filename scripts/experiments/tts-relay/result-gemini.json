@@ -1,0 +1,70 @@
+[
+  {
+    "mode": "direct",
+    "rate": 2.0,
+    "sent": 40,
+    "ok": 40,
+    "first_med": 1.61,
+    "first_p95": 2.16,
+    "outcomes": {
+      "?": 40
+    }
+  },
+  {
+    "mode": "backend",
+    "rate": 2.0,
+    "sent": 40,
+    "ok": 40,
+    "first_med": 1.77,
+    "first_p95": 2.15,
+    "outcomes": {
+      "gemini-tts": 40
+    }
+  },
+  {
+    "mode": "direct",
+    "rate": 5.0,
+    "sent": 100,
+    "ok": 100,
+    "first_med": 1.66,
+    "first_p95": 2.04,
+    "outcomes": {
+      "?": 100
+    }
+  },
+  {
+    "mode": "backend",
+    "rate": 5.0,
+    "sent": 100,
+    "ok": 100,
+    "first_med": 1.82,
+    "first_p95": 2.13,
+    "outcomes": {
+      "gemini-tts": 100
+    }
+  },
+  {
+    "mode": "direct",
+    "rate": 10.0,
+    "sent": 199,
+    "ok": 18,
+    "first_med": 1.6,
+    "first_p95": 2.02,
+    "outcomes": {
+      "?": 18,
+      "ReadTimeout": 181
+    }
+  },
+  {
+    "mode": "backend",
+    "rate": 10.0,
+    "sent": 199,
+    "ok": 100,
+    "first_med": 2.2,
+    "first_p95": 4.55,
+    "outcomes": {
+      "gemini-tts": 100,
+      "504": 99
+    }
+  }
+]

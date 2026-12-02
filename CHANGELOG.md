@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **[2026-12-02]** **Brain 100 台容量文件換成重現得出來的量測**：`docs/plans/brain-100-concurrency.md` 原本那張「每個 process 的容量」表（每秒 30 題聽到第一句 8.1／14.8 秒、Brain 約 18 核）同一天就重現不出來，疑似量測時主機上另有壓測，改成 2026-11-16 重量的「上游秒回／上游有延遲」兩組：上游秒回時 Backend＋Brain 到每秒 50 題 p95 仍在 0.9 秒內，100 台平均約 2 核、4.5 GB，上限在 TTS 節點。另補經 Backend 轉發真實 Gemini TTS 的額外時間（每句約 0.16 秒），結果檔 `scripts/experiments/tts-relay/result-gemini.json`。這些是當時程式的數字，之後的效能改動沒有重量。
+
 - **[2026-12-02]** **Gemini 辨識引擎改用看得懂的名稱**：`gemini-live-batch` 原本顯示「Gemini Live 批次」，又 live 又批次讓人搞不清楚，改顯示「Gemini 整段辨識」；串流的 `gemini-live` 在前台設定也從「Gemini Live」改成跟後端一致的「Gemini 串流辨識」。只改顯示文字（`backend/app/system_resources.py`、`frontend/shared/speech/asr/engines.ts`、後台專案權限對話框），引擎 ID 不變，請求的 `provider`、`ASR_PROVIDER`、帳號偏好與專案設定都不受影響；`docs/specs/01_BACKEND_SPEC.md` 補上 ID 裡 live 的由來。
 
 ## [2026-12-01]
