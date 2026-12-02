@@ -861,9 +861,10 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
 
 | 方法與路徑 | 權限 | 行為 |
 |---|---|---|
-| `GET /api/v1/loadtest/session` | admin／ROOT | `{open, entry_path, project_id, opened_at, closes_at, remaining_seconds, opened_by_you}`。ROOT 與開放者看得到 `project_id`、`opened_at`；其他 admin 只看得到 `open`、`closes_at`、`remaining_seconds`（另兩欄為 null）。沒開放時 `open: false` |
+| `GET /api/v1/loadtest/session` | admin／ROOT | `{open, entry_path, project_id, opened_at, closes_at, remaining_seconds, opened_by_you, joins, cleanup_pending}`。ROOT 與開放者看得到 `project_id`、`opened_at`、`joins`；其他 admin 只看得到 `open`、`closes_at`、`remaining_seconds`（另三欄為 null）。`joins` 是進場次數（見下），計數讀不到時為 null。`cleanup_pending` 是已結束但對話還沒從 Brain 清掉的場次數，只算這位管理員能管的（ROOT 或開放者）；讀之前會先把已到期、批次被撤銷或帳號都不能用的場次記成結束，不必等有人按關閉就算得到。沒開放時 `open: false` |
 | `POST /api/v1/loadtest/session` | admin／ROOT | body：`{project_id, voice_provider, voice_id, character_id = "", mascot_id = "", background_id = "", duration_minutes = 120}`（10～720 分鐘），`character_id` 與 `mascot_id` 至少一個，多餘欄位（例如舊的 `grants`）422。後端自己組授權：專案只有這一個，加上這個聲音與有填的人物、小助理、背景。已有開放中的回 409；資源不存在、超出自己的授權範圍或預設不合法回 422。成功回 201 與上面的狀態 |
-| `POST /api/v1/loadtest/session/close` | ROOT 或開放者 | 撤銷這批臨時帳號，撤銷成功才記下關閉；撤銷失敗照常回錯誤，不會假裝關掉。其他 admin 回 403，什麼都不改。沒開放時回 200 `open: false` |
+| `POST /api/v1/loadtest/session/close` | ROOT 或開放者 | 先把已經結束的場次記成結束，再撤銷進行中這批臨時帳號，撤銷成功才記下關閉；撤銷失敗照常回錯誤，不會假裝關掉。接著清對話（見下）。回 `{open: false, ..., conversations_deleted, cleanup_pending}`：`conversations_deleted` 是這次刪掉的對話數，`cleanup_pending` 是還沒清掉、留到下次再清的場次數。進行中（或開放途中的占位）由其他 admin 關回 403，什麼都不改。沒開放時回 200 `open: false`（仍會清自己能管的已結束場次） |
+| `POST /api/v1/loadtest/session/cleanup` | admin／ROOT（壓測帳號 403），`Cache-Control: no-store` | 只清對話、不關也不撤銷任何場次：先把已經結束的場次記成結束，再清這位管理員能管的已結束場次。別人正在進行的壓測不受影響。回應跟關閉同一個形狀，但 `open` 與其他狀態欄位照 `GET /session` 的規則反映目前有沒有開放 |
 | `POST /api/v1/loadtest/join` | 公開（middleware 放行），只收同站請求（`Origin` 必須與 Host 相同，否則 403） | body 可省略（視同 `{}`）。開放中：從這批還能用的帳號（沒停用、憑證沒到期）隨機挑一個，設 `openvman_session` cookie，回 `{project_id, closes_at, remaining_seconds}`。已持有本場帳號的 cookie 時沿用同一個帳號。帶著別的帳號的有效工作階段 cookie 時回 409，除非 `replace_existing: true`。沒開放、已到期、這批已撤銷或帳號都不能用回 404 |
 
 - **開放流程**：先在任何交易之外做完 5 次 bcrypt；再在一個寫入交易裡把已經結束的列補上 `closed_at`（到期、批次撤銷或帳號都不能用、或占位超過 5 分鐘），插入 `batch_id = NULL` 的占位列（唯一索引撞到就是 409，這時還沒建任何帳號）；接著建臨時帳號批次並在同一個交易內啟用（`first_used_at` = 開放時間，`expires_at` = 開放結束），最後把批次掛到占位列。建批次或掛批次失敗時撤銷已建的批次、關掉占位列，再回原本的錯誤。
@@ -874,11 +875,16 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
 - **即時語音 WebSocket**（`/api/v1/ws/{client_id}`）：壓測帳號跟廠商帳號一樣，必須先送 `client_init` 並通過專案授權，才處理其他事件；沒先初始化就送事件會被以 1008 關閉，不會開 relay（否則 Brain 不知道專案，會落到全站預設專案）。
 - **共用訪客**：壓測帳號的前台設定（`/api/v1/settings/my-preferences`）跟嵌入金鑰一樣讀回空的、寫入不落 auth DB；`PUT /api/v1/settings/my-asr-provider` 也不落地。
 - **關閉**：沿用臨時帳號批次的撤銷：停用帳號、`token_version` 加一，已簽出的工作階段下一個 HTTP 請求就是 401。這批先在帳號頁被撤銷時，`GET /session` 讀作沒開放、join 回 404，不必關閉就能直接再開放。
-- **資料**：migration 30（在 ROOT 重建 `users` 之後才跑，跟 `kiosk` 一樣不放進 `_MIGRATIONS`）新增 `users.loadtest INTEGER NOT NULL DEFAULT 0` 與 `loadtest_sessions(id, project_id, batch_id NULL → temporary_account_batches, opened_by, opened_at, closes_at, closed_at, closed_by)`；成員一律由 `temporary_credentials.batch_id` 查。部分唯一索引保證同時只有一筆未關閉，所有 Backend process 共用。
+- **關閉時清對話**：Brain 的對話記著開啟者（`sessions.owner`、`conversations.owner`，`user:<帳號 id>`）。關閉與清理對每一場 `closed_at` 有值、`cleared_at` 為空、這位管理員能管的場次，取開放時記下的這批帳號（`account_ids`；這欄加上前開的場次才退回從 `temporary_credentials` 查）呼叫 Brain `POST /brain/internal/conversations/delete-owned`（`{project_id, owners: ["user:<id>", ...]}`，內部 token，逾時 20 秒），成功才寫 `cleared_at`。帳號清單是空的（舊場次、帳號又被刪光）就不呼叫 Brain、也不記清掉，記 warning 留著待清。第一次呼叫 Brain 失敗就停，剩下的留著下次再清。順序固定是撤銷、記關閉、再清，Brain 連不上不會讓關閉失敗。到期、在帳號頁被撤銷、或被下一次開放自動結案的場次也在這裡補清，所以主持頁看到 `cleanup_pending > 0` 時按一次關閉或清理即可。清完待清的之後，24 小時內清過的場次會再請 Brain 刪一次（關閉當下還在跑的回合、撤銷後還沒斷線的即時語音，會在清完之後才寫入），這一輪失敗只記 log，不影響 `cleared_at` 與 `cleanup_pending`。只刪這批帳號開的對話：別人的對話、開啟者欄位加上前的舊對話、壓測帳號續接的既有對話都不會被刪；測試專案已經刪掉時 Brain 回 `deleted: 0`，當成清完（見 Brain README「記憶」）。
+- **進場次數**：join 每簽出一個新的工作階段加一（同一支手機帶本場 cookie 重掃、沿用原帳號不算；換帳號或清掉 cookie 再掃會再算），存在 `runtime.loadtest_joins`：`BACKEND_WORKERS` 大於 1 時放 Redis（`openvman:loadtest:joins:<場次 id>`，保留到場次結束後一小時自己過期），否則放記憶體。計數失敗只記 log，不擋 join。這是進場次數，不是人數：五個帳號共用，人數推不回來。
+- **資料**：migration 30（在 ROOT 重建 `users` 之後才跑，跟 `kiosk` 一樣不放進 `_MIGRATIONS`）新增 `users.loadtest INTEGER NOT NULL DEFAULT 0` 與 `loadtest_sessions(id, project_id, batch_id NULL → temporary_account_batches, opened_by, opened_at, closes_at, closed_at, closed_by)`；成員一律由 `temporary_credentials.batch_id` 查。部分唯一索引保證同時只有一筆未關閉，所有 Backend process 共用。migration 31 新增 `loadtest_sessions.cleared_at`（對話清掉的時間，NULL 表示還沒清）與 `loadtest_sessions.account_ids`（開放時這批帳號 id 的 JSON 陣列；帳號被刪時 `temporary_credentials` 會跟著刪，清對話不能靠它找人）。兩欄各自缺才補，已記過第 31 版的資料庫也會補上。
 - **已知限制**：
   - 開放流程在建好批次、還沒掛上場次之間被殺掉時，會留下一批沒人用的壓測帳號：沒人知道密碼、`temporary-login` 擋掉、join 只用已掛上的批次，所以拿不到工作階段；占位列 5 分鐘後自動作廢，帳號留到原本的到期時間，可在帳號頁撤銷。
   - 撤銷後，已經建立的 WebSocket（即時語音、串流辨識）不會被主動切斷，會持續到斷線為止；新的連線與 HTTP 請求會被擋。
-  - 還沒做：關閉時刪掉這次在測試專案留下的對話、加入人數統計。
+  - 關閉後才寫入的回合（串流中的文字問答、還沒斷線的即時語音）帶著開啟者，24 小時內的關閉或清理會補刪；超過 24 小時才寫入的要到後台對話紀錄手動刪。
+  - 開啟者欄位上線前開過的壓測場次，對話沒有開啟者，清不到。
+  - `account_ids` 加上前開的場次，帳號又被刪光時找不到要清誰，會一直算在 `cleanup_pending`。
+  - 主持頁還沒有呼叫 `POST /session/cleanup` 的按鈕。
 
 ### 帳號最後登入時間（2026-10-15）
 

@@ -311,8 +311,8 @@ def _stub_memory_for_guardrails(monkeypatch: pytest.MonkeyPatch) -> types.Module
 
 def test_enforce_session_round_limit_raises_when_exceeded(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_memory = _stub_memory_for_guardrails(monkeypatch)
-    fake_memory.get_session_updated_at = lambda session_id, persona_id, project_id="default": None
-    fake_memory.list_session_messages = lambda session_id, persona_id, project_id="default": [{"role": "user"}] * 100
+    fake_memory.get_session_updated_at = lambda session_id, persona_id, project_id="default", owner="": None
+    fake_memory.list_session_messages = lambda session_id, persona_id, project_id="default", owner="": [{"role": "user"}] * 100
 
     with pytest.raises(ValueError, match="輪上限"):
         guardrails.enforce_session_limits("sess_full", "default")
@@ -320,8 +320,8 @@ def test_enforce_session_round_limit_raises_when_exceeded(monkeypatch: pytest.Mo
 
 def test_enforce_session_round_within_limit_does_not_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_memory = _stub_memory_for_guardrails(monkeypatch)
-    fake_memory.get_session_updated_at = lambda session_id, persona_id, project_id="default": None
-    fake_memory.list_session_messages = lambda session_id, persona_id, project_id="default": [{"role": "user"}] * 5
+    fake_memory.get_session_updated_at = lambda session_id, persona_id, project_id="default", owner="": None
+    fake_memory.list_session_messages = lambda session_id, persona_id, project_id="default", owner="": [{"role": "user"}] * 5
 
     # should not raise
     guardrails.enforce_session_limits("sess_ok", "default")
@@ -330,8 +330,8 @@ def test_enforce_session_round_within_limit_does_not_raise(monkeypatch: pytest.M
 def test_enforce_session_limits_rejects_expired_session(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_memory = _stub_memory_for_guardrails(monkeypatch)
     expired_at = (datetime.now(UTC) - timedelta(minutes=45)).isoformat(timespec="seconds")
-    fake_memory.get_session_updated_at = lambda session_id, persona_id, project_id="default": expired_at
-    fake_memory.list_session_messages = lambda session_id, persona_id, project_id="default": []
+    fake_memory.get_session_updated_at = lambda session_id, persona_id, project_id="default", owner="": expired_at
+    fake_memory.list_session_messages = lambda session_id, persona_id, project_id="default", owner="": []
 
     # Override TTL to 30 minutes so the 45-minute-old session is expired
     monkeypatch.setattr(
@@ -364,7 +364,7 @@ def test_prepare_generation_skips_rag_for_direct_route(monkeypatch: pytest.Monke
     monkeypatch.setattr(
         chat_service,
         "enforce_session_limits",
-        lambda session_id, persona_id, project_id="default": None,
+        lambda session_id, persona_id, project_id="default", owner="": None,
     )
     monkeypatch.setattr(
         chat_service,
@@ -374,12 +374,12 @@ def test_prepare_generation_skips_rag_for_direct_route(monkeypatch: pytest.Monke
     monkeypatch.setattr(
         chat_service,
         "get_or_create_session",
-        lambda session_id, persona_id, project_id="default": SimpleNamespace(session_id=session_id or "sess_new"),
+        lambda session_id, persona_id, project_id="default", owner="": SimpleNamespace(session_id=session_id or "sess_new"),
     )
     monkeypatch.setattr(
         chat_service,
         "list_session_messages",
-        lambda session_id, persona_id, project_id="default": [],
+        lambda session_id, persona_id, project_id="default", owner="": [],
     )
     monkeypatch.setattr(
         chat_service,
@@ -409,7 +409,7 @@ def test_prepare_generation_preserves_original_slash_message_in_history(
     monkeypatch.setattr(
         chat_service,
         "enforce_session_limits",
-        lambda session_id, persona_id, project_id="default": None,
+        lambda session_id, persona_id, project_id="default", owner="": None,
     )
     monkeypatch.setattr(
         chat_service,
@@ -419,9 +419,9 @@ def test_prepare_generation_preserves_original_slash_message_in_history(
     monkeypatch.setattr(
         chat_service,
         "get_or_create_session",
-        lambda session_id, persona_id, project_id="default": SimpleNamespace(session_id=session_id or "sess_new"),
+        lambda session_id, persona_id, project_id="default", owner="": SimpleNamespace(session_id=session_id or "sess_new"),
     )
-    monkeypatch.setattr(chat_service, "list_session_messages", lambda session_id, persona_id, project_id="default": [])
+    monkeypatch.setattr(chat_service, "list_session_messages", lambda session_id, persona_id, project_id="default", owner="": [])
     monkeypatch.setattr(
         chat_service,
         "append_session_message_with_id",
@@ -473,7 +473,7 @@ def test_prepare_generation_uses_server_turn_decision_and_original_slash_text(
     )
     monkeypatch.setattr(
         chat_service, "get_or_create_session",
-        lambda session_id, persona_id, project_id="default": SimpleNamespace(session_id=session_id),
+        lambda session_id, persona_id, project_id="default", owner="": SimpleNamespace(session_id=session_id),
     )
     monkeypatch.setattr(chat_service, "list_session_messages", lambda *args, **kwargs: [])
     monkeypatch.setattr(
@@ -525,7 +525,7 @@ def test_prepare_generation_passes_the_language_hint_without_forcing_it(
     )
     monkeypatch.setattr(
         chat_service, "get_or_create_session",
-        lambda session_id, persona_id, project_id="default": SimpleNamespace(session_id=session_id),
+        lambda session_id, persona_id, project_id="default", owner="": SimpleNamespace(session_id=session_id),
     )
     monkeypatch.setattr(chat_service, "list_session_messages", lambda *args, **kwargs: [])
     monkeypatch.setattr(
@@ -574,7 +574,7 @@ def test_prepare_generation_gives_the_locked_language_to_decision_and_prompt(
     )
     monkeypatch.setattr(
         chat_service, "get_or_create_session",
-        lambda session_id, persona_id, project_id="default": SimpleNamespace(session_id=session_id),
+        lambda session_id, persona_id, project_id="default", owner="": SimpleNamespace(session_id=session_id),
     )
     monkeypatch.setattr(chat_service, "list_session_messages", lambda *args, **kwargs: [])
     monkeypatch.setattr(
@@ -625,7 +625,7 @@ def test_prepare_generation_lets_a_disconnect_cancel_the_turn_decision(
     )
     monkeypatch.setattr(
         chat_service, "get_or_create_session",
-        lambda session_id, persona_id, project_id="default": SimpleNamespace(session_id=session_id),
+        lambda session_id, persona_id, project_id="default", owner="": SimpleNamespace(session_id=session_id),
     )
     monkeypatch.setattr(chat_service, "list_session_messages", lambda *args, **kwargs: [])
     monkeypatch.setattr(

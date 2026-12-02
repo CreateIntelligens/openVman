@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 from uuid import uuid4
 
 from app.auth._account_records import _user_from_row
@@ -32,6 +35,9 @@ class LoadtestSession:
     opened_by: str | None
     opened_at: str
     closes_at: str
+    closed_at: str | None = None
+    # 開放時記下的這批帳號；None 是這欄加上之前開的場次，要回頭從批次查。
+    account_ids: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +69,11 @@ def _session_from_row(row: sqlite3.Row) -> LoadtestSession:
         opened_by=row["session_opened_by"],
         opened_at=row["session_opened_at"],
         closes_at=row["session_closes_at"],
+        closed_at=row["session_closed_at"],
+        account_ids=(
+            tuple(json.loads(row["session_account_ids"]))
+            if row["session_account_ids"] is not None else None
+        ),
     )
 
 
@@ -72,10 +83,12 @@ _SESSION_COLUMNS = """
     loadtest_sessions.batch_id AS session_batch_id,
     loadtest_sessions.opened_by AS session_opened_by,
     loadtest_sessions.opened_at AS session_opened_at,
-    loadtest_sessions.closes_at AS session_closes_at
+    loadtest_sessions.closes_at AS session_closes_at,
+    loadtest_sessions.closed_at AS session_closed_at,
+    loadtest_sessions.account_ids AS session_account_ids
 """
 
-# 「還能用的帳號」只在這裡定義一次：current() 照它找人，reserve() 用它的反面
+# 「還能用的帳號」只在這裡定義一次：current() 照它找人，_end_stale() 用它的反面
 # 判斷哪一場其實已經結束，兩邊才不會一個說關了、一個說還開著。
 _ACCOUNT_JOINS = """
     JOIN temporary_credentials
@@ -88,6 +101,37 @@ _USABLE_ACCOUNT = """
     AND users.disabled = 0
     AND temporary_credentials.expires_at > :now
 """
+
+
+_STALE = f"""
+    closed_at IS NULL AND (
+        closes_at <= :now
+        OR (batch_id IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM temporary_account_batches
+            {_ACCOUNT_JOINS}
+            WHERE temporary_account_batches.id = loadtest_sessions.batch_id
+              AND {_USABLE_ACCOUNT}
+        ))
+        OR (batch_id IS NULL AND opened_at <= :stale_before)
+    )
+"""
+
+
+def _stale_params(now: datetime) -> dict[str, Any]:
+    return {"now": _iso(now), "stale_before": _iso(now - PLACEHOLDER_TIMEOUT)}
+
+
+def _end_stale(connection: sqlite3.Connection, now: datetime) -> int:
+    # 已經結束、但還沒記 closed_at 的那場：到期、批次被撤銷或帳號都不能用了、
+    # 或占位放太久（開放途中當掉）。到期的記成到期那一刻。
+    return connection.execute(
+        f"""
+        UPDATE loadtest_sessions
+        SET closed_at = CASE WHEN closes_at <= :now THEN closes_at ELSE :now END
+        WHERE {_STALE}
+        """,
+        _stale_params(now),
+    ).rowcount
 
 
 class LoadtestRepository:
@@ -147,29 +191,8 @@ class LoadtestRepository:
         now_iso = _iso(now)
         try:
             with self.database.transaction(write=True) as connection:
-                # 已經結束的那場補上 closed_at，唯一索引才放得下這一次：到期、
-                # 批次被撤銷或帳號都不能用了、或占位放太久（開放途中當掉）。
-                connection.execute(
-                    f"""
-                    UPDATE loadtest_sessions
-                    SET closed_at = CASE
-                        WHEN closes_at <= :now THEN closes_at ELSE :now END
-                    WHERE closed_at IS NULL AND (
-                        closes_at <= :now
-                        OR (batch_id IS NOT NULL AND NOT EXISTS (
-                            SELECT 1 FROM temporary_account_batches
-                            {_ACCOUNT_JOINS}
-                            WHERE temporary_account_batches.id = loadtest_sessions.batch_id
-                              AND {_USABLE_ACCOUNT}
-                        ))
-                        OR (batch_id IS NULL AND opened_at <= :stale_before)
-                    )
-                    """,
-                    {
-                        "now": now_iso,
-                        "stale_before": _iso(now - PLACEHOLDER_TIMEOUT),
-                    },
-                )
+                # 已經結束的那場補上 closed_at，唯一索引才放得下這一次。
+                _end_stale(connection, now)
                 connection.execute(
                     """
                     INSERT INTO loadtest_sessions(
@@ -184,14 +207,33 @@ class LoadtestRepository:
             raise
         return session_id
 
-    def attach_batch(self, session_id: str, batch_id: str) -> None:
+    def end_stale(self, now: datetime) -> int:
+        """Record closed_at on a session that already ended without a close; returns how many.
+
+        讀的頁面（狀態、關閉、清理）先呼叫這個，「待清」才看得到還沒結案的場次。
+        先用唯讀查一次：主持頁會輪詢，沒有要改的就不佔寫入鎖。
+        """
+        with self.database.transaction() as connection:
+            stale = connection.execute(
+                f"SELECT 1 FROM loadtest_sessions WHERE {_STALE} LIMIT 1",
+                _stale_params(now),
+            ).fetchone()
+        if stale is None:
+            return 0
+        with self.database.transaction(write=True) as connection:
+            return _end_stale(connection, now)
+
+    def attach_batch(
+        self, session_id: str, batch_id: str, account_ids: Sequence[str],
+    ) -> None:
+        """Attach the batch and remember its accounts, so cleanup outlives deleted accounts."""
         with self.database.transaction(write=True) as connection:
             updated = connection.execute(
                 """
-                UPDATE loadtest_sessions SET batch_id = ?
+                UPDATE loadtest_sessions SET batch_id = ?, account_ids = ?
                 WHERE id = ? AND batch_id IS NULL AND closed_at IS NULL
                 """,
-                (batch_id, session_id),
+                (batch_id, json.dumps(sorted(account_ids)), session_id),
             ).rowcount
         if updated != 1:
             raise LoadtestPlaceholderLostError("the load test was closed while opening")
@@ -204,4 +246,59 @@ class LoadtestRepository:
                 WHERE id = ? AND closed_at IS NULL
                 """,
                 (_iso(now), closed_by, session_id),
+            )
+
+    def pending_cleanup(self) -> tuple[LoadtestSession, ...]:
+        """Ended sessions whose conversations in Brain have not been deleted yet, oldest first.
+
+        到期、被帳號頁撤銷、或被下一次開放自動結案的場次都在這裡，不只按了關閉的。
+        """
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT {_SESSION_COLUMNS} FROM loadtest_sessions
+                WHERE closed_at IS NOT NULL AND cleared_at IS NULL
+                  AND batch_id IS NOT NULL
+                ORDER BY opened_at
+                """,
+            ).fetchall()
+        return tuple(_session_from_row(row) for row in rows)
+
+    def batch_user_ids(self, batch_id: str) -> tuple[str, ...]:
+        """Every account the batch ever had, disabled or not (revocation keeps the rows)."""
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                """
+                SELECT temporary_credentials.user_id FROM temporary_credentials
+                JOIN users ON users.id = temporary_credentials.user_id
+                WHERE temporary_credentials.batch_id = ? AND users.loadtest = 1
+                ORDER BY temporary_credentials.user_id
+                """,
+                (batch_id,),
+            ).fetchall()
+        return tuple(row["user_id"] for row in rows)
+
+    def recently_cleared(
+        self, now: datetime, *, within: timedelta,
+    ) -> tuple[LoadtestSession, ...]:
+        """Sessions whose conversations were deleted within *within* of *now*, oldest first."""
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                f"""
+                SELECT {_SESSION_COLUMNS} FROM loadtest_sessions
+                WHERE cleared_at IS NOT NULL AND cleared_at > ?
+                ORDER BY opened_at
+                """,
+                (_iso(now - within),),
+            ).fetchall()
+        return tuple(_session_from_row(row) for row in rows)
+
+    def mark_cleared(self, session_id: str, *, now: datetime) -> None:
+        with self.database.transaction(write=True) as connection:
+            connection.execute(
+                """
+                UPDATE loadtest_sessions SET cleared_at = ?
+                WHERE id = ? AND closed_at IS NOT NULL AND cleared_at IS NULL
+                """,
+                (_iso(now), session_id),
             )

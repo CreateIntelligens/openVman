@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from memory.language_detect import detect_language
+from safety.internal_auth import principal_key
 
 from .gemini_context import LiveSessionContext
 
@@ -25,6 +26,12 @@ class GeminiLiveTranscripts:
         self._audio_language_id = audio_language_id
         # 一個 turn 的回覆會拆成多個 chunk 送來，累積到 turnComplete 才寫入歷史。
         self._assistant_text_buf: list[str] = []
+
+    @property
+    def _owner(self) -> str:
+        # session 那一列可能在第一句話前就因為閒置被清掉，寫入時要能帶著開啟者重建。
+        context = self._context
+        return principal_key(context.principal_type, context.principal_id, context.user_id)
 
     def add_reply_text(self, text: str) -> None:
         # 每則 serverContent 只累積一次；同一則裡的多個音訊 part 共用同一段文字。
@@ -53,6 +60,7 @@ class GeminiLiveTranscripts:
                     text,
                     project_id=context.project_id,
                     language=input_language,
+                    owner=self._owner,
                 )
                 return message_id
             from memory.memory import append_session_message
@@ -65,6 +73,7 @@ class GeminiLiveTranscripts:
                 text,
                 project_id=context.project_id,
                 language=input_language,
+                owner=self._owner,
             )
         except Exception as exc:
             logger.error("Failed to save user speech in Gemini Live: %s", exc)
@@ -91,6 +100,7 @@ class GeminiLiveTranscripts:
                 "assistant",
                 full_text,
                 project_id=self._context.project_id,
+                owner=self._owner,
             )
         except Exception as exc:
             logger.error("Failed to save assistant reply in Gemini Live: %s", exc)

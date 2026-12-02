@@ -362,6 +362,7 @@ Backend 對一般及串流對話、Gemini Live 傳入可信 `X-OpenVMan-Web-Sear
 
 - 短期記憶：session 與訊息存在專案的 `sessions.db`。prompt 帶最近的對話並附上較早歷史的摘要（`SHORT_TERM_MEMORY_ROUNDS`、`MAX_SESSION_ROUNDS`）；超過 `MAX_SESSION_TTL_MINUTES` 未更新的 session 與空 session 會被清理。
 - 對話紀錄：`conversations`、`conversation_messages` 與進行中的狀態分開，不會到期也沒有輪數上限，只有明確刪除才會消失。後台查詢、匯出與每日備份都讀這裡。
+- 對話開啟者：`sessions.owner` 與 `conversations.owner` 記開這段對話的呼叫者（`<principal 類型>:<id>`，例如 `user:<帳號 id>`，寫法統一由 `safety/internal_auth.principal_key` 產生）。每條會建立 session 的寫入都帶著它：文字問答的開始、回答寫入與送達確認（`chat_turns` 登記與 accept）、Gemini Live 的開場、前台送來的文字與轉錄存檔；即時狀態那一列在第一句話前被閒置清掉、或生成途中到期時，重建的那一列也記得同一個開啟者。只在建立那一列時寫入，之後別人續接同一個 id 不會換主人；欄位加上前的舊對話留 NULL，沒有呼叫者的內部寫入（`/internal/enrich`）也不帶。`POST /brain/internal/conversations/delete-owned`（內部 token，`{project_id, owners}`，`owners` 必須是非空的 `<類型>:<id>` 清單，空值 422）刪掉該專案裡開啟者在清單中的對話，連同即時狀態，回 `{project_id, deleted}`。挑選與刪除在同一個 SQLite 寫入交易（`BEGIN IMMEDIATE`）裡：以對話紀錄的開啟者為準，還沒有紀錄時才看即時狀態；即時狀態那一列已被別人用同一個 id 重建（開啟者不同且不是 NULL）時整個 id 都不碰。專案資料夾不存在（專案已刪）時直接回 `deleted: 0`，不會把資料夾建回來。Backend 的壓測關閉與清理用它清測試對話。
 - 每日日誌：每輪對話的摘要追加到 `memory/<persona_id>/YYYY-MM-DD.md`（以 fingerprint 去重），記憶維護再把每日摘要整理進 `memories` 表。
 - 長期記憶：`memories` 表。`save_memory` 只在使用者明確要求時執行，判斷走決策供應鏈；供應鏈失敗時改用關鍵字規則。文字對話與 Gemini Live 都會檢查。
 - 記憶治理（`memory/memory_governance.py`）：最多每 `MEMORY_MAINTENANCE_INTERVAL_SECONDS` 秒執行一次，負責每日摘要入庫、衰減、去重與相似記憶合併。

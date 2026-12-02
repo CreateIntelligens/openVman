@@ -17,13 +17,14 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from knowledge.kb_settings import memory_enabled
 from protocol.schemas import InternalAsrJudgeRequest, InternalEnrichRequest
 from safety.internal_auth import (
     INTERNAL_TOKEN_HEADER,
     WEB_SEARCH_HEADER,
+    principal_key,
     require_internal_token,
     trusted_web_search_allowed,
 )
@@ -81,10 +82,13 @@ def get_or_create_session(
     session_id: str | None = None,
     persona_id: str = "default",
     project_id: str = "default",
+    owner: str = "",
 ):
     from memory.memory import get_or_create_session as _get_or_create_session
 
-    return _get_or_create_session(session_id, persona_id, project_id=project_id)
+    return _get_or_create_session(
+        session_id, persona_id, project_id=project_id, owner=owner,
+    )
 
 
 def append_session_message(
@@ -94,11 +98,13 @@ def append_session_message(
     content: str,
     project_id: str = "default",
     language: str | None = None,
+    owner: str = "",
 ):
     from memory.memory import append_session_message as _append_session_message
 
     return _append_session_message(
-        session_id, persona_id, role, content, project_id=project_id, language=language,
+        session_id, persona_id, role, content,
+        project_id=project_id, language=language, owner=owner,
     )
 
 
@@ -331,6 +337,49 @@ def _format_enriched_message(item: dict[str, Any], media_refs: list[dict[str, An
     return "\n".join(lines)
 
 
+class InternalDeleteOwnedConversations(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    project_id: str = Field(min_length=1, max_length=128)
+    # 只收 <type>:<id>：空字串或空清單會配到開啟者欄位還沒加上前的舊對話（NULL），一律擋掉。
+    owners: list[str] = Field(min_length=1, max_length=1000)
+
+    @model_validator(mode="after")
+    def _owners_are_principals(self) -> InternalDeleteOwnedConversations:
+        for owner in self.owners:
+            kind, _, owner_id = owner.partition(":")
+            if not kind or not owner_id.strip():
+                raise ValueError("owners must be <type>:<id>")
+        return self
+
+
+@router.post(
+    "/brain/internal/conversations/delete-owned",
+    summary="刪除指定開啟者在某專案的全部對話",
+    description=(
+        "壓測關閉時 Backend 呼叫：只刪 owner 在清單裡的對話（session 與對話紀錄一起），"
+        "開啟者欄位加上前的舊對話不會被刪。"
+    ),
+)
+def internal_delete_owned_conversations(payload: InternalDeleteOwnedConversations):
+    from infra.project_context import resolve_project_context
+    from memory.memory import delete_sessions_owned_by
+
+    try:
+        project_root = resolve_project_context(payload.project_id).project_root
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="invalid project_id") from exc
+    # 專案已經刪掉就沒有對話可清；開 SessionStore 會把專案資料夾建回來。
+    if not project_root.is_dir():
+        return {"project_id": payload.project_id, "deleted": 0}
+    deleted = delete_sessions_owned_by(payload.project_id, payload.owners)
+    log_event(
+        "owned_conversations_deleted",
+        project_id=payload.project_id, owners=len(payload.owners), deleted=len(deleted),
+    )
+    return {"project_id": payload.project_id, "deleted": len(deleted)}
+
+
 class InternalProviderHealthReset(BaseModel):
     category: str | None = Field(default=None, max_length=32)
     hop: str | None = Field(default=None, max_length=64)
@@ -540,9 +589,18 @@ async def _dispatch_live_event(state: dict, relay_id: str, sink, payload: dict) 
         await live.send_turn_complete()
 
 
+def _live_owner(args: dict[str, Any]) -> str:
+    return principal_key(
+        args.get("principal_type", ""), args.get("principal_id", ""), args.get("user_id", ""),
+    )
+
+
 def _ensure_session(state: dict[str, Any]) -> None:
     args = state["args"]
-    session = get_or_create_session(state["session_id"], args["persona_id"], project_id=args["project_id"])
+    session = get_or_create_session(
+        state["session_id"], args["persona_id"], project_id=args["project_id"],
+        owner=_live_owner(args),
+    )
     state["session_id"] = session.session_id
 
 
@@ -564,7 +622,7 @@ def _save_user_message(state: dict[str, Any], text: str, language: str | None = 
     args = state["args"]
     append_session_message(
         state["session_id"], args["persona_id"], "user", text,
-        project_id=args["project_id"], language=language,
+        project_id=args["project_id"], language=language, owner=_live_owner(args),
     )
 
 

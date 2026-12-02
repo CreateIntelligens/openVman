@@ -88,7 +88,7 @@ def test_prepare_generation_times_each_step(events, monkeypatch):
         content="問題",
         context=types.SimpleNamespace(
             metadata={}, persona_id="p", project_id="proj", session_id="s1",
-            trace_id="t1", message_type="user",
+            trace_id="t1", message_type="user", principal="",
         ),
     )
 

@@ -437,6 +437,12 @@ _LOADTEST_STATEMENTS = (
     ON loadtest_sessions((1)) WHERE closed_at IS NULL
     """,
 )
+# 壓測關閉時要清掉這批帳號在測試專案留下的對話（Brain 那邊）。Brain 連不上時
+# 關閉照樣成立，cleared_at 留 NULL，下次按關閉或清理再補清；到期或被帳號頁撤銷的
+# 場次也靠它補。account_ids 是開放時這批帳號的 id（JSON 陣列）：帳號被刪掉時
+# temporary_credentials 會跟著刪，清對話不能靠它找人。
+_LOADTEST_CLEANUP_SCHEMA_VERSION = 31
+_LOADTEST_CLEANUP_MIGRATION_NAME = "loadtest_sessions_cleared_at"
 _PROJECT_RESOURCE_SCOPE_MIGRATION_NAME = "project_resource_scope"
 
 _PROJECT_RESOURCE_SCOPE_RESOURCES_TABLE = """

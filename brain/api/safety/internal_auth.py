@@ -77,6 +77,18 @@ def _header_value(value: object) -> str:
     return value if isinstance(value, str) else ""
 
 
+def principal_key(principal_type: str, principal_id: str, user_id: str = "") -> str:
+    """The caller as ``<type>:<id>`` (``user:<id>``, ``api_key:<id>``…), or "" when unknown.
+
+    文字問答、回合確認與即時語音都用這一個寫法記對話的開啟者；壓測關閉時
+    Backend 照同樣的字串（``user:<帳號 id>``）請 Brain 刪對話，寫法不同就刪不到。
+    """
+    resolved_id = (principal_id or user_id).strip()
+    if not resolved_id:
+        return ""
+    return f"{(principal_type or 'user').strip()}:{resolved_id}"
+
+
 def may_see_decision_debug(role: str, principal_type: str) -> bool:
     """判讀面板（情緒機率、模型名稱、檢索判斷）只給管理者的正式登入。
 

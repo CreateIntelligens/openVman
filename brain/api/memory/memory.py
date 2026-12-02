@@ -63,10 +63,13 @@ def get_or_create_session(
     session_id: str | None = None,
     persona_id: str = "default",
     project_id: str = "default",
+    owner: str = "",
 ) -> SessionState:
-    """Return an existing chat session or create a new one."""
+    """Return an existing chat session or create a new one, owned by *owner* if new."""
     session_key = (session_id or "").strip() or str(uuid4())
-    return get_session_store(project_id).get_or_create_session(session_key, persona_id)
+    return get_session_store(project_id).get_or_create_session(
+        session_key, persona_id, owner=owner,
+    )
 
 
 def append_session_message(
@@ -77,6 +80,7 @@ def append_session_message(
     project_id: str = "default",
     metadata: dict[str, Any] | None = None,
     language: str | None = None,
+    owner: str = "",
 ) -> SessionState:
     """Append a message to the session and enforce max rounds."""
     state, _ = get_session_store(project_id).append_message(
@@ -87,6 +91,7 @@ def append_session_message(
         metadata=metadata,
         language=language,
         default_language=_primary_language(project_id),
+        owner=owner,
     )
     return state
 
@@ -99,6 +104,7 @@ def append_session_message_with_id(
     project_id: str = "default",
     metadata: dict[str, Any] | None = None,
     language: str | None = None,
+    owner: str = "",
 ) -> tuple[SessionState, int]:
     """Append and return the new message's row id for later metadata patches."""
     return get_session_store(project_id).append_message(
@@ -109,6 +115,7 @@ def append_session_message_with_id(
         metadata=metadata,
         language=language,
         default_language=_primary_language(project_id),
+        owner=owner,
     )
 
 
@@ -270,6 +277,11 @@ def delete_session_for_project(
 ) -> bool:
     """Delete a chat session for a project."""
     return get_session_store(project_id).delete_session(session_id)
+
+
+def delete_sessions_owned_by(project_id: str, owners: list[str]) -> list[str]:
+    """Delete every conversation in *project_id* started by one of *owners*; returns their ids."""
+    return get_session_store(project_id).delete_owned_by(owners)
 
 
 def get_session_store(project_id: str = "default") -> SessionStore:

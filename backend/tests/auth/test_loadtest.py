@@ -60,6 +60,25 @@ def brain(monkeypatch) -> list[httpx.Request]:
     return received
 
 
+@pytest.fixture(autouse=True)
+def brain_cleanup(monkeypatch) -> dict:
+    """Fake Brain's delete-owned endpoint (sync httpx in the close route)."""
+    state: dict = {"calls": [], "fail": False, "deleted": 3}
+
+    def post(url, *, json, headers, timeout):
+        state["calls"].append({"url": url, "json": json, "headers": headers})
+        if state["fail"]:
+            raise httpx.ConnectError("brain is down")
+        return httpx.Response(
+            200,
+            json={"project_id": json["project_id"], "deleted": state["deleted"]},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(loadtest_routes.httpx, "post", post)
+    return state
+
+
 @pytest.fixture()
 def app(runtime: AuthRuntime, brain) -> FastAPI:
     app = FastAPI()
@@ -185,6 +204,8 @@ def test_only_admins_open_or_read_the_switch(client, runtime, users, clock):
         "/api/v1/loadtest/session", headers=member, json=_open_body(),
     ).status_code == 403
     assert client.post("/api/v1/loadtest/session/close", headers=member).status_code == 403
+    assert client.post("/api/v1/loadtest/session/cleanup", headers=member).status_code == 403
+    assert client.post("/api/v1/loadtest/session/cleanup").status_code == 401
 
 
 def test_the_body_names_one_project_and_the_backend_builds_the_grants(
@@ -612,6 +633,7 @@ def _joined_loadtest_client(client, runtime, users) -> TestClient:
     ("GET", "/api/v1/temporary-accounts/batches"),
     ("GET", "/api/v1/loadtest/session"),
     ("POST", "/api/v1/loadtest/session/close"),
+    ("POST", "/api/v1/loadtest/session/cleanup"),
 ])
 def test_load_test_accounts_cannot_reach_anything_but_the_frontend(
     client, runtime, users, clock, brain, method, path,
@@ -727,3 +749,356 @@ def test_live_voice_refuses_another_project(client, runtime, users, clock, relay
         with pytest.raises(WebSocketDisconnect):
             socket.receive_json()
     assert relay_connections == []
+
+
+# ── 關閉時清對話 ────────────────────────────────────────────
+
+
+def _close(client, runtime, users, as_user="admin") -> dict:
+    closed = client.post(
+        "/api/v1/loadtest/session/close", headers=_bearer(runtime, users[as_user]),
+    )
+    assert closed.status_code == 200, closed.text
+    return closed.json()
+
+
+def _batch_owners(runtime: AuthRuntime, index: int = 0) -> list[str]:
+    batch = _loadtest_batches(runtime)[index]
+    return sorted(f"user:{account.user.id}" for account in batch.accounts)
+
+
+def test_closing_deletes_what_every_batch_account_started(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users)
+    owners = _batch_owners(runtime)
+    # 有一個帳號中途被停用：它開的對話也要清。
+    with runtime.database.transaction(write=True) as connection:
+        connection.execute(
+            "UPDATE users SET disabled = 1 WHERE id = ?", (owners[0].split(":", 1)[1],),
+        )
+
+    closed = _close(client, runtime, users)
+
+    assert closed["open"] is False
+    assert closed["conversations_deleted"] == 3
+    assert closed["cleanup_pending"] == 0
+    [call] = brain_cleanup["calls"]
+    assert call["url"].endswith("/brain/internal/conversations/delete-owned")
+    assert call["json"] == {"project_id": _PROJECT, "owners": owners}
+    assert call["headers"]["X-Internal-Token"] == runtime.config.gateway_internal_token
+    # 清過的不再算待清；24 小時內再關一次只會補掃同一批開啟者。
+    again = _close(client, runtime, users)
+    assert again["cleanup_pending"] == 0
+    assert [c["json"] for c in brain_cleanup["calls"]] == [call["json"], call["json"]]
+
+
+def test_brain_down_still_closes_and_the_next_close_retries(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users)
+    assert _join(client).status_code == 200
+    joined_cookie = client.cookies.get("openvman_session")
+    brain_cleanup["fail"] = True
+
+    closed = _close(client, runtime, users)
+
+    assert closed == {
+        **closed, "open": False, "conversations_deleted": 0, "cleanup_pending": 1,
+    }
+    client.cookies.clear()
+    client.cookies.set("openvman_session", joined_cookie)
+    assert client.get("/api/v1/auth/me").status_code == 401
+    assert _status(client, runtime, users)["cleanup_pending"] == 1
+
+    brain_cleanup["fail"] = False
+    retried = _close(client, runtime, users)
+    assert retried["conversations_deleted"] == 3
+    assert retried["cleanup_pending"] == 0
+    assert _status(client, runtime, users)["cleanup_pending"] == 0
+
+
+def test_an_expired_session_is_cleaned_by_the_next_close(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users, minutes=30)
+    clock["now"] = clock["now"] + timedelta(minutes=31)
+    # 還沒有人按關閉，狀態就要看得到這場待清。
+    status = _status(client, runtime, users)
+    assert status["open"] is False
+    assert status["cleanup_pending"] == 1
+    assert brain_cleanup["calls"] == []
+
+    closed = _close(client, runtime, users)
+
+    assert closed["conversations_deleted"] == 3
+    assert closed["cleanup_pending"] == 0
+    assert [call["json"]["project_id"] for call in brain_cleanup["calls"]] == [_PROJECT]
+
+
+def test_sessions_ended_without_a_close_are_still_cleaned(
+    client, runtime, users, clock, brain_cleanup,
+):
+    # 第一場到期後直接開第二場（自動結案）；第二場在帳號頁被撤銷。
+    _open(client, runtime, users, minutes=30)
+    first = _batch_owners(runtime)
+    clock["now"] = clock["now"] + timedelta(minutes=31)
+    _open(client, runtime, users, project_id=_OTHER_PROJECT)
+    batches = _loadtest_batches(runtime)
+    second_batch = next(b for b in batches if f"user:{b.accounts[0].user.id}" not in first)
+    second = sorted(f"user:{account.user.id}" for account in second_batch.accounts)
+    assert client.post(
+        f"/api/v1/temporary-accounts/batches/{second_batch.batch.id}/revoke",
+        headers=_bearer(runtime, users["admin"]),
+    ).status_code == 200
+    assert _status(client, runtime, users)["cleanup_pending"] == 2
+
+    closed = _close(client, runtime, users)
+
+    assert closed["conversations_deleted"] == 6
+    assert [
+        (call["json"]["project_id"], call["json"]["owners"])
+        for call in brain_cleanup["calls"]
+    ] == [(_PROJECT, first), (_OTHER_PROJECT, second)]
+
+
+def test_another_admin_never_cleans_someone_elses_session(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users, minutes=30)
+    clock["now"] = clock["now"] + timedelta(minutes=31)
+
+    closed = _close(client, runtime, users, as_user="other-admin")
+
+    # 到期那場被記成結束，但不是他開的：不清、也不算他的待清。
+    assert closed["conversations_deleted"] == 0
+    assert closed["cleanup_pending"] == 0
+    assert brain_cleanup["calls"] == []
+    assert _status(client, runtime, users, as_user="other-admin")["cleanup_pending"] == 0
+    assert _status(client, runtime, users, as_user="admin")["cleanup_pending"] == 1
+    assert _status(client, runtime, users, as_user="root")["cleanup_pending"] == 1
+    assert _close(client, runtime, users, as_user="root")["conversations_deleted"] == 3
+
+
+def _cleanup(client, runtime, users, as_user="admin") -> dict:
+    response = client.post(
+        "/api/v1/loadtest/session/cleanup", headers=_bearer(runtime, users[as_user]),
+    )
+    assert response.status_code == 200, response.text
+    assert response.headers["Cache-Control"] == "no-store"
+    return response.json()
+
+
+def test_cleanup_clears_ended_sessions_without_touching_a_running_test(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users, minutes=30)
+    owners = _batch_owners(runtime)
+    clock["now"] = clock["now"] + timedelta(minutes=31)
+    _open(client, runtime, users, as_user="other-admin", project_id=_OTHER_PROJECT)
+    running = next(
+        b for b in _loadtest_batches(runtime) if f"user:{b.accounts[0].user.id}" not in owners
+    )
+
+    cleaned = _cleanup(client, runtime, users)
+
+    assert cleaned["open"] is True
+    assert cleaned["project_id"] is None  # 別人開的，照樣看不到專案
+    assert cleaned["conversations_deleted"] == 3
+    assert cleaned["cleanup_pending"] == 0
+    assert [c["json"] for c in brain_cleanup["calls"]] == [
+        {"project_id": _PROJECT, "owners": owners},
+    ]
+    still_running = next(
+        b for b in _loadtest_batches(runtime) if b.batch.id == running.batch.id
+    )
+    assert still_running.batch.revoked_at is None
+    assert _status(client, runtime, users, as_user="other-admin")["open"] is True
+    assert _join(client).status_code == 200
+
+
+def test_stored_accounts_still_clean_after_the_accounts_are_deleted(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users)
+    owners = _batch_owners(runtime)
+    batch_id = _loadtest_batches(runtime)[0].batch.id
+    brain_cleanup["fail"] = True
+    assert _close(client, runtime, users)["cleanup_pending"] == 1
+    # 關閉後帳號已停用，可以從帳號頁刪掉；temporary_credentials 跟著刪。
+    for owner in owners:
+        runtime.users.delete_guarded(actor_id=users["root"], user_id=owner.split(":", 1)[1])
+    assert runtime.loadtest.batch_user_ids(batch_id) == ()
+
+    brain_cleanup["fail"] = False
+    cleaned = _cleanup(client, runtime, users)
+
+    assert cleaned["conversations_deleted"] == 3
+    assert cleaned["cleanup_pending"] == 0
+    assert brain_cleanup["calls"][-1]["json"] == {"project_id": _PROJECT, "owners": owners}
+
+
+def test_a_session_without_known_accounts_is_never_marked_cleared(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users)
+    owners = _batch_owners(runtime)
+    brain_cleanup["fail"] = True
+    _close(client, runtime, users)
+    # 這欄加上之前開的場次（account_ids 為 NULL），帳號又被刪光了。
+    with runtime.database.transaction(write=True) as connection:
+        connection.execute("UPDATE loadtest_sessions SET account_ids = NULL")
+    for owner in owners:
+        runtime.users.delete_guarded(actor_id=users["root"], user_id=owner.split(":", 1)[1])
+    brain_cleanup["fail"] = False
+    calls_before = len(brain_cleanup["calls"])
+
+    for _ in range(2):
+        cleaned = _cleanup(client, runtime, users)
+        assert cleaned["conversations_deleted"] == 0
+        assert cleaned["cleanup_pending"] == 1
+    assert len(brain_cleanup["calls"]) == calls_before
+
+
+def test_the_first_brain_failure_stops_the_rest(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users, minutes=30)
+    clock["now"] = clock["now"] + timedelta(minutes=31)
+    _open(client, runtime, users, project_id=_OTHER_PROJECT)
+    brain_cleanup["fail"] = True
+
+    closed = _close(client, runtime, users)
+
+    assert len(brain_cleanup["calls"]) == 1
+    assert closed["conversations_deleted"] == 0
+    assert closed["cleanup_pending"] == 2
+
+
+def test_recently_cleared_sessions_are_swept_again_for_a_day(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users)
+    first = _batch_owners(runtime)
+    _close(client, runtime, users)
+    assert len(brain_cleanup["calls"]) == 1
+
+    clock["now"] = clock["now"] + timedelta(hours=1)
+    _open(client, runtime, users, project_id=_OTHER_PROJECT)
+    second = next(
+        sorted(f"user:{a.user.id}" for a in b.accounts)
+        for b in _loadtest_batches(runtime) if f"user:{b.accounts[0].user.id}" not in first
+    )
+    closed = _close(client, runtime, users)
+    # 第二場清一次，再補掃一小時前清過的第一場。
+    assert closed["conversations_deleted"] == 6
+    assert [c["json"]["owners"] for c in brain_cleanup["calls"][1:]] == [second, first]
+
+    clock["now"] = clock["now"] + timedelta(hours=24, minutes=1)
+    brain_cleanup["calls"].clear()
+    cleaned = _cleanup(client, runtime, users)
+    # 第一場清過 25 小時、第二場 24 小時又一分：都不再掃。
+    assert cleaned["conversations_deleted"] == 0
+    assert brain_cleanup["calls"] == []
+
+
+def test_a_failed_resweep_keeps_the_session_cleared(
+    client, runtime, users, clock, brain_cleanup,
+):
+    _open(client, runtime, users)
+    _close(client, runtime, users)
+    brain_cleanup["fail"] = True
+
+    cleaned = _cleanup(client, runtime, users)
+
+    assert cleaned["cleanup_pending"] == 0
+    assert len(brain_cleanup["calls"]) == 2
+    assert _status(client, runtime, users)["cleanup_pending"] == 0
+
+
+def test_the_cleanup_column_is_added_by_migration_31(runtime):
+    with runtime.database.transaction() as connection:
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(loadtest_sessions)").fetchall()
+        }
+        versions = {
+            row["version"]
+            for row in connection.execute("SELECT version FROM schema_migrations").fetchall()
+        }
+    assert {"cleared_at", "account_ids"} <= columns
+    assert 31 in versions
+
+
+def test_migration_31_adds_a_missing_column_even_when_already_recorded(runtime):
+    # 開發機可能套過只有 cleared_at 的第 31 版。
+    with runtime.database.transaction(write=True) as connection:
+        connection.execute("ALTER TABLE loadtest_sessions DROP COLUMN account_ids")
+
+    runtime.database._add_loadtest_cleanup()
+    runtime.database._add_loadtest_cleanup()
+
+    with runtime.database.transaction() as connection:
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(loadtest_sessions)").fetchall()
+        }
+        recorded = connection.execute(
+            "SELECT COUNT(*) FROM schema_migrations WHERE version = 31",
+        ).fetchone()[0]
+    assert "account_ids" in columns
+    assert recorded == 1
+
+
+# ── 進場次數 ────────────────────────────────────────────────
+
+
+def test_joins_count_entries_but_not_rescans(client, runtime, users, clock):
+    _open(client, runtime, users)
+    assert _status(client, runtime, users)["joins"] == 0
+
+    assert _join(client).status_code == 200
+    for _ in range(3):
+        assert client.post("/api/v1/loadtest/join", headers=_ORIGIN).status_code == 200
+    assert _status(client, runtime, users)["joins"] == 1
+
+    assert _join(client).status_code == 200
+    admin = runtime.users.get_by_id(users["admin"])
+    client.cookies.clear()
+    client.cookies.set("openvman_session", runtime.tokens.issue(admin))
+    assert client.post(
+        "/api/v1/loadtest/join", headers=_ORIGIN, json={"replace_existing": True},
+    ).status_code == 200
+
+    assert _status(client, runtime, users)["joins"] == 3
+    assert _status(client, runtime, users, as_user="root")["joins"] == 3
+    assert _status(client, runtime, users, as_user="other-admin")["joins"] is None
+
+
+def test_a_broken_counter_never_blocks_a_join(client, runtime, users, clock, monkeypatch):
+    from app.loadtest.join_counter import RedisJoinCounter
+
+    class _Down:
+        def pipeline(self):
+            raise ConnectionError("redis is down")
+
+        def get(self, _key):
+            raise ConnectionError("redis is down")
+
+    broken = RedisJoinCounter(_Down())
+    monkeypatch.setattr(runtime.loadtest_joins, "add", broken.add)
+    monkeypatch.setattr(runtime.loadtest_joins, "get", broken.get)
+    _open(client, runtime, users)
+
+    assert _join(client).status_code == 200
+    assert _status(client, runtime, users)["joins"] is None
+
+
+def test_a_corrupt_counter_value_reads_as_unknown():
+    from app.loadtest.join_counter import RedisJoinCounter
+
+    class _Corrupt:
+        def get(self, _key):
+            return b"not-a-number"
+
+    assert RedisJoinCounter(_Corrupt()).get("loadtest_x") is None

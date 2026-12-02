@@ -13,6 +13,7 @@ from safety.internal_auth import (
     PRINCIPAL_TYPE_HEADER,
     PROJECT_ID_HEADER,
     USER_ID_HEADER,
+    principal_key,
 )
 
 
@@ -104,14 +105,11 @@ def build_message_envelope(
 def _principal(request: Any) -> str:
     """Caller identity Backend forwarded, with the same fallbacks as trusted_request_context."""
     headers = dict(getattr(request, "headers", None) or {})
-    principal_id = (
-        read_text(headers, PRINCIPAL_ID_HEADER.lower())
-        or read_text(headers, USER_ID_HEADER.lower())
+    return principal_key(
+        read_text(headers, PRINCIPAL_TYPE_HEADER.lower()),
+        read_text(headers, PRINCIPAL_ID_HEADER.lower()),
+        read_text(headers, USER_ID_HEADER.lower()),
     )
-    if not principal_id:
-        return ""
-    principal_type = read_text(headers, PRINCIPAL_TYPE_HEADER.lower()) or "user"
-    return f"{principal_type}:{principal_id}"
 
 
 def serialize_context(context: RequestContext) -> dict[str, Any]:

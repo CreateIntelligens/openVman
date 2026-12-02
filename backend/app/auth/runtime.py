@@ -6,6 +6,11 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 
 from app.config import TTSRouterConfig, get_tts_config
+from app.loadtest.join_counter import (
+    JoinCounter,
+    MemoryJoinCounter,
+    RedisJoinCounter,
+)
 from app.loadtest.repository import LoadtestRepository
 
 from .account_access_repository import AccountAccessRepository
@@ -56,6 +61,8 @@ class AuthRuntime:
     # 開放 CORS 後 key 可能被放進瀏覽器，限流擋住失控的迴圈或被拿去濫用。
     # 單一 process 放記憶體；BACKEND_WORKERS 大於 1 時放 Redis。
     api_key_requests: FailedAttemptLimiter | RedisAttemptLimiter | None = None
+    # 壓測進場次數；跟限流一樣，多個 worker 時放 Redis 才算同一份。
+    loadtest_joins: JoinCounter = field(default_factory=MemoryJoinCounter)
 
 
 def _limiter(
@@ -69,6 +76,18 @@ def _limiter(
         config.redis_url, socket_timeout=0.5, socket_connect_timeout=0.5,
     )
     return RedisAttemptLimiter(client, namespace, **limits)
+
+
+def _join_counter(config: TTSRouterConfig) -> JoinCounter:
+    if getattr(config, "backend_workers", 1) <= 1:
+        return MemoryJoinCounter()
+    import redis
+
+    return RedisJoinCounter(
+        redis.Redis.from_url(
+            config.redis_url, socket_timeout=0.5, socket_connect_timeout=0.5,
+        ),
+    )
 
 
 def build_auth_runtime(config: TTSRouterConfig) -> AuthRuntime:
@@ -116,6 +135,7 @@ def build_auth_runtime(config: TTSRouterConfig) -> AuthRuntime:
             config.auth_temporary_password_secret or config.session_jwt_secret,
         ),
         loadtest=LoadtestRepository(database),
+        loadtest_joins=_join_counter(config),
     )
 
 

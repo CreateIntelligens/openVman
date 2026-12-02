@@ -14,17 +14,20 @@ from safety.internal_auth import (
     PRINCIPAL_ID_HEADER,
     PRINCIPAL_TYPE_HEADER,
     USER_ID_HEADER,
+    principal_key,
 )
 
 
 def _owner(request: Request) -> str:
     # Only the Backend's authenticated principal may accept this response.
-    principal_id = request.headers.get(
-        PRINCIPAL_ID_HEADER, "",
-    ) or request.headers.get(USER_ID_HEADER, "")
-    if not principal_id:
+    owner = principal_key(
+        request.headers.get(PRINCIPAL_TYPE_HEADER, ""),
+        request.headers.get(PRINCIPAL_ID_HEADER, ""),
+        request.headers.get(USER_ID_HEADER, ""),
+    )
+    if not owner:
         raise HTTPException(403, detail="missing chat turn principal")
-    return f"{request.headers.get(PRINCIPAL_TYPE_HEADER, 'user')}:{principal_id}"
+    return owner
 
 
 def _stale() -> HTTPException:

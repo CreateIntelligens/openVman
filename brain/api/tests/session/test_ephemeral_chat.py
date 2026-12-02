@@ -42,9 +42,11 @@ def test_ephemeral_skips_user_message_but_persists_reply():
 @pytest.mark.usefixtures("default_project_memory")
 def test_non_ephemeral_persists_both():
     appended = []
+    owners = []
 
     def fake_append(session_id, persona_id, role, content, **kw):
         appended.append(role)
+        owners.append(kw.get("owner"))
         return (None, f"id-{role}")
 
     with (
@@ -54,10 +56,12 @@ def test_non_ephemeral_persists_both():
         patch.object(chat_service, "_serialize_history_message", lambda m: m),
     ):
         chat_service.finalize_generation(
-            _ctx(request_context={"metadata": {}}), "一般回覆",
+            _ctx(request_context={"metadata": {}, "principal": "user:loadtest-1"}), "一般回覆",
         )
 
     assert "user" in appended and "assistant" in appended
+    # session 那一列在生成途中被清掉時，重建要記回同一個開啟者。
+    assert owners == ["user:loadtest-1", "user:loadtest-1"]
     mock_archive.assert_called_once()
 
 

@@ -126,7 +126,10 @@ def prepare_generation(
 
     route = route_message(normalize_to_brain_message(envelope))
     with timed_node("chat_session_load", trace_id=trace_id):
-        session = get_or_create_session(envelope.context.session_id, persona_id, project_id=project_id)
+        session = get_or_create_session(
+            envelope.context.session_id, persona_id,
+            project_id=project_id, owner=envelope.context.principal,
+        )
         prior_messages = list_session_messages(session.session_id, persona_id, project_id=project_id)
 
     # Decision policy is server-owned and bound to this finalized user turn.
@@ -433,6 +436,12 @@ def _primary_media(citations: list[dict[str, Any]]) -> dict[str, str]:
     return media
 
 
+def _owner(context: GenerationContext) -> str:
+    # 生成要一段時間，session 那一列可能在這中間到期被清掉；重建時要記回同一個開啟者。
+    principal = context.request_context.get("principal")
+    return principal if isinstance(principal, str) else ""
+
+
 def finalize_generation(
     context: GenerationContext,
     reply: str,
@@ -485,6 +494,7 @@ def finalize_generation(
                 language=context.input_language or (
                     speech_language if isinstance(speech_language, str) else None
                 ),
+                owner=_owner(context),
             )
         _pii_writeback_executor.submit(
             _patch_message_pii_metadata,
@@ -528,6 +538,7 @@ def finalize_generation(
             context.session_id, context.persona_id,
             "assistant", cleaned_reply,
             project_id=context.project_id, metadata=meta or None,
+            owner=_owner(context),
         )
     if persist and memory_enabled(context.project_id):
         if not ephemeral_user:

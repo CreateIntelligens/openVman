@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -145,9 +146,10 @@ def _insert_message_locked(
         (session_id, role, content, now, encoded, language),
     )
     message_id = int(cursor.lastrowid or 0)
+    # 開啟者只在這筆紀錄第一次建立時跟著 sessions 帶過來；之後誰續接都不改。
     conn.execute(
-        "INSERT OR IGNORE INTO conversations(session_id, persona_id, created_at, updated_at) "
-        "SELECT session_id, persona_id, created_at, updated_at FROM sessions WHERE session_id = ?",
+        "INSERT OR IGNORE INTO conversations(session_id, persona_id, created_at, updated_at, owner) "
+        "SELECT session_id, persona_id, created_at, updated_at, owner FROM sessions WHERE session_id = ?",
         (session_id,),
     )
     conn.execute(
@@ -244,13 +246,17 @@ class SessionStore:
         self,
         session_id: str,
         persona_id: str = "default",
+        owner: str = "",
     ) -> SessionState:
+        """*owner* is the caller (``user:<id>``…), recorded only if this call creates the session."""
         with self._lock:
             self._prune_expired_sessions_locked()
             now = utc_now_iso()
             persona_key = normalize_persona_id(persona_id)
             with self._connect() as conn:
-                self._ensure_session_persona_locked(conn, session_id, persona_key, now)
+                self._ensure_session_persona_locked(
+                    conn, session_id, persona_key, now, owner=owner,
+                )
                 conn.commit()
                 return self._load_session_locked(conn, session_id)
 
@@ -263,7 +269,9 @@ class SessionStore:
         metadata: dict[str, Any] | None = None,
         language: str | None = None,
         default_language: str = "zh",
+        owner: str = "",
     ) -> tuple[SessionState, int]:
+        """*owner* is recorded only if this call (re)creates the live row, as in get_or_create_session."""
         now = utc_now_iso()
         persona_key = normalize_persona_id(persona_id)
         language, given_language = _message_language(
@@ -273,7 +281,9 @@ class SessionStore:
         with self._lock:
             self._prune_expired_sessions_locked()
             with self._connect() as conn:
-                self._ensure_session_persona_locked(conn, session_id, persona_key, now)
+                self._ensure_session_persona_locked(
+                    conn, session_id, persona_key, now, owner=owner,
+                )
                 message_id = _insert_message_locked(
                     conn, session_id, role, content, now, metadata, language,
                 )
@@ -306,8 +316,9 @@ class SessionStore:
         """Advance a pending turn without allowing reordered requests to win."""
         with self._lock, self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            # 回合登記常是這段對話的第一個寫入：開啟者要在這裡就記上。
             self._ensure_session_persona_locked(
-                conn, session_id, normalize_persona_id(persona_id),
+                conn, session_id, normalize_persona_id(persona_id), owner=owner,
             )
             row = conn.execute(
                 "SELECT revision, accepted FROM chat_turns "
@@ -375,7 +386,7 @@ class SessionStore:
                 return payload, None
             now = utc_now_iso()
             self._ensure_session_persona_locked(
-                conn, session_id, normalize_persona_id(persona_id), now,
+                conn, session_id, normalize_persona_id(persona_id), now, owner=owner,
             )
             context = payload["context"]
             speech_language = context["request_context"].get(
@@ -626,6 +637,53 @@ class SessionStore:
             self._cleanup_session_memory(session_id)
         return deleted
 
+    def delete_owned_by(self, owners: Iterable[str]) -> list[str]:
+        """Delete every conversation started by one of *owners* in one transaction; returns the ids.
+
+        以對話紀錄的開啟者為準；sessions 那一列只在還沒有對話紀錄時才算數（開了沒講話）。
+        即時狀態那一列若已被別人用同一個 id 重建（開啟者不同且不是 NULL），整個 id 都不碰：
+        不能因為紀錄是自己的就刪掉別人正在用的對話。選與刪在同一個寫入交易裡，
+        中間不會有人插進來改開啟者。
+        """
+        wanted = sorted({owner.strip() for owner in owners if owner and owner.strip()})
+        if not wanted:
+            return []
+        marks = ",".join("?" for _ in wanted)
+        with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            session_ids = [
+                str(row[0])
+                for row in conn.execute(
+                    f"""
+                    WITH owned(session_id) AS (
+                        SELECT session_id FROM conversations WHERE owner IN ({marks})
+                        UNION
+                        SELECT session_id FROM sessions WHERE owner IN ({marks})
+                          AND NOT EXISTS (SELECT 1 FROM conversations c
+                                          WHERE c.session_id = sessions.session_id)
+                    )
+                    SELECT session_id FROM owned
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM sessions s
+                        WHERE s.session_id = owned.session_id
+                          AND s.owner IS NOT NULL AND s.owner NOT IN ({marks})
+                    )
+                    ORDER BY session_id
+                    """,
+                    (*wanted, *wanted, *wanted),
+                ).fetchall()
+            ]
+            # messages、chat_turns、conversation_messages 靠外鍵 CASCADE 一起刪
+            # （_connect 開了 foreign_keys）。
+            for table in ("sessions", "conversations"):
+                conn.executemany(
+                    f"DELETE FROM {table} WHERE session_id = ?",
+                    [(session_id,) for session_id in session_ids],
+                )
+        for session_id in session_ids:
+            self._cleanup_session_memory(session_id)
+        return session_ids
+
     # ------------------------------------------------------------------
     # Inflight guard
     # ------------------------------------------------------------------
@@ -743,6 +801,9 @@ class SessionStore:
                 conn.execute(
                     "ALTER TABLE sessions ADD COLUMN recall_disabled INTEGER NOT NULL DEFAULT 0"
                 )
+            # 開啟者（user:<id>、api_key:<id>…）；這欄加上之前的對話一律留 NULL。
+            if "owner" not in columns:
+                conn.execute("ALTER TABLE sessions ADD COLUMN owner TEXT")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS messages (
@@ -811,6 +872,14 @@ class SessionStore:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_conversation_messages_session_created_at "
                 "ON conversation_messages(session_id, created_at, id)"
+            )
+            conversation_columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(conversations)").fetchall()
+            }
+            if "owner" not in conversation_columns:
+                conn.execute("ALTER TABLE conversations ADD COLUMN owner TEXT")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_conversations_owner ON conversations(owner)"
             )
             conn.commit()
             self._backfill_conversations_once(conn)
@@ -881,14 +950,18 @@ class SessionStore:
         session_id: str,
         persona_id: str,
         now: str | None = None,
+        *,
+        owner: str = "",
     ) -> None:
         timestamp = now or utc_now_iso()
         # Claim the session before reading its persona. A SELECT then INSERT
         # races when separate workers see the same new session simultaneously.
+        # 開啟者只在真的建立這一列時寫入；已存在的對話不會因為別人續接就換主人，
+        # 否則壓測帳號帶著舊 session_id 進來，關閉時會把別人的對話一起刪掉。
         conn.execute(
             "INSERT OR IGNORE INTO sessions"
-            "(session_id, persona_id, created_at, updated_at) VALUES (?, ?, ?, ?)",
-            (session_id, persona_id, timestamp, timestamp),
+            "(session_id, persona_id, created_at, updated_at, owner) VALUES (?, ?, ?, ?, ?)",
+            (session_id, persona_id, timestamp, timestamp, owner or None),
         )
         row = conn.execute(
             "SELECT persona_id FROM sessions WHERE session_id = ?",

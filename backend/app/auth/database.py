@@ -25,6 +25,8 @@ from .schema_migrations import (
     _AI_CLEANUP_ACCESS_SCHEMA_VERSION,
     _LAST_LOGIN_MIGRATION_NAME,
     _LAST_LOGIN_SCHEMA_VERSION,
+    _LOADTEST_CLEANUP_MIGRATION_NAME,
+    _LOADTEST_CLEANUP_SCHEMA_VERSION,
     _LOADTEST_MIGRATION_NAME,
     _LOADTEST_SCHEMA_VERSION,
     _LOADTEST_STATEMENTS,
@@ -219,6 +221,38 @@ class AuthDatabase:
         self._add_vendor_access()
         self._add_web_search_access()
         self._add_loadtest()
+        self._add_loadtest_cleanup()
+
+    def _add_loadtest_cleanup(self) -> None:
+        """Add loadtest_sessions.cleared_at and account_ids (schema 31)."""
+        with self.transaction(write=True) as connection:
+            # 欄位逐一補、不看版本號：開發機可能已經套過只有 cleared_at 的第 31 版。
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(loadtest_sessions)"
+                ).fetchall()
+            }
+            for column in ("cleared_at", "account_ids"):
+                if column not in columns:
+                    connection.execute(
+                        f"ALTER TABLE loadtest_sessions ADD COLUMN {column} TEXT"
+                    )
+            if connection.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = ?",
+                (_LOADTEST_CLEANUP_SCHEMA_VERSION,),
+            ).fetchone():
+                return
+            connection.execute(
+                "INSERT INTO schema_migrations(version, details_json) VALUES (?, ?)",
+                (
+                    _LOADTEST_CLEANUP_SCHEMA_VERSION,
+                    json.dumps(
+                        {"name": _LOADTEST_CLEANUP_MIGRATION_NAME},
+                        separators=(",", ":"),
+                    ),
+                ),
+            )
 
     def _add_loadtest(self) -> None:
         """Add users.loadtest and the load test table after the ROOT rebuild of users (schema 30)."""
