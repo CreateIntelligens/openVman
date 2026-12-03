@@ -139,7 +139,10 @@ async function loadProjectOptions(projectId: string): Promise<void> {
     ])
     if (signal.aborted || projectId !== projectToConfigure.value) return
     for (const { key, kind } of resourceFields) {
-      form[key] = projectResources.defaults?.[kind] ?? ""
+      // 專案範圍外的預設（ROOT 看得到、壓測帳號用不了）不帶入，免得一開就給到同事拿不到的資源。
+      const fallback = projectResources.defaults?.[kind] ?? ""
+      const item = projectResources[kind]?.find(({ resource_id }) => resource_id === fallback)
+      form[key] = item?.in_project_scope === false ? "" : fallback
     }
     // 這個表單必須授權一個明確的聲音，「自動」沒有可用的聲音。
     providers.value = projectProviders.filter(({ voices }) => voices.length > 0)
