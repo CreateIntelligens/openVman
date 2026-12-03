@@ -1,5 +1,24 @@
 <template>
-  <div ref="rootRef" class="custom-select" :class="{ 'custom-select--open': open }">
+  <div
+    v-if="fixed"
+    class="custom-select custom-select--fixed"
+    role="group"
+    :aria-label="ariaLabel ?? placeholder ?? undefined"
+  >
+    <span
+      class="custom-select__value"
+      :class="{ 'custom-select__value--out-of-scope': fixed.in_project_scope === false }"
+    >
+      {{ fixed.label }}
+      <span
+        v-if="fixed.in_project_scope === false"
+        class="custom-select__value-scope-note"
+      >
+        （不在專案範圍內，一般使用者無法使用）
+      </span>
+    </span>
+  </div>
+  <div v-else ref="rootRef" class="custom-select" :class="{ 'custom-select--open': open }">
     <button
       ref="triggerRef"
       type="button"
@@ -94,11 +113,9 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 
-export interface SelectOption {
-  value: string
-  label: string
-  in_project_scope?: boolean
-}
+import { fixedOption, type SelectOption } from './selectOptions'
+
+export type { SelectOption } from './selectOptions'
 
 const props = defineProps<{
   modelValue: string
@@ -117,6 +134,8 @@ const emit = defineEmits<{
 const LIST_ROOM_REM = 13.5
 const TYPEAHEAD_RESET_MS = 700
 
+// 只有一個可選、而且就是目前的值時顯示成文字，不給一個點開也沒得選的下拉。
+const fixed = computed(() => fixedOption(props.options, props.modelValue))
 const open = ref(false)
 const focusedIndex = ref(-1)
 const listStyle = ref<Record<string, string>>({})
@@ -276,6 +295,16 @@ onBeforeUnmount(stopListening)
 .custom-select {
   position: relative;
   width: 100%;
+}
+
+.custom-select--fixed {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  color: var(--text);
+  font-size: 0.95rem;
+  font-weight: 500;
 }
 
 .custom-select__trigger {

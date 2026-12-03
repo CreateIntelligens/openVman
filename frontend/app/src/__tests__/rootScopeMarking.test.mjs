@@ -230,8 +230,8 @@ test("useTtsStreamer terminates without infinite loop if fallback voice also ret
 test("CustomSelect renders out-of-scope items with theme danger token and note", () => {
   const customSelectSource = read("components/controls/CustomSelect.vue");
 
-  // SelectOption interface has in_project_scope
-  assert.match(customSelectSource, /in_project_scope\?:\s*boolean/);
+  // SelectOption interface has in_project_scope (defined beside the select)
+  assert.match(read("components/controls/selectOptions.ts"), /in_project_scope\?:\s*boolean/);
 
   // Template marks out-of-scope option and includes specified note
   assert.match(customSelectSource, /'custom-select__option--out-of-scope':\s*option\.in_project_scope === false/);
