@@ -47,6 +47,7 @@ function createVisitorMode() {
   rememberFlag(deviceKiosk.value);
   const accountKiosk = computed(() => Boolean(account.value?.kiosk));
   const kiosk = computed(() => accountKiosk.value || deviceKiosk.value);
+  const loadtest = computed(() => Boolean(account.value?.loadtest));
   const unlocked = ref(false);
 
   /** 設定視窗顯示哪一種：可以開啟，或帳號固定（不能從這台關）；解鎖對話框也靠它決定說明文字。 */
@@ -56,6 +57,7 @@ function createVisitorMode() {
   });
 
   function unlock(): void {
+    if (loadtest.value) return;
     if (accountKiosk.value) {
       unlocked.value = true;
       return;
@@ -70,9 +72,9 @@ function createVisitorMode() {
     unlocked.value = false;
   }
 
-  const settingsVisible = computed(() => !kiosk.value || unlocked.value);
+  const settingsVisible = computed(() => !loadtest.value && (!kiosk.value || unlocked.value));
 
-  return { kiosk, kioskSource, settingsVisible, unlock, enterDeviceKiosk };
+  return { kiosk, loadtest, kioskSource, settingsVisible, unlock, enterDeviceKiosk };
 }
 
 let shared: ReturnType<typeof createVisitorMode> | null = null;

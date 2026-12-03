@@ -6,6 +6,12 @@ interface ApiErrorPayload {
   error?: string
 }
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly detail: unknown) {
+    super(message)
+  }
+}
+
 let unauthorizedHandler: HttpStatusHandler | null = null
 let forbiddenHandler: HttpStatusHandler | null = null
 
@@ -43,6 +49,8 @@ const LOCAL_FORBIDDEN_PREFIXES = [
   "/api/v1/asr/",
   // 開場白取不到就靜默略過，不能因為它 403 把整頁換成「權限不足」。
   "/api/v1/personas/greeting",
+  // 進場與主持頁會自行顯示壓測接口回傳的權限錯誤。
+  "/api/v1/loadtest/",
 ]
 
 function requestPath(input: RequestInfo | URL): string {
@@ -95,7 +103,12 @@ function errorMessage(payload: ApiErrorPayload, status: number): string {
 export async function parseJson<T>(response: Response): Promise<T> {
   const payload = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new Error(errorMessage(payload as ApiErrorPayload, response.status))
+    const error = (payload ?? {}) as ApiErrorPayload
+    throw new ApiError(
+      errorMessage(error, response.status),
+      response.status,
+      error.detail,
+    )
   }
   return payload as T
 }

@@ -20,7 +20,7 @@
         :settings-visible="visitor.settingsVisible.value"
         :title="stageTitle"
         :listening="activeAsr.isListening.value"
-        @unlock-request="showUnlock = true"
+        @unlock-request="!visitor.loadtest.value && (showUnlock = true)"
         @open-settings="showSettings = true"
         @toggle-camera="handleToggleCamera"
         @toggle-immersive="handleToggleImmersive"
@@ -143,6 +143,7 @@
 
     <!-- Settings modal -->
     <SettingsModal
+      v-if="!visitor.loadtest.value"
       v-model:open="showSettings"
       :characters="characters"
       :current-char-id="settings.characterId"
@@ -185,6 +186,7 @@
     />
 
     <UnlockDialog
+      v-if="!visitor.loadtest.value"
       :open="showUnlock"
       :username="account?.username ?? ''"
       :ends-kiosk="visitor.kioskSource.value !== 'account'"

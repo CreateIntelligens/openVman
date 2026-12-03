@@ -25,6 +25,7 @@ export interface AccountProfile {
   admin_portal_access?: boolean
   /** 展示機台帳號：登入後一律是訪客模式（藏設定與登出）。 */
   kiosk?: boolean
+  loadtest?: boolean
 }
 
 interface AccountResponse extends Partial<AccountProfile> {

@@ -255,6 +255,20 @@ def test_a_mascot_alone_is_enough_and_other_projects_stay_out_of_reach(
     assert {item.credential.password_ciphertext for item in batch.accounts} == {None}
 
 
+def test_account_profile_declares_loadtest_mode(client, runtime, users, clock):
+    admin = _bearer(runtime, users["admin"])
+    admin_me = client.get("/api/v1/auth/me", headers=admin)
+    assert admin_me.status_code == 200, admin_me.text
+    assert admin_me.json()["loadtest"] is False
+
+    _open(client, runtime, users)
+    assert _join(client).status_code == 200
+    assert _me(client)["loadtest"] is True
+    session = client.get("/api/v1/auth/session")
+    assert session.status_code == 200, session.text
+    assert session.json()["account"]["loadtest"] is True
+
+
 def test_only_root_and_the_opener_see_which_project(client, runtime, users, clock):
     _open(client, runtime, users)
     other = _status(client, runtime, users, "other-admin")

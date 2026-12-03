@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from "vue"
+import { computed, onMounted, ref, watch } from "vue"
 
 import App from "./App.vue"
 import LoginScreen from "./components/auth/LoginScreen.vue"
@@ -12,6 +12,7 @@ import { cleanupLoggedOutSession } from "./sessionCleanup"
 
 const auth = useAuth()
 const { loggingOut, handleLogout } = useSessionLogout()
+const wasLoadtest = ref(false)
 
 const isTemporary = computed(() => {
   const account = auth.account.value
@@ -35,12 +36,14 @@ const isAdmin = computed(() => ["admin", "root"].includes(auth.account.value?.ro
 // 沒登入時會先被換到 /login，登入完又換回 /；主持人頁要把網址還原，重新整理才回得來。
 const entryPath = window.location.pathname
 watch(
-  () => auth.account.value,
+  auth.account,
   (account) => {
+    if (account?.loadtest) wasLoadtest.value = true
     if (loadtestHost && account && window.location.pathname !== entryPath) {
       window.history.replaceState(null, "", entryPath)
     }
   },
+  { immediate: true },
 )
 
 onMounted(() => {
@@ -53,6 +56,7 @@ onMounted(() => {
   <main v-else-if="auth.loading.value" class="session-state" role="status">
     正在確認登入狀態…
   </main>
+  <LoadtestScreen v-else-if="wasLoadtest && !auth.account.value" ended />
   <LoginScreen v-else-if="!auth.account.value" />
   <main v-else-if="auth.forbidden.value" class="session-state">
     <section class="forbidden-card">

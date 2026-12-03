@@ -177,6 +177,8 @@ class AccountProfile(_StrictModel):
     admin_portal_access: bool
     # 前台據此決定登入後是否強制進訪客模式。
     kiosk: bool
+    # 前台據此進入壓測模式。
+    loadtest: bool = False
     # 生效值：管理員以上一律為真。後台據此決定要不要顯示「AI 整理排版」。
     ai_cleanup_access: bool = False
     web_search_access: bool = False
@@ -231,6 +233,7 @@ class AccountProfile(_StrictModel):
             remaining_seconds=remaining_seconds,
             admin_portal_access=has_admin_portal_access(user),
             kiosk=user.kiosk,
+            loadtest=user.loadtest,
             ai_cleanup_access=has_ai_cleanup_access(user),
             web_search_access=has_web_search_access(user),
             vendor_name=user.vendor_name,

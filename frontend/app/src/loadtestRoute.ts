@@ -3,8 +3,16 @@
  * /loadtest/host 是主持人的開關頁，要用管理員帳號登入。經公開網域的 /openvman 子路徑時前面多一段 /openvman。
  * 規劃見 docs/plans/loadtest.md。
  */
+const PUBLIC_PREFIX = "/openvman"
+
+export function publicPrefix(pathname: string): string {
+  return pathname === PUBLIC_PREFIX || pathname.startsWith(`${PUBLIC_PREFIX}/`)
+    ? PUBLIC_PREFIX
+    : ""
+}
+
 function withoutPublicPrefix(pathname: string): string {
-  const path = pathname.startsWith("/openvman/") ? pathname.slice("/openvman".length) : pathname
+  const path = pathname.slice(publicPrefix(pathname).length)
   return path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path
 }
 

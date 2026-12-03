@@ -869,6 +869,7 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
 
 - **開放流程**：先在任何交易之外做完 5 次 bcrypt；再在一個寫入交易裡把已經結束的列補上 `closed_at`（到期、批次撤銷或帳號都不能用、或占位超過 5 分鐘），插入 `batch_id = NULL` 的占位列（唯一索引撞到就是 409，這時還沒建任何帳號）；接著建臨時帳號批次並在同一個交易內啟用（`first_used_at` = 開放時間，`expires_at` = 開放結束），最後把批次掛到占位列。建批次或掛批次失敗時撤銷已建的批次、關掉占位列，再回原本的錯誤。
 - **帳號**：一批 5 個，`users.loadtest = 1`，不開後台、不當展示機台、不開 AI 整理與網路搜尋。密碼只存雜湊、不存可解回的密文、也不回傳，沒有人知道；`/api/v1/auth/temporary-login` 與 `/admin-temporary-login` 對壓測帳號一律 401。帳號頁對壓測批次開後台權限（`PATCH /api/v1/temporary-accounts/batches/{id}/admin-portal-access`）回 409。
+- **帳號資料**：`/api/v1/auth/me` 與 `/api/v1/auth/session` 的帳號資料帶布林欄位 `loadtest`，官方前台據此啟用壓測模式。
 - **join**：整支只有唯讀交易、只簽 token。判斷「是否已登入別的帳號」只看 `openvman_session` cookie（不走 API key、Bearer、embed key）。token 到期 = min(開放結束, 憑證到期)；cookie `max_age` 與回應的 `remaining_seconds` 再以工作階段上限（`AUTH_SESSION_LIFETIME_SECONDS`）截短。5 個帳號隨機分配，分散 Brain 每個帳號的請求上限。
 - **現況只有一個來源**：`LoadtestRepository.current(now)`（`runtime.loadtest`）在一個唯讀交易裡 join 場次、批次、憑證與帳號，回傳場次與還能用的帳號；`GET /session`、開放時的 409、join、關閉都用它。時間一律轉成 UTC 再比較。
 - **壓測帳號只能做前台問答**：middleware 對 `users.loadtest = 1` 的帳號套白名單（`app/auth/loadtest_access.py` 的 `loadtest_route_allowed`），其餘一律 403（`壓測帳號只能使用前台問答。`）。白名單是官方前台問答流程會打的路徑：`/api/v1/auth/me`、`POST /api/v1/auth/logout`、`GET /api/v1/me/capabilities`、`GET/PUT /api/v1/settings/my-preferences`、`GET/PUT /api/v1/settings/my-asr-provider`、`GET /api/v1/projects`、`GET /api/v1/projects/{id}/resources`、`GET /api/v1/personas`、`GET /api/v1/personas/greeting`、`GET /api/v1/tts/providers`、`GET /api/v1/backgrounds`、`GET /static/backgrounds/...`、`GET /api/v1/avatar`、`GET /api/v1/language-routes`、`GET /api/v1/knowledge/qa/nodes`、`GET /api/v1/knowledge/qa/nodes/{id}/merged`、`GET /api/v1/knowledge/qa/images/{id}`、`POST /api/v1/chat`、`POST /api/v1/chat/stream`、`POST /api/v1/tts/stream`、`POST /v1/audio/speech`、`POST /api/v1/asr/transcribe`、`POST /api/v1/voice/interrupt`、`GET /api/v1/vision/health`、`POST /api/v1/vision/describe`、`POST /api/v1/vision/reset`、`POST /api/v1/metrics/turn`、`POST /api/v1/metrics/client-event`。對話匯出、知識文件原文、帳號與臨時帳號管理、壓測開關都碰不到。前台加新的呼叫時要一起加進白名單，否則壓測時整頁變成「權限不足」。
@@ -884,7 +885,6 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
   - 關閉後才寫入的回合（串流中的文字問答、還沒斷線的即時語音）帶著開啟者，24 小時內的關閉或清理會補刪；超過 24 小時才寫入的要到後台對話紀錄手動刪。
   - 開啟者欄位上線前開過的壓測場次，對話沒有開啟者，清不到。
   - `account_ids` 加上前開的場次，帳號又被刪光時找不到要清誰，會一直算在 `cleanup_pending`。
-  - 主持頁還沒有呼叫 `POST /session/cleanup` 的按鈕。
 
 ### 帳號最後登入時間（2026-10-15）
 

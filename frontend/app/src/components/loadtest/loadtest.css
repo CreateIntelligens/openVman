@@ -1,0 +1,69 @@
+.loadtest-state {
+  height: 100dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(1rem, 6vw, 3rem);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--ov-font-ui);
+}
+
+.loadtest-card {
+  width: 100%;
+  margin-block: auto;
+}
+
+.loadtest-card h1 {
+  margin-block: 0 1rem;
+}
+
+.loadtest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
+}
+
+.loadtest-actions button {
+  min-height: var(--ov-touch-target);
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: 999rem;
+  background: var(--primary);
+  color: var(--bg-soft);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.loadtest-actions button:hover:not(:disabled) {
+  background: var(--primary-hover);
+}
+
+.loadtest-actions button:focus-visible {
+  outline: var(--focus-ring-size) solid var(--primary);
+  outline-offset: var(--ov-focus-ring-offset);
+}
+
+.loadtest-actions button:active:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+.loadtest-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.loadtest-actions .secondary {
+  border: var(--hairline) solid var(--line);
+  background: transparent;
+  color: var(--text-soft);
+}
+
+.loadtest-actions .secondary:hover:not(:disabled) {
+  border-color: var(--text-soft);
+  background: var(--bg);
+  color: var(--text);
+}

@@ -153,7 +153,8 @@ test("settings can switch this device into kiosk mode, and staff unlock with the
   assert.match(modal, /這個帳號固定是展示機台/);
   assert.match(app, /@enter-kiosk="handleEnterKiosk"/);
   assert.match(app, /visitor\.enterDeviceKiosk\(\);\s*started\.value = false;/);
-  assert.match(app, /@unlock-request="showUnlock = true"/);
+  assert.match(app, /@unlock-request="!visitor\.loadtest\.value && \(showUnlock = true\)"/);
+  assert.match(app, /<UnlockDialog\s+v-if="!visitor\.loadtest\.value"/);
   assert.match(app, /@unlocked="visitor\.unlock"/);
   const dialog = read("../components/controls/UnlockDialog.vue");
   assert.match(dialog, /await verifyPassword\(password\.value\)/);
@@ -198,6 +199,23 @@ test("unlocking an account kiosk only reveals the controls until reload", async 
   assert.equal(visitor.kiosk.value, true);
   assert.equal(visitor.settingsVisible.value, true);
   assert.equal(visitor.kioskSource.value, "account");
+});
+
+test("load test hides settings and blocks unlock without changing kiosk mode", async () => {
+  const ordinaryDevice = await visitorMode({ account: { loadtest: true }, stored: null });
+  assert.equal(ordinaryDevice.visitor.loadtest.value, true);
+  assert.equal(ordinaryDevice.visitor.kiosk.value, false);
+  assert.equal(ordinaryDevice.visitor.settingsVisible.value, false);
+  ordinaryDevice.visitor.unlock();
+  assert.equal(ordinaryDevice.visitor.settingsVisible.value, false);
+
+  const kioskDevice = await visitorMode({ account: { loadtest: true } });
+  assert.equal(kioskDevice.visitor.kiosk.value, true);
+  assert.equal(kioskDevice.visitor.settingsVisible.value, false);
+  kioskDevice.visitor.unlock();
+  assert.equal(kioskDevice.visitor.kiosk.value, true);
+  assert.equal(kioskDevice.visitor.settingsVisible.value, false);
+  assert.equal(kioskDevice.storage.get("openvman.kiosk"), "1");
 });
 
 test("the unlock dialog says what unlocking will do", () => {

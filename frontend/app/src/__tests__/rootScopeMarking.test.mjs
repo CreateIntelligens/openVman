@@ -21,7 +21,7 @@ function transpileModule(source) {
   }).outputText;
 }
 
-test("apiFetch keeps the full-page forbidden except for asset, TTS and ASR 403s", async () => {
+test("apiFetch keeps the full-page forbidden except for errors handled locally", async () => {
   const source = read("api/http.ts");
   const compiled = transpileModule(source);
   const moduleUrl = `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`;
@@ -56,6 +56,11 @@ test("apiFetch keeps the full-page forbidden except for asset, TTS and ASR 403s"
     // 3. Static assets must NOT trigger global forbidden on 403
     await apiFetch("/static/characters/c1/data.json");
     assert.equal(forbiddenCalls, 2, "/static/characters 403 must NOT trigger forbiddenHandler");
+
+    for (const path of ["join", "session", "session/close", "session/cleanup"]) {
+      await apiFetch(`/api/v1/loadtest/${path}`, { method: "POST" });
+      assert.equal(forbiddenCalls, 2, `loadtest/${path} must handle 403 locally`);
+    }
 
     // 4. 其他 API 的 403 照舊換成整頁「權限不足」。
     await apiFetch("/api/v1/chat/stream");
