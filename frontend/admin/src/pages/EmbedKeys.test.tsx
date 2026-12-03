@@ -99,6 +99,10 @@ describe("EmbedKeys", () => {
     await screen.findByText("ovk_aaaaaaaaaaaaaaaaaaaaaaaa");
 
     fireEvent.click(screen.getByRole("button", { name: "建立金鑰" }));
+    const dialog = screen.getByRole("dialog", { name: "建立 網站嵌入金鑰" });
+    const project = await within(dialog).findByRole("group", { name: "專案" });
+    expect(project.textContent).toBe("預設專案");
+    expect(within(dialog).queryByRole("combobox", { name: "專案" })).toBeNull();
     fireEvent.change(screen.getByLabelText("名稱"), {
       target: { value: "新網站" },
     });
@@ -309,6 +313,13 @@ describe("EmbedKeys", () => {
   });
 
   it("keeps the form open when Escape only closes the project list", async () => {
+    api.fetchProjects.mockResolvedValueOnce({
+      projects: [
+        { project_id: "default", label: "預設專案", document_count: 0, persona_count: 0 },
+        { project_id: "other", label: "其他專案", document_count: 0, persona_count: 0 },
+      ],
+      project_count: 2,
+    });
     render(<EmbedKeys />);
     await screen.findByText("ovk_aaaaaaaaaaaaaaaaaaaaaaaa");
     fireEvent.click(screen.getByRole("button", { name: "建立金鑰" }));
@@ -322,7 +333,8 @@ describe("EmbedKeys", () => {
     };
     const project = within(dialog).getByRole("combobox", { name: "專案" });
     fireEvent.click(project);
-    expect(within(dialog).getByRole("listbox")).toBeTruthy();
+    const list = within(dialog).getByRole("listbox");
+    expect(within(list).getAllByRole("option")).toHaveLength(2);
 
     pressEscape(project);
 

@@ -73,12 +73,12 @@ describe("AsrProviderPanel", () => {
       engines: ["breeze"], stream: projectId === "proj-gemini" ? ["gemini-live"] : [],
     }));
     const { rerender } = render(<AsrProviderPanel />);
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^Gemini Live$/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Gemini 串流辨識$/ })).toBeNull());
     expect(fetchAsrEngines).toHaveBeenLastCalledWith("proj-1");
 
     activeProjectState.projectId = "proj-gemini";
     rerender(<AsrProviderPanel />);
-    expect(await screen.findByRole("button", { name: /^Gemini Live$/ })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Gemini 串流辨識$/ })).toBeTruthy();
     expect(fetchAsrEngines).toHaveBeenLastCalledWith("proj-gemini");
   });
 
@@ -91,11 +91,11 @@ describe("AsrProviderPanel", () => {
     activeProjectState.projectId = "proj-gemini";
     rerender(<AsrProviderPanel />);
     await waitFor(() => expect(fetchAsrEngines).toHaveBeenLastCalledWith("proj-gemini"));
-    await screen.findByRole("button", { name: /^Gemini Live$/ });
+    await screen.findByRole("button", { name: /^Gemini 串流辨識$/ });
 
     resolvePrevious({ engines: ["breeze"], stream: [] });
     await waitFor(() => expect(screen.queryByRole("button", { name: /^SenseVoice-Small$/ })).toBeNull());
-    expect(engineButton(/^Gemini Live$/)).toBeTruthy();
+    expect(engineButton(/^Gemini 串流辨識$/)).toBeTruthy();
   });
 
   it("讀出專案詞表並分開算詞與誤聽對照", async () => {
@@ -243,7 +243,7 @@ describe("AsrProviderPanel", () => {
     vi.mocked(previewAsr).mockResolvedValue({ text: "批次", provider: "breeze" });
     vi.mocked(streamClip).mockResolvedValue({ text: "串流聽到的", elapsedSeconds: 0.6 });
     render(<AsrProviderPanel />);
-    fireEvent.click(await waitFor(() => engineButton(/^Gemini Live$/)));
+    fireEvent.click(await waitFor(() => engineButton(/^Gemini 串流辨識$/)));
     const clip = upload();
 
     expect(await screen.findByText("串流聽到的")).toBeTruthy();
@@ -280,7 +280,7 @@ describe("AsrProviderPanel", () => {
       finish = () => resolve({ text: "我有一支槍", elapsedSeconds: 0.1 });
     }));
     render(<AsrProviderPanel />);
-    fireEvent.click(await waitFor(() => engineButton(/^Gemini Live$/)));
+    fireEvent.click(await waitFor(() => engineButton(/^Gemini 串流辨識$/)));
     upload();
 
     expect(await screen.findByText("我有一支")).toBeTruthy();

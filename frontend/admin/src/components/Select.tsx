@@ -6,11 +6,9 @@ import {
   useState,
 } from "react";
 
-export interface SelectOption {
-  value: string;
-  label: string;
-  in_project_scope?: boolean;
-}
+import { fixedOption, type SelectOption } from "./selectOptions";
+
+export type { SelectOption } from "./selectOptions";
 
 interface SelectProps {
   value: string;
@@ -82,8 +80,11 @@ export default function Select({
   const typeaheadRef = useRef({ value: "", time: 0 });
   const listboxId = useId();
 
-  const selectedOption = options.find((o) => o.value === value);
+  const fixed = fixedOption(options, value);
+  const isFixed = fixed !== null;
+  const selectedOption = fixed ?? options.find((o) => o.value === value);
   const displayLabel = selectedOption?.label ?? placeholder ?? "";
+  const isSelectedOutOfScope = selectedOption?.in_project_scope === false;
 
   const openDropdown = () => {
     if (disabled) return;
@@ -102,6 +103,10 @@ export default function Select({
 
   useEffect(() => {
     if (!open) return;
+    if (isFixed) {
+      setOpen(false);
+      return;
+    }
     const handleClickOutside = (e: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
         setOpen(false);
@@ -109,7 +114,7 @@ export default function Select({
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [open]);
+  }, [open, isFixed]);
 
   useLayoutEffect(() => {
     if (!open || !listRef.current) return;
@@ -170,6 +175,36 @@ export default function Select({
     }
   };
 
+  const selectedContent = (
+    <span className={`truncate ${isSelectedOutOfScope ? "text-danger" : ""}`}>
+      {label && (
+        <span className="mr-1.5 text-content-subtle font-normal">{label}</span>
+      )}
+      {displayLabel}
+      {isSelectedOutOfScope && (
+        <span className="ml-1 text-xs text-danger font-normal">
+          （不在專案範圍內，一般使用者無法使用）
+        </span>
+      )}
+    </span>
+  );
+
+  if (isFixed) {
+    return (
+      <div
+        className={`relative ${className}`}
+        title={title}
+        role="group"
+        aria-label={ariaLabel ?? title ?? placeholder}
+      >
+        {/* 補上按鈕上下細線占的高度，切換呈現方式時版面才不會跳動。 */}
+        <div className="flex min-h-[2.375rem] items-center px-3 py-2 text-sm font-medium text-content">
+          {selectedContent}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div ref={containerRef} className={`relative ${className}`} title={title}>
       <button
@@ -189,17 +224,7 @@ export default function Select({
         disabled={disabled}
         className="w-full flex items-center justify-between gap-2 bg-surface-raised text-content border border-border rounded-lg px-3 py-2 text-sm font-medium cursor-pointer text-left focus:outline-none focus:ring-1 focus:ring-primary/50 focus:border-primary/50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        <span className={`truncate ${selectedOption?.in_project_scope === false ? "text-danger" : ""}`}>
-          {label && (
-            <span className="mr-1.5 text-content-subtle font-normal">{label}</span>
-          )}
-          {displayLabel}
-          {selectedOption?.in_project_scope === false && (
-            <span className="ml-1 text-xs text-danger font-normal">
-              （不在專案範圍內，一般使用者無法使用）
-            </span>
-          )}
-        </span>
+        {selectedContent}
         <span className={`material-symbols-outlined text-[1rem] text-content-subtle transition-transform duration-200 shrink-0 ${open ? "rotate-180" : ""}`}>
           expand_more
         </span>

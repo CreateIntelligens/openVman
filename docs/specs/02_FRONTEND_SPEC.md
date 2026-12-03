@@ -398,6 +398,8 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 
 後台每頁都有固定網址，路徑解析與產生集中在 `components/app/navigation.ts`。完整路由表、權限與正規化規則見 [後台 Canonical Routes](../guides/admin-canonical-routes.md)。
 
+共用 `Select` 在唯一選項等於目前值時顯示單行文字，欄位名稱與專案範圍提示照常顯示。目前值與唯一選項不同時保留下拉，以便選回該選項。
+
 #### 12.1 知識庫版面
 
 知識庫頁（`/admin/knowledge`，`pages/KnowledgeBase.tsx`）由搜尋、語言選擇、分類與文件、題庫表格及編輯面板組成。

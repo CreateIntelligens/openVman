@@ -35,6 +35,92 @@ describe("Select", () => {
     Object.defineProperty(window, "innerHeight", { configurable: true, value: originalHeight });
   });
 
+  it.each([false, true])("shows the only selected option as text (disabled: %s)", (disabled) => {
+    render(
+      <Select
+        value="alpha"
+        options={[options[0]]}
+        onChange={vi.fn()}
+        disabled={disabled}
+        className="flex-1"
+        title="選擇專案"
+        ariaLabel="專案"
+        label="目前專案"
+      />,
+    );
+
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const group = screen.getByRole("group", { name: "專案" });
+    expect(group.textContent).toContain("Alpha");
+    expect(group.textContent).toContain("目前專案");
+    expect(group.getAttribute("title")).toBe("選擇專案");
+    expect(group.classList.contains("flex-1")).toBe(true);
+  });
+
+  it.each([
+    { title: "欄位標題", placeholder: "請選擇", expected: "欄位標題" },
+    { title: undefined, placeholder: "請選擇", expected: "請選擇" },
+    { title: undefined, placeholder: undefined, expected: null },
+  ])("uses the expected accessible label ($expected)", ({ title, placeholder, expected }) => {
+    render(
+      <Select
+        value="alpha"
+        options={[options[0]]}
+        onChange={vi.fn()}
+        title={title}
+        placeholder={placeholder}
+      />,
+    );
+
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe(expected);
+  });
+
+  it("lets the user choose the only option when the current value is missing", () => {
+    const onChange = vi.fn();
+    const singleOption = [options[0]];
+    const { rerender } = render(
+      <Select value="gone" options={singleOption} onChange={onChange} ariaLabel="專案" />,
+    );
+
+    fireEvent.click(screen.getByRole("combobox", { name: "專案" }));
+    fireEvent.mouseDown(screen.getByRole("option", { name: "Alpha" }));
+    expect(onChange).toHaveBeenCalledWith("alpha");
+
+    rerender(<Select value="alpha" options={singleOption} onChange={onChange} ariaLabel="專案" />);
+    expect(screen.getByRole("group", { name: "專案" }).textContent).toBe("Alpha");
+  });
+
+  it("keeps the project scope warning on the only selected option", () => {
+    render(
+      <Select
+        value="alpha"
+        options={[{ ...options[0], in_project_scope: false }]}
+        onChange={vi.fn()}
+        ariaLabel="角色"
+      />,
+    );
+
+    const group = screen.getByRole("group", { name: "角色" });
+    expect(group.textContent).toContain("（不在專案範圍內，一般使用者無法使用）");
+    expect(screen.getByText("Alpha").classList.contains("text-danger")).toBe(true);
+  });
+
+  it("keeps the list closed when multiple options return after showing text", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <Select value="alpha" options={options} onChange={onChange} ariaLabel="專案" />,
+    );
+    fireEvent.click(screen.getByRole("combobox", { name: "專案" }));
+    expect(screen.getByRole("listbox")).toBeTruthy();
+
+    rerender(<Select value="alpha" options={[options[0]]} onChange={onChange} ariaLabel="專案" />);
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    rerender(<Select value="alpha" options={options} onChange={onChange} ariaLabel="專案" />);
+    expect(screen.getByRole("combobox", { name: "專案" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   // 320×568 的文件頁：視窗上方看起來比較空，往上開卻被頁首切掉，前兩個選項按不到。
   it("opens downward when the room above is cut off by a clipping parent", () => {
     Object.defineProperty(window, "innerHeight", { configurable: true, value: 568 });

@@ -110,7 +110,7 @@ describe("TTS preview", () => {
     await ready();
     fireEvent.click(screen.getByRole("combobox", { name: "供應商" }));
     fireEvent.mouseDown(screen.getByRole("option", { name: "Gemini" }));
-    expect(screen.getByRole("combobox", { name: "聲音" }).textContent).toContain("Kore");
+    expect(screen.getByRole("group", { name: "聲音" }).textContent).toBe("Kore");
     fireEvent.change(screen.getByLabelText("試聽文字"), { target: { value: "   " } });
     expect((screen.getByRole("button", { name: "試聽" }) as HTMLButtonElement).disabled).toBe(true);
     expect(synthesizeSpeechPreview).not.toHaveBeenCalled();

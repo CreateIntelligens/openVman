@@ -72,7 +72,14 @@ describe("nginx default config", () => {
     expect(source).toMatch(
       /location = \/static\/sdk\/runtime\/OpenVmanAvatarRuntime\.js \{[\s\S]*proxy_pass \$avatar\/js\/OpenVmanAvatarRuntime\.js;/,
     );
-    expect(source.match(/proxy_hide_header Access-Control-Allow-Origin;/g)).toHaveLength(2);
+    // 上游自己的 CORS 標頭要藏掉，否則跟這裡加的 "*" 重複，瀏覽器會拒收。
+    for (const location of [
+      /location = \/static\/sdk\/runtime\/OpenVmanAvatarRuntime\.js \{[^}]*proxy_hide_header Access-Control-Allow-Origin;/,
+      /location = \/static\/sdk\/runtime\/OpenVmanAvatarRuntime\.wasm \{[^}]*proxy_hide_header Access-Control-Allow-Origin;/,
+      /location \/static\/characters\/ \{[^}]*proxy_hide_header Access-Control-Allow-Origin;/,
+    ]) {
+      expect(source).toMatch(location);
+    }
   });
 
   it("compresses the SDK and runtime downloads, and nothing else", () => {
