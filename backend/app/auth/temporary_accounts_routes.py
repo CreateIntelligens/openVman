@@ -312,11 +312,13 @@ def list_temporary_batches(
     now = datetime.now(timezone.utc)
     # 與 list_accounts 同一條可見規則：ROOT 看全部，admin 只看自己的子樹。
     visible_to = None if admin.user.role is AccountRole.ROOT else admin.user.id
+    # 壓測批次由壓測主持頁開關與清理，帳號頁看了也動不了，不列出來。
     return [
         _temporary_batch_audit(
             batch, passwords=runtime.temporary_passwords, now=now,
         )
         for batch in runtime.temporary_accounts.list_batches(visible_to=visible_to)
+        if not any(account.user.loadtest for account in batch.accounts)
     ]
 
 

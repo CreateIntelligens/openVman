@@ -1116,3 +1116,19 @@ def test_a_corrupt_counter_value_reads_as_unknown():
             return b"not-a-number"
 
     assert RedisJoinCounter(_Corrupt()).get("loadtest_x") is None
+
+
+def test_the_accounts_page_does_not_list_load_test_batches(client, runtime, users, clock):
+    _open(client, runtime, users)
+    loadtest_batch = _loadtest_batches(runtime)[0].batch.id
+
+    for who in ("admin", "root"):
+        listed = client.get(
+            "/api/v1/temporary-accounts/batches", headers=_bearer(runtime, users[who]),
+        )
+        assert listed.status_code == 200, listed.text
+        assert loadtest_batch not in {batch["batch_id"] for batch in listed.json()}
+    # 只是不列出來：主持頁的關閉照樣撤銷得了這批。
+    closed = client.post("/api/v1/loadtest/session/close", headers=_bearer(runtime, users["admin"]))
+    assert closed.status_code == 200
+    assert _loadtest_batches(runtime)[0].batch.revoked_at is not None
