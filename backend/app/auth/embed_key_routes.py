@@ -84,6 +84,30 @@ def _require_project(
         raise HTTPException(status_code=404, detail=_PROJECT_NOT_FOUND) from exc
 
 
+def _require_characters(
+    runtime: AuthRuntime, current: CurrentAccount, character_ids: list[str],
+) -> None:
+    """Characters a key may show must be usable by the caller.
+
+    受限管理員能用的人物：上限裡勾的，加上屬於上限內專案的（例如他自己剛
+    上傳到專案的人物）。
+    """
+    scope = resolve_admin_scope(current.user, runtime.admin_scopes)
+    if not scope.scoped:
+        return
+    for character_id in character_ids:
+        if not character_id or scope.allows(
+            ResourceType.AVATAR_CHARACTER, character_id
+        ):
+            continue
+        record = runtime.resources.get(ResourceType.AVATAR_CHARACTER, character_id)
+        owner = record.owner_project_id if record else None
+        if not owner or not scope.allows(ResourceType.PROJECT, owner):
+            raise HTTPException(
+                status_code=404, detail=f"角色不存在：{character_id}"
+            )
+
+
 def _manageable_key(
     runtime: AuthRuntime, current: CurrentAccount, key_id: str
 ) -> EmbedKeyRecord:
@@ -176,6 +200,15 @@ async def create_embed_key(
 ) -> dict[str, object]:
     origins = _normalize_origins(payload.allowed_origins)
     _require_project(runtime, current, payload.project_id)
+    payload.default_character_id = payload.default_character_id.strip()
+    payload.allowed_character_ids = [
+        character_id.strip() for character_id in payload.allowed_character_ids
+    ]
+    _require_characters(
+        runtime,
+        current,
+        [payload.default_character_id, *payload.allowed_character_ids],
+    )
     _require_web_search_grant(current, payload.web_search_access)
     try:
         record = runtime.embed_keys.create(
@@ -214,6 +247,17 @@ async def update_embed_key(
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ) -> dict[str, object]:
     existing = _manageable_key(runtime, current, key_id)
+    if payload.default_character_id is not None:
+        payload.default_character_id = payload.default_character_id.strip()
+    if payload.allowed_character_ids is not None:
+        payload.allowed_character_ids = [
+            character_id.strip() for character_id in payload.allowed_character_ids
+        ]
+    _require_characters(
+        runtime,
+        current,
+        [payload.default_character_id or "", *(payload.allowed_character_ids or [])],
+    )
     _require_web_search_grant(
         current, payload.web_search_access, currently=existing.web_search_access,
     )

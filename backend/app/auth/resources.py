@@ -67,6 +67,43 @@ def resolve_admin_scope(
     return admin_scopes.get(account.id)
 
 
+def require_upload_project(
+    account: UserRecord,
+    project_id: str | None,
+    admin_scopes: AdminScopeRepository | None = None,
+) -> None:
+    """A scoped administrator must place what it uploads in a project.
+
+    沒指定專案的素材會變成全域素材，受限管理員之後也改不了、刪不掉。
+    """
+    if not project_id and resolve_admin_scope(account, admin_scopes).scoped:
+        raise PermissionError("scoped administrators must upload into a project")
+
+
+def ensure_admin_may_change(
+    account: UserRecord,
+    resources: ResourceRepository,
+    resource_type: ResourceType,
+    resource_id: str,
+    admin_scopes: AdminScopeRepository | None = None,
+) -> None:
+    """Refuse a scoped administrator's change to an asset no project of it owns.
+
+    Raises ResourceNotFoundError so a refused asset reads as missing. ROOT and
+    unscoped administrators pass without a resource row, so files on disk that
+    were never registered stay manageable.
+    """
+    scope = resolve_admin_scope(account, admin_scopes)
+    if not scope.scoped:
+        return
+    # 上限給的是「能用」；改名、刪除會波及所有用到它的專案，所以要看素材
+    # 屬於哪個專案。全域素材與別的專案的素材，受限管理員只能用、不能動。
+    record = resources.get(resource_type, resource_id)
+    owner_project = record.owner_project_id if record else None
+    if not owner_project or not scope.allows(ResourceType.PROJECT, owner_project):
+        raise ResourceNotFoundError
+
+
 def resolve_resource(
     resources: ResourceRepository,
     account: UserRecord,

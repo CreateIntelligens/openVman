@@ -285,6 +285,48 @@ class ResourceRepository:
             ).rowcount
         return deleted > 0
 
+    # 指向資源列的子表。改名要一起搬：刪掉舊列再新增的話，外鍵的
+    # ON DELETE CASCADE 會把授權、管理員上限與專案指派一併刪掉。
+    _RESOURCE_CHILD_TABLES = (
+        "resource_grants",
+        "admin_resource_scopes",
+        "project_resource_assignments",
+    )
+
+    def rename(
+        self,
+        resource_type: ResourceType,
+        resource_id: str,
+        new_resource_id: str,
+    ) -> bool:
+        """Move a resource row and everything pointing at it to a new id.
+
+        Returns False when there is no row to move. Raises sqlite3.IntegrityError
+        when the new id is already taken; nothing changes in that case.
+        """
+        if resource_type is ResourceType.PROJECT:
+            raise ValueError("projects cannot be renamed")
+        new_id = new_resource_id.strip()
+        if not new_id:
+            raise ValueError("resource_id must not be empty")
+        with self.database.transaction(write=True) as connection:
+            # 父列與子列分開更新，外鍵要等 commit 才檢查。
+            connection.execute("PRAGMA defer_foreign_keys = ON")
+            moved = connection.execute(
+                "UPDATE resources SET resource_id = ? "
+                "WHERE resource_type = ? AND resource_id = ?",
+                (new_id, resource_type.value, resource_id),
+            ).rowcount
+            if not moved:
+                return False
+            for table in self._RESOURCE_CHILD_TABLES:
+                connection.execute(
+                    f"UPDATE {table} SET resource_id = ? "
+                    "WHERE resource_type = ? AND resource_id = ?",
+                    (new_id, resource_type.value, resource_id),
+                )
+        return True
+
     def list_by_owner_project(
         self,
         owner_project_id: str,

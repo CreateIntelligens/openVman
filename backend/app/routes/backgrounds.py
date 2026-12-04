@@ -27,6 +27,8 @@ from app.auth.project_resources import (
 from app.auth.resources import (
     ResourceAccess,
     ResourceNotFoundError,
+    ensure_admin_may_change,
+    require_upload_project,
     resolve_resource,
 )
 from app.auth.runtime import AuthRuntime, get_auth_runtime
@@ -139,6 +141,10 @@ async def create_background(
     cfg = get_tts_config()
     bid = _normalize_background_id_or_400(background_id)
     norm_project_id = project_id.strip() if project_id and project_id.strip() else None
+    try:
+        require_upload_project(_admin.user, norm_project_id, runtime.admin_scopes)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="受限管理員上傳時必須指定專案")
     if norm_project_id:
         project = runtime.resources.get(ResourceType.PROJECT, norm_project_id)
         if project is None:
@@ -217,6 +223,21 @@ async def create_background(
 
 
 
+def _ensure_may_change_background(
+    runtime: AuthRuntime, admin: CurrentAccount, background_id: str,
+) -> None:
+    try:
+        ensure_admin_may_change(
+            admin.user,
+            runtime.resources,
+            ResourceType.AVATAR_BACKGROUND,
+            background_id,
+            runtime.admin_scopes,
+        )
+    except ResourceNotFoundError:
+        raise HTTPException(status_code=404, detail=f"背景不存在：{background_id}")
+
+
 @router.delete("/api/v1/backgrounds/{background_id}", summary="刪除 Avatar 背景")
 async def delete_background(
     background_id: str,
@@ -224,6 +245,7 @@ async def delete_background(
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ):
     bid = _normalize_background_id_or_400(background_id)
+    _ensure_may_change_background(runtime, _admin, bid)
     try:
         get_store().delete_background(bid)
         try:
@@ -246,6 +268,7 @@ async def update_background_label(
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ):
     bid = _normalize_background_id_or_400(background_id)
+    _ensure_may_change_background(runtime, _admin, bid)
     label = payload.label.strip()
     if not label:
         raise HTTPException(status_code=400, detail="label 不可為空")

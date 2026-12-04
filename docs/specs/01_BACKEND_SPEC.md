@@ -462,6 +462,7 @@ Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`�
 - `DELETE /api/v1/projects/{project_id}/assignments/{resource_type}/{resource_id}`：**僅限 ROOT**（非 ROOT 回 403）。解除指派特定資源，不存在回 404。
 - 專案刪除保護：專案被刪除時，其專案專屬資源不會連帶刪除檔案或資料庫記錄，而是將 `owner_project_id` 置 NULL，成為只有 ROOT 可見的「孤兒資源」；指派關聯表記錄自動 CASCADE 刪除。
 - 靜態檔案授權（`/static/characters/`、`/static/backgrounds/`）：驗證呼叫者具備該資源所屬專案或任一指派專案的 `ResourceAccess.READ` 權限；Embed key 僅限綁定專案。小助理沒有檔案，`/static/mascots/` 不是路由。
+- 人物與背景的改動（`DELETE`／`PATCH /api/v1/avatar/{char_id}`、`POST /api/v1/avatar/{char_id}/rename`、`DELETE`／`PATCH /api/v1/backgrounds/{background_id}`）：ROOT 與未設上限的管理員不受限；受限管理員只能改 `owner_project_id` 在上限內的素材，其餘回 404（判斷在 `app/auth/resources.py` 的 `ensure_admin_may_change`）。受限管理員上傳人物、背景與建立影片轉換工作必須帶 `project_id`，否則 403（`require_upload_project`）。影片轉換工作（`/api/v1/avatar/jobs`）的列表、查詢、刪除只給受限管理員上限內專案的工作。人物改名以 `ResourceRepository.rename` 在同一個交易裡就地改 `resources`、`resource_grants`、`admin_resource_scopes`、`project_resource_assignments` 的 ID；新 ID 已有資源列回 409，資料庫更新失敗時把檔案改回原名並回 500。上傳人物時，同 ID 的殘留資源列屬於別的專案（或全域）回 409。
 - 小助理（`GET /api/v1/avatar/mascots`，選填 `project_id`）：只有內建的 Live2D Haru（`haru-live2d`，`engine: "2d"`），模型由 `model_url` 指向外部 CDN 的 `.model3.json`，`thumbnail_url` 為空字串。回應項目為 `mascot_id`、`label`、`engine`、`model_url`、`thumbnail_url`、`fit`、`builtin`，不帶專案時加 `source`、`owner_project_id`，帶專案時加 `source`、`in_project_scope`；看不看得到 Haru 照 `avatar_mascot` 資源的帳號授權與專案範圍判斷，auth 資料庫裡其他小助理資源列不會列出。沒有上傳、改名、刪除或縮圖端點。
 
 
@@ -862,7 +863,8 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
 來源，格式必須是精確的 `scheme://host[:port]`（不接受 `*`、缺 scheme、或帶路徑），
 專案必須存在（否則 404），上限值最小為 1，省略時採 60 次/分與 1000 次/日。
 設了資源上限的管理員只列得出、只建得了、只改得了範圍內專案的金鑰；範圍外的
-專案與金鑰一律回 404，跟不存在一樣。ROOT 與未設限的管理員管全部。
+專案與金鑰一律回 404，跟不存在一樣。建立與修改時，`default_character_id` 與
+`allowed_character_ids` 也必須在他的上限內或屬於上限內專案，否則同樣回 404；兩者去掉前後空白後儲存。ROOT 與未設限的管理員管全部。
 金鑰資料存在 auth 資料庫的 `embed_keys` 與 `embed_key_daily_usage` 兩張表，
 由既有的 migration 機制（v8）建立。所有設定都掛在金鑰上，不引入新的環境變數。
 列表與寫入 API 使用布林欄位 `web_search_access` 控制該金鑰的網路搜尋能力。

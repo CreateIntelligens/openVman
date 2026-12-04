@@ -19,6 +19,9 @@ from app.auth.project_resources import (
 from app.auth.resources import (
     ResourceAccess,
     ResourceNotFoundError,
+    ensure_admin_may_change,
+    require_upload_project,
+    resolve_admin_scope,
     resolve_resource,
 )
 from app.auth.runtime import AuthRuntime, get_auth_runtime
@@ -102,6 +105,10 @@ def _resolve_upload_project(
 ) -> str | None:
     """Normalize the target project and check the admin may write to it."""
     norm_project_id = project_id.strip() if project_id and project_id.strip() else None
+    try:
+        require_upload_project(admin.user, norm_project_id, runtime.admin_scopes)
+    except PermissionError:
+        raise HTTPException(status_code=403, detail="受限管理員上傳時必須指定專案")
     if not norm_project_id:
         return None
     if runtime.resources.get(ResourceType.PROJECT, norm_project_id) is None:
@@ -121,6 +128,44 @@ def _resolve_upload_project(
                 detail=f"您沒有專案 {norm_project_id} 的管理權限",
             )
     return norm_project_id
+
+
+def _ensure_may_change_character(
+    runtime: AuthRuntime, admin: CurrentAccount, char_id: str,
+) -> None:
+    try:
+        ensure_admin_may_change(
+            admin.user,
+            runtime.resources,
+            ResourceType.AVATAR_CHARACTER,
+            char_id,
+            runtime.admin_scopes,
+        )
+    except ResourceNotFoundError:
+        raise HTTPException(status_code=404, detail=f"角色不存在：{char_id}")
+
+
+def _refuse_foreign_row(
+    runtime: AuthRuntime, char_id: str, project_id: str | None,
+) -> None:
+    """Refuse to take over a leftover resource row of another project.
+
+    檔案沒了但資源列還在（例如刪除時撤銷登錄失敗）時，新角色會沿用那一列的
+    歸屬，等於把角色放進別的專案。
+    """
+    existing = runtime.resources.get(ResourceType.AVATAR_CHARACTER, char_id)
+    if existing is not None and existing.owner_project_id != project_id:
+        raise HTTPException(status_code=409, detail=f"角色 ID 已被使用：{char_id}")
+
+
+def _job_in_scope(
+    runtime: AuthRuntime, admin: CurrentAccount, job: dict,
+) -> bool:
+    scope = resolve_admin_scope(admin.user, runtime.admin_scopes)
+    if not scope.scoped:
+        return True
+    project_id = job.get("project_id")
+    return bool(project_id) and scope.allows(ResourceType.PROJECT, project_id)
 
 
 def _personas_bound_to(char_id: str) -> list[str]:
@@ -222,6 +267,7 @@ async def create_character(
     cfg = get_tts_config()
     cid = _normalize_char_id_or_400(char_id)
     norm_project_id = _resolve_upload_project(runtime, _admin, project_id)
+    _refuse_foreign_row(runtime, cid, norm_project_id)
 
     video_bytes, data_bytes = await _read_upload_pair(
         video, data, max_bytes=cfg.avatar_max_upload_bytes,
@@ -335,7 +381,7 @@ async def list_character_jobs(
         jobs = await avatar_jobs.list_jobs(store=get_store(), runtime=runtime)
     except avatar_jobs.QueueUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"jobs": jobs}
+    return {"jobs": [job for job in jobs if _job_in_scope(runtime, _admin, job)]}
 
 
 @router.get("/api/v1/avatar/jobs/{job_id}", summary="查詢影片轉換工作")
@@ -348,7 +394,7 @@ async def get_character_job(
         job = await avatar_jobs.get_job(job_id, store=get_store(), runtime=runtime)
     except avatar_jobs.QueueUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    if job is None:
+    if job is None or not _job_in_scope(runtime, _admin, job):
         raise HTTPException(status_code=404, detail=f"工作不存在：{job_id}")
     return {"job": job}
 
@@ -357,8 +403,12 @@ async def get_character_job(
 async def delete_character_job(
     job_id: str,
     _admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
 ):
     try:
+        job = await avatar_jobs.get_job(job_id, store=get_store(), runtime=runtime)
+        if job is None or not _job_in_scope(runtime, _admin, job):
+            raise HTTPException(status_code=404, detail=f"工作不存在：{job_id}")
         removed = await avatar_jobs.delete_job(job_id)
     except avatar_jobs.QueueUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -376,6 +426,7 @@ async def delete_character(
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ):
     cid = _normalize_char_id_or_400(char_id)
+    _ensure_may_change_character(runtime, _admin, cid)
     store = get_store()
     if not store.exists(cid):
         raise HTTPException(status_code=404, detail=f"角色不存在：{cid}")
@@ -396,8 +447,10 @@ async def update_character_label(
     char_id: str,
     payload: UpdateLabelRequest,
     _admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
 ):
     cid = _normalize_char_id_or_400(char_id)
+    _ensure_may_change_character(runtime, _admin, cid)
     label = payload.label.strip()
     if not label:
         raise HTTPException(status_code=400, detail="label 不可為空")
@@ -417,16 +470,29 @@ async def rename_character(
 ):
     cid = _normalize_char_id_or_400(char_id)
     new_cid = _normalize_char_id_or_400(payload.new_char_id)
+    _ensure_may_change_character(runtime, _admin, cid)
     store = get_store()
     if not store.exists(cid):
         raise HTTPException(status_code=404, detail=f"角色不存在：{cid}")
     _guard_not_bound(cid)
+    if runtime.resources.get(ResourceType.AVATAR_CHARACTER, new_cid) is not None:
+        raise HTTPException(status_code=409, detail=f"角色 ID 已被使用：{new_cid}")
     try:
         character = store.rename_character(cid, new_cid)
-        try:
-            runtime.resources.unregister(ResourceType.AVATAR_CHARACTER, cid)
-        except Exception:
-            pass
+    except CharacterExists as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except CharacterNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    try:
+        # 就地改 ID，授權、管理員上限、專案指派跟著搬，歸屬不變。
+        moved = runtime.resources.rename(ResourceType.AVATAR_CHARACTER, cid, new_cid)
+    except Exception as exc:
+        # 資源列搬不過去就把檔案改回來，不留下沒有登錄的角色。
+        store.rename_character(new_cid, cid)
+        logger.warning("character rename rolled back: %s", exc)
+        raise HTTPException(status_code=500, detail="角色改名失敗，已還原") from exc
+    if not moved:
+        # 從沒登錄過的舊角色，照舊登錄成全域素材。
         try:
             runtime.resources.register(
                 resource_type=ResourceType.AVATAR_CHARACTER,
@@ -436,8 +502,4 @@ async def rename_character(
             )
         except Exception:
             pass
-    except CharacterExists as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except CharacterNotFound as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"status": "ok", "character": character}
