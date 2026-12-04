@@ -1,9 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { fetchKnowledgeDocument } from "../api/knowledge";
 import { fetchTtsProviders, fetchVoxcpmModels, synthesizeSpeechPreview, type SpeechPreview } from "../api/tts";
 import Tts from "./TtsPreviewPanel";
 
+vi.mock("../api/knowledge", () => ({
+  fetchKnowledgeDocument: vi.fn(),
+  saveKnowledgeDocument: vi.fn(),
+}));
 vi.mock("../api/tts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/tts")>()),
   fetchTtsProviders: vi.fn(),
@@ -18,6 +23,9 @@ const providers = [
 const result: SpeechPreview = { audio: new Blob(["audio"], { type: "audio/wav" }), provider: "edge", fallback: false };
 
 beforeEach(() => {
+  vi.mocked(fetchKnowledgeDocument).mockReset().mockResolvedValue({
+    content: "",
+  } as Awaited<ReturnType<typeof fetchKnowledgeDocument>>);
   vi.mocked(fetchTtsProviders).mockReset().mockResolvedValue(providers);
   vi.mocked(synthesizeSpeechPreview).mockReset().mockResolvedValue(result);
   vi.mocked(fetchVoxcpmModels).mockReset().mockResolvedValue([]);

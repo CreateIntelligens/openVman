@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
-from urllib.parse import quote
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
 from typing import Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -64,6 +64,7 @@ from app.tts_pcm import (
     convert_to_pcm16k,
     iter_bytes,
 )
+from app.tts_pronunciation import project_pronunciation_async
 from app.tts_stream_upstream import (
     _STREAM_FAILURE,
     _guarded,
@@ -265,8 +266,20 @@ async def create_speech(
         model_id=model_id,
     )
     cache_key: str | None = None
+    order = _project_engine_order(policy)
+    auto_provider = provider in ("", "auto")
+    may_use_voxcpm = bool(getattr(cfg, "tts_voxcpm_url", "")) and (
+        provider == VOXCPM_PROVIDER_NAME
+        or (auto_provider and (not order or VOXCPM_PROVIDER_NAME in order))
+        or any(name == VOXCPM_PROVIDER_NAME for name, _ in plan.partners)
+    )
+    if cfg.tts_cache_enabled and may_use_voxcpm and project_id:
+        table = await project_pronunciation_async(project_id, cfg)
+        request = replace(request, pronunciation=table)
 
-    if cfg.tts_cache_enabled:
+    if cfg.tts_cache_enabled and (
+        request.pronunciation is None or request.pronunciation.version is not None
+    ):
         cache_scope = _cache_scope(project_id, policy, is_root=is_root)
         # 國語與台語即使原文、音色相同也不能共用音檔；啟用詞表後舊快取失效。
         hanji_url = getattr(
@@ -282,6 +295,10 @@ async def create_speech(
             )
         if model_id:
             cache_scope += f"|model:{model_id}"
+        if may_use_voxcpm and cfg.tts_voxcpm_speed != 1.0:
+            cache_scope += f"|voxcpm-speed:{cfg.tts_voxcpm_speed}"
+        if request.pronunciation and request.pronunciation.version:
+            cache_scope += f"|tts-pronunciation:{request.pronunciation.version}"
         if provider in ("", "auto", "gemini-tts"):
             project_key = False
             if project_id:
@@ -312,7 +329,7 @@ async def create_speech(
         output = await asyncio.to_thread(
             svc.synthesize,
             request, provider=provider, edge_fallback_voice=edge_fallback_voice,
-            partners=plan.partners, order=_project_engine_order(policy),
+            partners=plan.partners, order=order,
         )
     except RuntimeError as exc:
         return _tts_failure(exc)

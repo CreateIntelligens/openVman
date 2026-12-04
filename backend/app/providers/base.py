@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from app.tts_pronunciation import PronunciationTable
 
 
 @dataclass(frozen=True, slots=True)
@@ -15,12 +18,14 @@ class SynthesizeRequest:
     sample_rate: int = 24000
     voice_hint: str = ""
     #: 帳本歸屬欄位（user_id、principal_type、project_id…）。由呼叫端填入，
-    #: adapter 不讀它；留空表示這次合成不記名（例如系統自己觸發的預熱）。
+    #: 留空表示合成不記名（例如預熱）。只有 VoxCPM 會用 project_id 取讀音表。
     usage_scope: dict[str, Any] = field(default_factory=dict)
     #: 只有 VoxCPM 看：指定 catalog 裡的模型（``full::…``、``lora::…``），空字串沿用目前載入的。
     model_id: str = ""
     #: 這一站最多能用的秒數，由 service 依鏈期限分配；0 表示 adapter 用自己的節點預算。
     timeout_seconds: float = 0.0
+    #: 整段音檔的快取鍵與 VoxCPM 必須使用同一份讀音表。
+    pronunciation: PronunciationTable | None = None
 
 
 @dataclass(frozen=True, slots=True)

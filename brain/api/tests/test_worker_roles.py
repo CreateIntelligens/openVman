@@ -39,6 +39,7 @@ def test_chat_exposes_only_conversation_and_system_routes():
         ("/internal/decision", "POST"), ("/internal/enrich", "POST"),
         ("/brain/internal/live/{relay_session_id}", "WS"),
         ("/brain/internal/asr-glossary", "GET"),
+        ("/brain/internal/tts-pronunciation", "GET"),
         ("/brain/internal/asr-judge", "POST"),
         ("/brain/internal/audio-language", "POST"),
         ("/brain/chat", "POST"), ("/brain/chat/stream", "POST"),

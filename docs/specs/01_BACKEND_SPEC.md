@@ -252,9 +252,13 @@ async function synthesizeWithFallback(text, session) {
 
 #### 6.1 VoxCPM360 外部節點
 
-Backend 透過 CastAgent 相容介面整合 VoxCPM360：`GET /api/v1/health` 探測狀態（推論 worker 死掉時回 503 `worker_dead`；`/api/v1/tts/health` 此時仍回 ok，不能用來判斷）、`GET /api/v1/tts/voices` 同步可用聲線，並以 `POST /api/v1/tts/synthesize` 傳送 `text`、`voice_id` 與固定的 `format: "mp3"`。即時串流（`/api/v1/synthesize/stream`）另帶 `queue`（`TTS_VOXCPM_STREAM_QUEUE`，預設 `reject`）：節點滿載時立刻回 429，Backend 隔 `TTS_VOXCPM_BUSY_RETRY_SECONDS`（預設 0.5 秒）重試最多 `TTS_VOXCPM_BUSY_RETRIES`（預設 0，即不重試）次，仍滿或會超過首音上限才換下一家，不在節點排隊等到首音逾時；設 `wait` 恢復排隊。整段合成不帶，照節點預設排隊。成功時上游回傳 `audio/mpeg`，並可用 `X-Request-ID` 標示請求。
+Backend 透過 CastAgent 相容介面整合 VoxCPM360：`GET /api/v1/health` 探測狀態（推論 worker 死掉時回 503 `worker_dead`；`/api/v1/tts/health` 此時仍回 ok，不能用來判斷）、`GET /api/v1/tts/voices` 同步可用聲線，並以 `POST /api/v1/tts/synthesize` 傳送 JSON 的 `text` 和 `voice_id`。即時串流（`/api/v1/synthesize/stream`）另帶 `queue`（`TTS_VOXCPM_STREAM_QUEUE`，預設 `reject`）：節點滿載時立刻回 429，Backend 隔 `TTS_VOXCPM_BUSY_RETRY_SECONDS`（預設 0.5 秒）重試最多 `TTS_VOXCPM_BUSY_RETRIES`（預設 0，即不重試）次，仍滿或會超過首音上限才換下一家，不在節點排隊等到首音逾時；設 `wait` 恢復排隊。整段合成依節點預設排隊，成功時回傳 `audio/mpeg`，並可用 `X-Request-ID` 標示請求。
 
 連線由 `TTS_VOXCPM_URL` 啟用；若上游設定 `TTS_API_KEY`，Backend 必須以 `TTS_VOXCPM_API_KEY` 傳送 Bearer token。`TTS_VOXCPM_DEFAULT_VOICE` 可覆寫預設聲線。金鑰不得放入 URL 或健康狀態回應；Backend 將 `400/422`、`401/403`、`429` 與 `5xx` 分別歸類為請求、驗證、限流與 provider 不可用，供有界 fallback 與監控使用。
+
+- 全站語速由 `TTS_VOXCPM_SPEED` 設定，範圍為 0.5～2.0，預設 1.0。串流表單一律送字串 `speed`。整段合成僅在語速偏離預設時送 JSON 數值 `speed`。
+- VoxCPM 整段與串流合成都以請求的專案取得 `TTS_PRONUNCIATION.md`。送給台語詞表服務之前，將符合的原文換成 `{詞|台羅}`，長詞優先，保留已有的半形或全形括號片段。標記只用在這一站，其他引擎、備援、顯示文字與對話紀錄都使用原文。無專案或讀音表查詢失敗時照原文合成。
+- Backend 對專案讀音表快取 60 秒。可能走 VoxCPM 的整段請求（明確指定、台語備援或自動鏈）在音檔快取鍵加上讀音表版本及非預設語速，並用同一份讀音表合成。讀音表查詢失敗的請求會略過音檔快取，確定不會走 VoxCPM 的請求則沿用原來的鍵。
 
 #### 6.2 CosyVoice3 外部節點（臺灣台語）
 

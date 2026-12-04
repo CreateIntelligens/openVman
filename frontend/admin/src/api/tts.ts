@@ -1,4 +1,4 @@
-import { apiFetch, fetchJson, parseErrorMessage } from "./common";
+import { apiFetch, fetchJson, getActiveProjectId, parseErrorMessage } from "./common";
 
 export interface TtsVoiceItem {
   id: string;
@@ -52,6 +52,13 @@ export interface SpeechPreview {
   fallback: boolean;
 }
 
+function addSpeechProject(body: Record<string, string>) {
+  const language = body.speech_language?.toLowerCase().split("-")[0];
+  if (!body.provider || body.provider === "auto" || body.provider === "voxcpm" || language === "nan") {
+    body.project_id = getActiveProjectId();
+  }
+}
+
 export async function synthesizeSpeechPreview(
   text: string,
   provider: string,
@@ -60,6 +67,7 @@ export async function synthesizeSpeechPreview(
   modelId = "",
 ): Promise<SpeechPreview> {
   const body: Record<string, string> = { input: text, provider, voice };
+  addSpeechProject(body);
   if (modelId) body.model_id = modelId;
   const response = await apiFetch("/v1/audio/speech", {
     method: "POST",
@@ -93,6 +101,7 @@ export async function openSpeechStream(
   if (opts?.provider) body.provider = opts.provider;
   if (opts?.voice) body.voice = opts.voice;
   if (opts?.speechLanguage) body.speech_language = opts.speechLanguage;
+  addSpeechProject(body);
   return apiFetch("/api/v1/tts/stream", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -108,16 +117,7 @@ export async function synthesizeSpeech(
   const provider = opts?.provider;
   if (provider === "voxcpm") {
     try {
-      const streamBody: Record<string, string> = { text, provider };
-      if (opts?.voice) streamBody.voice = opts.voice;
-      if (opts?.speechLanguage) streamBody.speech_language = opts.speechLanguage;
-
-      const res = await apiFetch("/api/v1/tts/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(streamBody),
-        signal: opts?.signal,
-      });
+      const res = await openSpeechStream(text, opts);
       if (res.ok) {
         const audio = await res.arrayBuffer();
         const fallbackReason = res.headers.get("X-TTS-Fallback-Reason") || undefined;
@@ -132,6 +132,7 @@ export async function synthesizeSpeech(
   if (opts?.provider) body.provider = opts.provider;
   if (opts?.voice) body.voice = opts.voice;
   if (opts?.speechLanguage) body.speech_language = opts.speechLanguage;
+  addSpeechProject(body);
 
   const res = await apiFetch("/v1/audio/speech", {
     method: "POST",

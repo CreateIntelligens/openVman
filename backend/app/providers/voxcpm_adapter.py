@@ -1,9 +1,8 @@
 """VoxCPM360 adapter for TTS routing.
 
-Talks to the VoxCPM360 studio API: ``POST /api/v1/synthesize`` for one-shot
-synthesis and ``POST /api/v1/synthesize/stream`` for incremental playback.
-Both take multipart form fields, not JSON — see ``/api/v1/catalog`` for the
-engines and reference presets a given deployment exposes.
+Uses the CastVoice JSON endpoint ``POST /api/v1/tts/synthesize`` for one-shot
+synthesis and the studio form endpoint ``POST /api/v1/synthesize/stream`` for
+incremental playback.
 """
 
 from __future__ import annotations
@@ -20,6 +19,11 @@ import httpx
 from app.config import TTSRouterConfig
 from app.providers.base import NormalizedTTSResult, SynthesizeRequest
 from app.tts_hanji import HanjiConverter
+from app.tts_pronunciation import (
+    apply_pronunciation,
+    project_pronunciation,
+    project_pronunciation_async,
+)
 from app.upstream_guard import (
     knob,
     HopTimeout,
@@ -151,18 +155,20 @@ class VoxCPMAdapter:
         if problem:
             raise exempt(VoxCPMHTTPError(status_code=503, detail=problem))
 
-    def _build_payload(self, request: SynthesizeRequest) -> dict[str, str]:
+    def _build_payload(self, request: SynthesizeRequest) -> dict[str, str | float]:
         """JSON body for the CastVoice endpoint (``/api/v1/tts/synthesize``).
 
         voice_id 保留 ``voxcpm2-`` 前綴——CastVoice 與 studio 的 reference
         preset 是兩套命名空間，拿 ``cosy-young-female-01`` 去打會 voice_not_found。
         """
-        payload = {
+        payload: dict[str, str | float] = {
             "text": request.text,
             "voice_id": request.voice_hint or self._default_voice,
         }
         if request.model_id:
             payload["model_id"] = request.model_id
+        if self._config.tts_voxcpm_speed != 1.0:
+            payload["speed"] = self._config.tts_voxcpm_speed
         return payload
 
     def _build_stream_form(self, request: SynthesizeRequest) -> dict[str, str]:
@@ -181,7 +187,7 @@ class VoxCPMAdapter:
             "normalize": "true",
             # 對「參考音」降噪，內建 preset 已是乾淨錄音，開了只多一次模型載入。
             "denoise": "false",
-            "speed": "1.0",
+            "speed": str(self._config.tts_voxcpm_speed),
             "queue": self._config.tts_voxcpm_stream_queue,
         }
 
@@ -191,11 +197,16 @@ class VoxCPMAdapter:
             raise RuntimeError("VoxCPM URL is not configured")
         self._ensure_healthy()
 
+        project_id = request.usage_scope.get("project_id")
+        text = request.text
+        if project_id:
+            table = request.pronunciation or project_pronunciation(project_id, self._config)
+            text = apply_pronunciation(text, list(table.entries))
         # Vox 的聲音全是台語，不管這一輪標成什麼語言都先查詞表，跟 CosyVoice 一樣。
         try:
             request = replace(
                 request,
-                text=self._hanji.convert(request.text, self._hanji_version),
+                text=self._hanji.convert(text, self._hanji_version),
             )
         except (httpx.HTTPError, RuntimeError) as exc:
             raise exempt(VoxCPMHTTPError(503, "Taiwanese word table unavailable")) from exc
@@ -254,11 +265,16 @@ class VoxCPMAdapter:
             raise RuntimeError("VoxCPM URL is not configured")
         await self._ensure_healthy_async()
 
+        project_id = request.usage_scope.get("project_id")
+        text = request.text
+        if project_id:
+            table = request.pronunciation or await project_pronunciation_async(project_id, self._config)
+            text = apply_pronunciation(text, list(table.entries))
         try:
             request = replace(
                 request,
                 text=await self._hanji.convert_async(
-                    request.text, self._hanji_version,
+                    text, self._hanji_version,
                 ),
             )
         except (httpx.HTTPError, RuntimeError) as exc:

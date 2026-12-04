@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import { getActiveProjectId } from "../api/common";
 import {
   fetchTtsProviders,
   fetchVoxcpmModels,
@@ -9,6 +10,7 @@ import {
   type VoxcpmModel,
 } from "../api/tts";
 import Select from "./Select";
+import TtsPronunciationEditor from "./TtsPronunciationEditor";
 
 const SAMPLE_TEXT = "你好，歡迎使用 openVman。這是一段語音試聽，請確認聲音與語速是否合適。";
 const VOXCPM = "voxcpm";
@@ -24,6 +26,7 @@ function defaultVoice(provider?: TtsProvider): string {
 }
 
 export default function TtsPreviewPanel() {
+  const projectId = getActiveProjectId();
   const [providers, setProviders] = useState<TtsProvider[]>([]);
   const [provider, setProvider] = useState("");
   const [voice, setVoice] = useState("");
@@ -278,6 +281,9 @@ export default function TtsPreviewPanel() {
           />
         )}
       </form>
+      <div className="pt-6">
+        <TtsPronunciationEditor key={projectId} projectId={projectId} />
+      </div>
     </>
   );
 }

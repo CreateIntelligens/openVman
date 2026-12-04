@@ -1,8 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { setActiveProjectId } from "./common";
 import { openSpeechStream, synthesizeSpeech, synthesizeSpeechPreview } from "./tts";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  setActiveProjectId("default");
+  vi.unstubAllGlobals();
+});
 
 describe("speech preview API", () => {
   it.each(["audio/wav", "audio/mpeg"])("keeps the actual %s format and authenticated request", async (type) => {
@@ -26,12 +30,13 @@ describe("speech preview API", () => {
       headers: { "Content-Type": "audio/mpeg" },
     }));
     vi.stubGlobal("fetch", fetch);
+    setActiveProjectId("test-project");
     await openSpeechStream("你好", { provider: "voxcpm", speechLanguage: "nan" });
     await synthesizeSpeech("你好", { provider: "edge", speechLanguage: "nan" });
     await synthesizeSpeech("你好", { provider: "edge" });
     const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
-    expect(bodies[0]).toEqual({ text: "你好", provider: "voxcpm", speech_language: "nan" });
-    expect(bodies[1]).toEqual({ input: "你好", provider: "edge", speech_language: "nan" });
+    expect(bodies[0]).toEqual({ text: "你好", provider: "voxcpm", speech_language: "nan", project_id: "test-project" });
+    expect(bodies[1]).toEqual({ input: "你好", provider: "edge", speech_language: "nan", project_id: "test-project" });
     expect(bodies[2]).toEqual({ input: "你好", provider: "edge" });
   });
 
@@ -43,8 +48,8 @@ describe("speech preview API", () => {
     await synthesizeSpeechPreview("你好", "voxcpm", "v", new AbortController().signal, "lora::mix");
     await synthesizeSpeechPreview("你好", "voxcpm", "v", new AbortController().signal);
     const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(init.body));
-    expect(bodies[0]).toEqual({ input: "你好", provider: "voxcpm", voice: "v", model_id: "lora::mix" });
-    expect(bodies[1]).toEqual({ input: "你好", provider: "voxcpm", voice: "v" });
+    expect(bodies[0]).toEqual({ input: "你好", provider: "voxcpm", voice: "v", model_id: "lora::mix", project_id: "default" });
+    expect(bodies[1]).toEqual({ input: "你好", provider: "voxcpm", voice: "v", project_id: "default" });
   });
 
   it("identifies fallback on cached results without a fallback header", async () => {

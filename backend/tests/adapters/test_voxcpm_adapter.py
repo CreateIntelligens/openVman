@@ -1,8 +1,12 @@
+import json
 from unittest.mock import ANY, MagicMock
+from urllib.parse import parse_qs
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
+from app import tts_pronunciation
 from app.config import TTSRouterConfig
 from app.providers.base import SynthesizeRequest
 from app.providers.error_mapping import (
@@ -34,6 +38,80 @@ def test_voxcpm_adapter_disabled_by_default():
     adapter = VoxCPMAdapter(config)
     assert adapter.enabled is False
     assert adapter.provider_name == "voxcpm"
+
+
+@pytest.mark.parametrize("value", ["0.4", "2.5"])
+def test_voxcpm_speed_env_rejects_invalid_values(monkeypatch, value):
+    monkeypatch.setenv("TTS_VOXCPM_SPEED", value)
+    with pytest.raises(ValidationError, match="TTS_VOXCPM_SPEED"):
+        TTSRouterConfig(_env_file=None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("speed", [1.0, 0.8])
+@pytest.mark.parametrize("brain_offline", [False, True])
+async def test_voxcpm_applies_speed_and_pronunciation_before_hanji(
+    monkeypatch, speed, brain_offline,
+):
+    if speed == 1.0:
+        monkeypatch.delenv("TTS_VOXCPM_SPEED", raising=False)
+    else:
+        monkeypatch.setenv("TTS_VOXCPM_SPEED", str(speed))
+    monkeypatch.setattr(tts_pronunciation, "_cache", {})
+    cfg = TTSRouterConfig(
+        _env_file=None,
+        tts_voxcpm_url="http://vox.invalid",
+        brain_chat_url="http://brain.invalid",
+        gateway_internal_token="mock-token",
+        TTS_HANJI_CONVERT_URL="http://hanji.invalid/convert",
+        TTS_HANJI_CONVERT_ENABLED=True,
+    )
+    sent = {}
+    hanji_input = []
+    sync_client, async_client = httpx.Client, httpx.AsyncClient
+
+    def handle(request):
+        if request.url.host == "brain.invalid":
+            assert request.url.params["project_id"] == "p"
+            if brain_offline:
+                raise httpx.ConnectError("offline", request=request)
+            return httpx.Response(200, json={
+                "entries": [{"word": "哺乳室", "lomaji": "tshī-ling-sik"}],
+                "version": "a" * 12,
+            })
+        if request.url.host == "hanji.invalid":
+            text = request.url.params["text"]
+            hanji_input.append(text)
+            return httpx.Response(200, json={
+                "converted": text.replace("哺乳室", "飼奶室"),
+                "version": request.url.params["version"],
+            })
+        assert request.url.host == "vox.invalid"
+        sent[request.url.path] = request.content
+        return httpx.Response(200, content=b"audio")
+
+    transport = httpx.MockTransport(handle)
+    monkeypatch.setattr(httpx, "Client", lambda **kw: sync_client(transport=transport, **kw))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: async_client(transport=transport, **kw))
+    adapter = VoxCPMAdapter(cfg)
+    request = SynthesizeRequest(text="哺乳室", usage_scope={"project_id": "p"})
+    assert adapter.synthesize(request).audio_bytes == b"audio"
+    stream = await adapter.open_stream(request)
+    assert b"".join([chunk async for chunk in stream]) == b"audio"
+
+    expected = "哺乳室" if brain_offline else "{哺乳室|tshī-ling-sik}"
+    assert hanji_input == [expected, expected]
+    assert request.text == "哺乳室"
+    converted = expected.replace("哺乳室", "飼奶室")
+    payload = json.loads(sent["/api/v1/tts/synthesize"])
+    assert payload["text"] == converted
+    if speed == 1.0:
+        assert "speed" not in payload
+    else:
+        assert payload["speed"] == speed
+    form = parse_qs(sent["/api/v1/synthesize/stream"].decode())
+    assert form["text"] == [converted]
+    assert form["speed"] == [str(speed)]
 
 
 def test_voxcpm_adapter_synthesis_success(monkeypatch):

@@ -112,6 +112,9 @@ class TTSRouterConfig(BaseSettings):
 
     # --- VoxCPM360 (CastAgent-compatible /api/v1/tts/*) ---
     tts_voxcpm_url: str = Field(default="", validation_alias="TTS_VOXCPM_URL")
+    tts_voxcpm_speed: float = Field(
+        default=1.0, ge=0.5, le=2.0, validation_alias="TTS_VOXCPM_SPEED",
+    )
     tts_voxcpm_api_key: str = Field(
         default="",
         validation_alias="TTS_VOXCPM_API_KEY",

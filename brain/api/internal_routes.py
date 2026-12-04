@@ -432,6 +432,20 @@ async def internal_asr_glossary(project_id: str = "default"):
     return {"terms": asr_terms(project_id), "vocabulary": asr_vocabulary(project_id)}
 
 
+@chat_router.get(
+    "/brain/internal/tts-pronunciation",
+    summary="專案台語讀音表（供 VoxCPM 合成前使用）",
+)
+def internal_tts_pronunciation(project_id: str = "default"):
+    from core.tts_pronunciation import load_pronunciation
+
+    entries, version = load_pronunciation(project_id)
+    return {
+        "entries": [{"word": word, "lomaji": lomaji} for word, lomaji in entries],
+        "version": version,
+    }
+
+
 @chat_router.post(
     "/brain/internal/asr-judge",
     summary="串流辨識定稿與暫定字幕二選一",
