@@ -39,7 +39,8 @@ export default function ApiKeys() {
   const [keys, setKeys] = useState<AccountApiKey[]>([]);
   const [label, setLabel] = useState("");
   const [expiry, setExpiry] = useState(defaultExpiry);
-  const [noExpiry, setNoExpiry] = useState(false);
+  // 預設不設到期（使用者 2026-12-04 決定）：串接金鑰到期會讓對方服務突然斷掉，要換就手動撤銷重發。
+  const [noExpiry, setNoExpiry] = useState(true);
   const [secret, setSecret] = useState<{ value: string; owner: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -225,7 +226,7 @@ export default function ApiKeys() {
             </div>
             <div>
               <label className="mb-1 block text-sm" htmlFor="api-key-expiry">
-                到期時間（本地時間，預設 90 天）
+                到期時間（本地時間）
               </label>
               <input
                 id="api-key-expiry"

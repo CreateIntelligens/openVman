@@ -52,6 +52,8 @@ describe("account API keys", () => {
 
   it("creates for the selected owner with a future ISO expiry and trimmed name", async () => {
     render(<ApiKeys />);
+    await screen.findByText("串接服務");
+    fireEvent.click(screen.getByLabelText("不設到期時間"));
     await createKey();
     const payload = mocks.createAccountApiKey.mock.calls[0][0];
     expect(payload).toEqual({ user_id: "root-1", label: "測試串接", expires_at: expect.stringMatching(/Z$/) });
@@ -93,11 +95,11 @@ describe("account API keys", () => {
     expect(copy).toHaveBeenCalledWith(secret);
   });
 
-  it("supports explicit no expiry", async () => {
+  it("creates keys without an expiry by default", async () => {
     render(<ApiKeys />);
     await screen.findByText("串接服務");
+    expect(screen.getByLabelText("不設到期時間")).toHaveProperty("checked", true);
     fireEvent.change(screen.getByLabelText("名稱"), { target: { value: "長期串接" } });
-    fireEvent.click(screen.getByLabelText("不設到期時間"));
     fireEvent.click(screen.getByRole("button", { name: "建立 API 金鑰" }));
     await screen.findByText(secret);
     expect(mocks.createAccountApiKey).toHaveBeenCalledWith({ label: "長期串接", user_id: "root-1", expires_at: null });
@@ -107,6 +109,7 @@ describe("account API keys", () => {
     render(<ApiKeys />);
     await screen.findByText("串接服務");
     fireEvent.change(screen.getByLabelText("名稱"), { target: { value: "測試" } });
+    fireEvent.click(screen.getByLabelText("不設到期時間"));
     for (const value of ["", "2000-01-01T00:00"]) {
       fireEvent.change(screen.getByLabelText(/^到期時間/), { target: { value } });
       fireEvent.click(screen.getByRole("button", { name: "建立 API 金鑰" }));
