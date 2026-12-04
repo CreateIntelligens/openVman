@@ -197,8 +197,14 @@ def _mounts_elsewhere(project_id: str, node_id: str) -> dict[tuple[str, str], li
     return labels
 
 
-def _rows_of(node: dict[str, Any], project_id: str) -> list[dict[str, Any]]:
-    parsed_by_path: dict[str, dict[str, dict[str, Any]]] = {}
+def _rows_of(
+    node: dict[str, Any],
+    project_id: str,
+    parsed_by_path: dict[str, dict[str, dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
+    # 一次讀很多分類時（嵌入金鑰算可見圖片）由呼叫端共用，每份文件只解析一次。
+    if parsed_by_path is None:
+        parsed_by_path = {}
     rows: list[dict[str, Any]] = []
     for position, entry in enumerate(node.get("qa_entries", []), start=1):
         question = entry["question"]

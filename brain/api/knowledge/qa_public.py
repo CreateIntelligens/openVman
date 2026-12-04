@@ -70,10 +70,14 @@ def visible_node_ids(project_id: str) -> set[str]:
     return {node["node_id"] for node in _walk(public_node_tree(project_id))}
 
 
-def _shown_rows(node: dict[str, Any], project_id: str) -> list[dict[str, Any]]:
+def _shown_rows(
+    node: dict[str, Any],
+    project_id: str,
+    parsed_by_path: dict[str, dict[str, dict[str, Any]]] | None = None,
+) -> list[dict[str, Any]]:
     return [
         {field: row[field] for field in _ROW_FIELDS if field in row}
-        for row in _rows_of(node, project_id)
+        for row in _rows_of(node, project_id, parsed_by_path)
         if not row.get("hidden")
     ]
 
@@ -88,9 +92,10 @@ def public_merged_rows(node_id: str, project_id: str) -> list[dict[str, Any]] | 
 
 def _compute_visible_image_paths(project_id: str) -> frozenset[Path]:
     image_ids: set[str] = set()
+    parsed_by_path: dict[str, dict[str, dict[str, Any]]] = {}
     for node in _walk(public_node_tree(project_id)):
         stored = get_node(node["node_id"], project_id=project_id)
-        for row in _shown_rows(stored, project_id) if stored else []:
+        for row in _shown_rows(stored, project_id, parsed_by_path) if stored else []:
             if image_id := extract_image_id(row.get("img", "")):
                 image_ids.add(image_id)
     resolved = (resolve_qa_image_path(image_id, project_id) for image_id in image_ids)
