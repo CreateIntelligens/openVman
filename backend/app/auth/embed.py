@@ -48,7 +48,16 @@ _ALLOWLISTED_ROUTES = frozenset(
         ("POST", "/api/v1/tts/stream"),
         ("POST", "/v1/audio/speech"),
         ("GET", "/api/v1/health"),
+        # 快速問答的題目樹（唯讀）。專案由代理層依金鑰綁定，跟開場白一樣。
+        ("GET", "/api/v1/knowledge/qa/nodes"),
     }
+)
+# 帶 id 的唯讀路徑。只放 GET：同一路徑的寫入（PUT merged、DELETE images）仍是 403。
+_ALLOWLISTED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    # 快速問答展開一個節點。
+    ("GET", re.compile(r"/api/v1/knowledge/qa/nodes/[^/]+/merged")),
+    # 回答與快速問答附的圖片。<img> 帶不了 X-Embed-Key，要用 fetch 取回再轉成 blob。
+    ("GET", re.compile(r"/api/v1/knowledge/qa/images/[^/]+")),
 )
 _ALLOWED_METHODS_HEADER = "GET, POST, OPTIONS"
 _ALLOWED_HEADERS_HEADER = "Content-Type, X-Embed-Key"
@@ -87,6 +96,8 @@ def is_allowlisted(method: str, path: str) -> bool:
         return is_preflight_target(path)
     if (normalized_method, path) in _ALLOWLISTED_ROUTES:
         return True
+    if _matches_pattern(path, normalized_method):
+        return True
     return normalized_method == "GET" and static_character_id(path) is not None
 
 
@@ -94,7 +105,19 @@ def is_preflight_target(path: str) -> bool:
     """Whether an `OPTIONS` preflight names a path the allowlist covers."""
     if any(path == allowed_path for _, allowed_path in _ALLOWLISTED_ROUTES):
         return True
+    if _matches_pattern(path):
+        return True
     return static_character_id(path) is not None
+
+
+def _matches_pattern(path: str, method: str | None = None) -> bool:
+    # [^/]+ 也吃得下 . 與 ..，先擋掉，免得 /qa/images/.. 之類的路徑被當成放行。
+    if any(segment in {".", ".."} for segment in path.split("/")):
+        return False
+    return any(
+        (method is None or method == allowed) and pattern.fullmatch(path)
+        for allowed, pattern in _ALLOWLISTED_PATTERNS
+    )
 
 
 def embed_user_record(key: EmbedKeyRecord) -> UserRecord:

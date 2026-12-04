@@ -621,3 +621,108 @@ def test_embed_key_still_cannot_change_persona_settings(embed_env):
 
     for method, path in (("PUT", "/api/v1/personas/language-settings"), ("PUT", "/api/v1/personas/label"), ("GET", "/api/v1/knowledge/reply-links"), ("PUT", "/api/v1/knowledge/reply-links"), ("GET", "/api/v1/personas/language-settings")):
         assert client.request(method, path, json={}, headers=_headers(key.key_id)).status_code == 403
+
+
+# --- Quick Q&A is readable for the key's own project -----------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/knowledge/qa/nodes",
+        "/api/v1/knowledge/qa/nodes/node-1/merged",
+        "/api/v1/knowledge/qa/images/abc123.png",
+    ],
+)
+def test_embed_key_reads_its_own_projects_quick_qa(embed_env, monkeypatch, path):
+    _module, client, key, _runtime = embed_env
+    seen = _capture_brain_project(monkeypatch)
+
+    response = client.get(path, headers=_headers(key.key_id))
+
+    assert response.status_code == 200
+    # 沒帶專案也一樣：代理把金鑰綁定的專案寫進網址與標頭，Brain 不會退回 default 以外的專案。
+    assert len(seen) == 1
+    query_project, header_project = seen[0]
+    assert query_project == header_project and query_project
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/knowledge/qa/nodes?project_id=another-project",
+        "/api/v1/knowledge/qa/nodes/node-1/merged?project_id=another-project",
+        "/api/v1/knowledge/qa/images/abc123.png?project_id=another-project",
+    ],
+)
+def test_embed_key_cannot_read_another_projects_quick_qa(embed_env, monkeypatch, path):
+    _module, client, key, _runtime = embed_env
+    seen = _capture_brain_project(monkeypatch)
+
+    response = client.get(path, headers=_headers(key.key_id))
+
+    assert response.status_code == 403
+    assert seen == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        # 同一條路徑的寫入仍擋。
+        ("PUT", "/api/v1/knowledge/qa/nodes/node-1/merged"),
+        ("DELETE", "/api/v1/knowledge/qa/images/abc123.png"),
+        ("POST", "/api/v1/knowledge/qa/nodes"),
+        ("POST", "/api/v1/knowledge/qa/images"),
+        # 只開快速問答顯示要用的，其餘 QA 讀取（題庫原文、匯出、同步狀態）不開。
+        ("GET", "/api/v1/knowledge/qa"),
+        ("GET", "/api/v1/knowledge/qa/questions"),
+        ("GET", "/api/v1/knowledge/qa/export"),
+        ("GET", "/api/v1/knowledge/qa/sync-status"),
+        ("GET", "/api/v1/knowledge/qa/nodes/node-1"),
+        ("GET", "/api/v1/knowledge/qa/nodes/node-1/merged/extra"),
+        ("GET", "/api/v1/knowledge/qa/images/a/b.png"),
+    ],
+)
+def test_embed_key_quick_qa_access_stays_read_only(embed_env, monkeypatch, method, path):
+    _module, client, key, _runtime = embed_env
+    seen = _capture_brain_project(monkeypatch)
+
+    response = client.request(method, path, json={}, headers=_headers(key.key_id))
+
+    assert response.status_code in {403, 404}
+    assert seen == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/knowledge/qa/images/..",
+        "/api/v1/knowledge/qa/nodes/../merged",
+        "/api/v1/knowledge/qa/nodes/./merged",
+    ],
+)
+def test_embed_allowlist_rejects_dot_segments(path):
+    from app.auth.embed import is_allowlisted, is_preflight_target
+
+    assert not is_allowlisted("GET", path)
+    assert not is_preflight_target(path)
+
+
+def test_quick_qa_preflight_is_cors_approved(embed_env):
+    _module, client, _key, _runtime = embed_env
+
+    for path in (
+        "/api/v1/knowledge/qa/nodes",
+        "/api/v1/knowledge/qa/nodes/node-1/merged",
+        "/api/v1/knowledge/qa/images/abc123.png",
+    ):
+        response = client.options(
+            path,
+            headers={
+                "Origin": ALLOWED_ORIGIN,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "X-Embed-Key",
+            },
+        )
+        assert response.status_code == 204, path
+        assert response.headers.get("access-control-allow-origin") == ALLOWED_ORIGIN
