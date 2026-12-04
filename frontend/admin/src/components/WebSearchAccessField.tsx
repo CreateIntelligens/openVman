@@ -1,5 +1,7 @@
 import { useId } from "react";
 
+import { WEB_SEARCH_AVAILABLE } from "../features";
+
 export default function WebSearchAccessField({
   checked,
   onChange,
@@ -14,6 +16,7 @@ export default function WebSearchAccessField({
   description?: string;
 }) {
   const id = useId();
+  if (!WEB_SEARCH_AVAILABLE) return null;
 
   return (
     <div className={className}>

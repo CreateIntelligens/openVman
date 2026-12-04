@@ -17,14 +17,20 @@ PY_OUTPUT = ROOT / "brain" / "api" / "core" / "two_md_defaults.py"
 def _load_urls() -> list[str]:
     payload = json.loads(SOURCE.read_text(encoding="utf-8"))
     urls = payload.get("base_urls") if isinstance(payload, dict) else None
-    if not isinstance(urls, list) or not urls or not all(isinstance(url, str) and url for url in urls):
-        raise ValueError("contracts/two-md-endpoints.json.base_urls must be a non-empty string array")
+    # 空清單表示沒有內建端點：要用網路搜尋／讀網頁得自己設 URL2MD_BASE_URLS。
+    if not isinstance(urls, list) or not all(isinstance(url, str) and url for url in urls):
+        raise ValueError("contracts/two-md-endpoints.json.base_urls must be a string array")
     if len(set(urls)) != len(urls):
         raise ValueError("2MD endpoint list must not contain duplicates")
     return urls
 
 
 def _render_ts(urls: list[str]) -> str:
+    if not urls:
+        return (
+            "/** Generated from contracts/two-md-endpoints.json. */\n"
+            "export const TWO_MD_BASE_URLS = [] as const;\n"
+        )
     entries = "\n".join(f"  '{url}'," for url in urls)
     return (
         "/** Generated from contracts/two-md-endpoints.json. */\n"
@@ -35,6 +41,12 @@ def _render_ts(urls: list[str]) -> str:
 
 
 def _render_py(urls: list[str]) -> str:
+    if not urls:
+        return (
+            '"""Generated 2MD endpoint defaults. Source: contracts/two-md-endpoints.json."""\n\n'
+            "from __future__ import annotations\n\n"
+            "TWO_MD_BASE_URLS: tuple[str, ...] = ()\n"
+        )
     entries = "\n".join(f'    "{url}",' for url in urls)
     return (
         '"""Generated 2MD endpoint defaults. Source: contracts/two-md-endpoints.json."""\n\n'

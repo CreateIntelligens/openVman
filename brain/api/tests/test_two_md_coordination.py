@@ -17,14 +17,16 @@ from core.two_md import (
 )
 
 
-def test_two_md_base_urls_are_canonical_and_immutable():
-    assert TWO_MD_BASE_URLS == (
-        "https://2md.aiurl.tw",
-        "https://2md.glsoft.ai",
-        "https://create360.ai",
-    )
-    with pytest.raises(TypeError):
-        TWO_MD_BASE_URLS[0] = "https://unexpected.invalid"  # type: ignore[index]
+def test_there_are_no_built_in_2md_endpoints():
+    # 2026-12-04 撤掉舊的 2md 端點（結果太差）；要用就自己設 URL2MD_BASE_URLS。
+    assert TWO_MD_BASE_URLS == ()
+
+    class Unconfigured:
+        url2md_base_urls = ""
+        url2md_primary_url = ""
+        url2md_fallback_urls = ""
+
+    assert resolve_base_urls(Unconfigured()) == ()
 
     source = Path(__file__).resolve().parents[3] / "contracts" / "two-md-endpoints.json"
     assert tuple(json.loads(source.read_text())["base_urls"]) == TWO_MD_BASE_URLS
@@ -159,3 +161,20 @@ def test_redis_coordination_falls_back_when_backend_becomes_unavailable():
 
     assert coordination.endpoint_allowed("https://2md.aiurl.tw", cooldown_s=60, lease_s=5) is True
     assert coordination.configured is False
+
+
+def test_web_tools_are_not_offered_without_a_configured_endpoint():
+    from tools.context import enabled_web_tools
+
+    class Unconfigured:
+        url2md_base_urls = ""
+        url2md_primary_url = ""
+        url2md_fallback_urls = ""
+        url2md_search_enabled = True
+        url2md_read_enabled = True
+
+    class Configured(Unconfigured):
+        url2md_base_urls = "https://two-md.test"
+
+    assert enabled_web_tools(Unconfigured(), allowed=True) == set()
+    assert enabled_web_tools(Configured(), allowed=True) == {"search_web", "read_web_page"}

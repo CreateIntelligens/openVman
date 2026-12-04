@@ -27,6 +27,10 @@ import {
   type Account,
 } from "../api/auth";
 
+// 網路搜尋目前關閉；這裡測的是開啟時的權限欄位行為。
+vi.mock("../features", () => ({ WEB_SEARCH_AVAILABLE: true }));
+
+
 const authState = vi.hoisted(() => ({
   account: {
     id: "admin-a",

@@ -67,9 +67,19 @@ def web_search_permitted(allowed: bool | None, *, vendor: bool = False) -> bool:
 def enabled_web_tools(
     config: Any, *, allowed: bool | None = None, vendor: bool = False,
 ) -> set[str]:
-    if not web_search_permitted(allowed, vendor=vendor):
+    if not web_search_permitted(allowed, vendor=vendor) or not _web_endpoints_configured(config):
         return set()
     return {name for name, flag in _WEB_TOOL_FLAGS.items() if getattr(config, flag, True)}
+
+
+def _web_endpoints_configured(config: Any) -> bool:
+    """搜尋網路／讀網頁沒有內建端點（2026-12-04 撤掉舊的 2md 端點），沒設就不提供工具。"""
+    from core.two_md import resolve_base_urls
+
+    try:
+        return bool(resolve_base_urls(config))
+    except ValueError:
+        return False
 
 
 def mode_settings() -> Any:

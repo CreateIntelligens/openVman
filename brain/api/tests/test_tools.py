@@ -69,10 +69,11 @@ def test_registry_build_openai_tools_format(monkeypatch: pytest.MonkeyPatch):
     ]
 
 
-def test_external_tools_are_enabled_by_default(monkeypatch: pytest.MonkeyPatch):
+def test_external_tools_are_enabled_once_an_endpoint_is_configured(monkeypatch: pytest.MonkeyPatch):
     import tools.builtin as builtin
 
     settings = SimpleNamespace(
+        url2md_base_urls="https://two-md.test",
         url2md_search_enabled=True,
         url2md_read_enabled=True,
         wiki_publish_enabled=True,

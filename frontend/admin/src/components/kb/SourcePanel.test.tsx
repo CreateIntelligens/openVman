@@ -6,6 +6,9 @@ import { resolve } from "node:path";
 
 import SourcePanel, { IMPORT_TEMPLATES } from "./SourcePanel";
 
+// 貼網址匯入目前關閉；這裡測的是開啟時的行為。
+vi.mock("../../features", () => ({ WEB_SEARCH_AVAILABLE: false, URL_IMPORT_AVAILABLE: true }));
+
 function renderPanel(overrides: Partial<Parameters<typeof SourcePanel>[0]> = {}) {
   const props = {
     onPickFiles: vi.fn(),

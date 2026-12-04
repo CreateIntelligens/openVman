@@ -344,7 +344,7 @@ Backend 驗證廠商帳號後，以內部權杖和 `X-OpenVMan-Vendor` 標頭轉
 
 Backend 對一般及串流對話、Gemini Live 傳入可信 `X-OpenVMan-Web-Search` 標頭，使用登入帳號、帳號 API 金鑰所屬帳號或網站嵌入金鑰的 `web_search_access` 設定。`0` 表示關閉，Brain 會從提示與工具宣告排除 `search_web`、`read_web_page`，並跳過預取、拒絕工具執行。`1` 允許使用全站已開啟的網路工具。A2A、排程等未帶標頭的內部呼叫沿用全站工具開關。帳號與金鑰的設定方式見 [帳號管理手冊](../docs/operations/account-administration.md#網路搜尋)。
 
-- 端點順序定義在 `core/two_md_defaults.TWO_MD_BASE_URLS`；以下以匿名示例域名表示，部署時請核對實際設定：`https://web-primary.example.com` → `https://web-fallback.example.com` → `https://web-tertiary.example.com`。`URL2MD_BASE_URLS` 可整份覆寫；未設定時才讀舊的 `URL2MD_PRIMARY_URL`、`URL2MD_FALLBACK_URLS`。
+- **目前沒有內建端點**（2026-12-04 撤掉舊的 2md 端點，結果太差）：`core/two_md_defaults.TWO_MD_BASE_URLS` 是空的，沒設 `URL2MD_BASE_URLS` 時 `search_web`、`read_web_page` 不註冊給對話也不宣告給 Gemini Live，帳號的 `web_search_access` 勾了也沒有作用；後台的「可用網路搜尋」與知識庫「貼網址匯入」暫時藏起來（`frontend/admin/src/features.ts`）。之後換好用的服務再設端點、改回開關。以下說明端點設定後的行為；舊版端點順序以匿名示例域名表示：`https://web-primary.example.com` → `https://web-fallback.example.com` → `https://web-tertiary.example.com`。`URL2MD_BASE_URLS` 可整份覆寫；未設定時才讀舊的 `URL2MD_PRIMARY_URL`、`URL2MD_FALLBACK_URLS`。
 - 同一個請求依序嘗試端點，不平行呼叫；整條鏈共用 `URL2MD_TOTAL_BUDGET_S`。只有網路錯誤、逾時與 HTTP 408／425／429／5xx 才換下一台，其他 4xx 立即結束；重試間隔為 full-jitter。
 - 連續失敗的端點暫停 `URL2MD_CIRCUIT_COOLDOWN_S` 秒。設定 `REDIS_URL` 時多個 worker 共用 circuit 與 half-open lease；Redis 不可用時退回 process-local，不會把網頁正文寫進 Redis。
 - `read_web_page` 只接受解析到公開位址的 HTTP(S) URL，拒絕 private、loopback、link-local、reserved、multicast 與 unspecified 位址。

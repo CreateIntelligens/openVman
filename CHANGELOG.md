@@ -6,6 +6,10 @@
 
 - **[2026-12-04]** **台語語音：可調語速、專案讀音表**。全站可設 `TTS_VOXCPM_SPEED`（0.5～2.0，預設 1.0），同時套用到整段和串流合成。後台「語音 → 聲音試聽」可依專案編輯 `TTS_PRONUNCIATION.md`，每行填一組「詞 = 台羅」，儲存後約一分鐘生效。兩項功能只在 VoxCPM 合成時使用，畫面與對話紀錄保留原文。可能走 VoxCPM 的整段請求以讀音表版本與非預設語速區分音檔快取。
 
+### Changed
+
+- **[2026-12-04]** **網路搜尋、讀網頁與貼網址匯入先停用，撤掉舊的 2md 端點**：舊的三個 2md 端點結果太差，`contracts/two-md-endpoints.json` 改成空清單（重新產生 `brain/api/core/two_md_defaults.py` 與 `contracts/two-md-endpoints.ts`，產生器允許空清單）。Brain 沒設 `URL2MD_BASE_URLS` 時不提供 `search_web`、`read_web_page`（`tools/context.enabled_web_tools` 多判斷一次有沒有端點），帳號權限勾了也一樣。後台的「可用網路搜尋」勾選與知識庫「貼網址，把網頁內容加入知識庫」藏起來，開關集中在 `frontend/admin/src/features.ts`，帳號與金鑰存的權限值不動。正式站與 dev 的 `.env` 同時拿掉 `CRAWLER_PROVIDER_URL`（網頁抓取也走同一個端點）。功能程式都保留，之後換服務設好端點、改回開關即可。
+
 ## [2026-12-03]
 
 ### Added

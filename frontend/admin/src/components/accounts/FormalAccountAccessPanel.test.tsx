@@ -4,6 +4,10 @@ import { expect, it, vi } from "vitest";
 import { fetchAccountAccessOptions, updateAccountAccess, type Account } from "../../api/auth";
 import FormalAccountAccessPanel from "./FormalAccountAccessPanel";
 
+// 網路搜尋目前關閉；這裡測的是開啟時的權限欄位行為。
+vi.mock("../../features", () => ({ WEB_SEARCH_AVAILABLE: true }));
+
+
 vi.mock("../../api/auth", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../api/auth")>(),
   fetchAccountAccessOptions: vi.fn(),

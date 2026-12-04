@@ -7,6 +7,7 @@ import {
   type ImportTargetOption,
 } from "../../hooks/useKnowledgeImport";
 import Select from "../Select";
+import { URL_IMPORT_AVAILABLE } from "../../features";
 
 interface SourcePanelProps {
   vendor?: boolean;
@@ -191,7 +192,7 @@ export default function SourcePanel({
 
       <section aria-labelledby={`${urlInputId}-heading`} className="space-y-3">
         <h3 id={`${urlInputId}-heading`} className="text-sm font-semibold text-content">其他方式</h3>
-        <div className="space-y-1">
+        {URL_IMPORT_AVAILABLE && <div className="space-y-1">
           <label htmlFor={urlInputId} className="block text-sm text-content-muted">
             貼網址，把網頁內容加入知識庫
           </label>
@@ -218,7 +219,7 @@ export default function SourcePanel({
               {crawling ? "匯入中…" : "匯入"}
             </button>
           </div>
-        </div>
+        </div>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className="btn btn-ghost" onClick={() => onOpenComposer("text")}>
             自己輸入一篇文件

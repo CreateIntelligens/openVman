@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import EmbedKeys from "./EmbedKeys";
 import type { EmbedKey } from "../api/embedKeys";
 
+// 網路搜尋目前關閉；這裡測的是開啟時的權限欄位行為。
+vi.mock("../features", () => ({ WEB_SEARCH_AVAILABLE: true }));
+
+
 const api = vi.hoisted(() => ({
   listEmbedKeys: vi.fn(),
   createEmbedKey: vi.fn(),

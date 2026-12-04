@@ -2,8 +2,4 @@
 
 from __future__ import annotations
 
-TWO_MD_BASE_URLS: tuple[str, ...] = (
-    "https://2md.aiurl.tw",
-    "https://2md.glsoft.ai",
-    "https://create360.ai",
-)
+TWO_MD_BASE_URLS: tuple[str, ...] = ()

@@ -1,7 +1,3 @@
 {
-  "base_urls": [
-    "https://2md.aiurl.tw",
-    "https://2md.glsoft.ai",
-    "https://create360.ai"
-  ]
+  "base_urls": []
 }
