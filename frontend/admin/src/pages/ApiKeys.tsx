@@ -4,6 +4,7 @@ import {
   createAccountApiKey,
   listAccountApiKeys,
   revokeAccountApiKey,
+  updateAccountApiKeyExpiry,
   type AccountApiKey,
 } from "../api/apiKeys";
 import { listAccounts, type Account } from "../api/auth";
@@ -17,12 +18,26 @@ import {
 } from "../utils/accountPermissions";
 
 const inputClass = "w-full rounded-lg border border-border bg-surface-raised px-3 py-2 text-sm text-content focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 disabled:opacity-50";
+const invalidExpiryMessage = "到期時間必須是有效的未來時間。";
 
-function defaultExpiry(): string {
-  const date = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
-  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
-  return date.toISOString().slice(0, 16);
+function localExpiry(expiresAt: string | null = null): string {
+  const date = expiresAt ? new Date(expiresAt) : new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
+
+function expiryPayload(value: string, noExpiry: boolean): string | null | undefined {
+  if (noExpiry) return null;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now()) return undefined;
+  return date.toISOString();
+}
+
+type ExpiryEdit = {
+  keyId: string;
+  value: string;
+  noExpiry: boolean;
+  invalid: boolean;
+};
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "操作失敗，請稍後再試。";
@@ -38,7 +53,7 @@ export default function ApiKeys() {
   const [ownerId, setOwnerId] = useState(account?.id ?? "");
   const [keys, setKeys] = useState<AccountApiKey[]>([]);
   const [label, setLabel] = useState("");
-  const [expiry, setExpiry] = useState(defaultExpiry);
+  const [expiry, setExpiry] = useState(localExpiry);
   // 預設不設到期（使用者 2026-12-04 決定）：串接金鑰到期會讓對方服務突然斷掉，要換就手動撤銷重發。
   const [noExpiry, setNoExpiry] = useState(true);
   const [secret, setSecret] = useState<{ value: string; owner: string } | null>(null);
@@ -48,6 +63,7 @@ export default function ApiKeys() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [revokeTarget, setRevokeTarget] = useState<AccountApiKey | null>(null);
+  const [expiryEdit, setExpiryEdit] = useState<ExpiryEdit | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const busyRef = useRef(false);
   const requestRef = useRef(0);
@@ -102,11 +118,9 @@ export default function ApiKeys() {
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canCreate || busyRef.current || secret) return;
-    const date = new Date(expiry);
     if (!label.trim()) { setError("請輸入金鑰名稱。"); return; }
-    if (!noExpiry && (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now())) {
-      setError("到期時間必須是有效的未來時間。"); return;
-    }
+    const expiresAt = expiryPayload(expiry, noExpiry);
+    if (expiresAt === undefined) { setError(invalidExpiryMessage); return; }
     busyRef.current = true;
     setBusy(true);
     setError(null);
@@ -115,12 +129,38 @@ export default function ApiKeys() {
       const result = await createAccountApiKey({
         label: label.trim(),
         user_id: ownerId,
-        expires_at: noExpiry ? null : date.toISOString(),
+        expires_at: expiresAt,
       });
       // Keep the one-time value even when refreshing metadata fails.
       setSecret({ value: result.key, owner: owner?.username ?? ownerId });
       setCopied(false);
       setLabel("");
+      await reload();
+    } catch (reason) {
+      setError(message(reason));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function saveExpiry(event: FormEvent<HTMLFormElement>, edit: ExpiryEdit) {
+    event.preventDefault();
+    if (busyRef.current) return;
+    const expiresAt = expiryPayload(edit.value, edit.noExpiry);
+    if (expiresAt === undefined) {
+      setExpiryEdit({ ...edit, invalid: true });
+      return;
+    }
+    busyRef.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateAccountApiKeyExpiry(edit.keyId, expiresAt);
+      setKeys((items) => items.map((item) => item.key_id === edit.keyId ? updated : item));
+      setExpiryEdit(null);
+      setNotice("到期時間已更新");
       await reload();
     } catch (reason) {
       setError(message(reason));
@@ -184,6 +224,7 @@ export default function ApiKeys() {
             className={inputClass}
             onChange={(event) => {
               setOwnerId(event.target.value);
+              setExpiryEdit(null);
               setNotice(null);
             }}
           >
@@ -279,31 +320,103 @@ export default function ApiKeys() {
                 const expired = key.expires_at
                   && new Date(key.expires_at).getTime() <= Date.now();
                 const state = key.revoked_at ? "已撤銷" : expired ? "已到期" : "有效";
+                const edit = expiryEdit?.keyId === key.key_id ? expiryEdit : null;
+                const formId = `api-key-expiry-form-${key.key_id}`;
                 return (
-                  <article key={key.key_id} className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start">
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <h3 className="break-words font-medium">
-                        {key.label} <span className="chip">{state}</span>
-                      </h3>
-                      <p className="break-all font-mono text-xs text-content-muted">
-                        {key.token_prefix}… · ID：{key.key_id}
-                      </p>
-                      <p className="text-xs text-content-muted">
-                        建立：{dateLabel(key.created_at)} · 到期：{key.expires_at ? dateLabel(key.expires_at) : "無期限"}
-                      </p>
-                      <p className="text-xs text-content-muted">
-                        最後使用：{dateLabel(key.last_used_at)} · 請求次數：{key.request_count}
-                      </p>
+                  <article key={key.key_id} className="space-y-3 p-5">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <h3 className="break-words font-medium">
+                          {key.label} <span className="chip">{state}</span>
+                        </h3>
+                        <p className="break-all font-mono text-xs text-content-muted">
+                          {key.token_prefix}… · ID：{key.key_id}
+                        </p>
+                        <p className="text-xs text-content-muted">
+                          建立：{dateLabel(key.created_at)} · 到期：{key.expires_at ? dateLabel(key.expires_at) : "無期限"}
+                        </p>
+                        <p className="text-xs text-content-muted">
+                          最後使用：{dateLabel(key.last_used_at)} · 請求次數：{key.request_count}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-3">
+                        {!key.revoked_at && (
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            disabled={busy}
+                            aria-expanded={Boolean(edit)}
+                            aria-controls={edit ? formId : undefined}
+                            onClick={() => setExpiryEdit(edit ? null : {
+                              keyId: key.key_id, value: localExpiry(key.expires_at),
+                              noExpiry: true, invalid: false,
+                            })}
+                          >
+                            改到期日
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-danger"
+                          disabled={busy || Boolean(key.revoked_at)}
+                          aria-label={`撤銷 ${key.label}`}
+                          onClick={() => setRevokeTarget(key)}
+                        >
+                          撤銷
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      disabled={busy || Boolean(key.revoked_at)}
-                      aria-label={`撤銷 ${key.label}`}
-                      onClick={() => setRevokeTarget(key)}
-                    >
-                      撤銷
-                    </button>
+                    {edit && !key.revoked_at && (
+                      <form
+                        id={formId}
+                        aria-label={`修改 ${key.label} 的到期日`}
+                        className="space-y-3 border-t border-border pt-3"
+                        noValidate
+                        onSubmit={(event) => void saveExpiry(event, edit)}
+                      >
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={edit.noExpiry}
+                            disabled={busy}
+                            onChange={(event) => setExpiryEdit({
+                              ...edit, noExpiry: event.target.checked, invalid: false,
+                            })}
+                          />
+                          不設到期時間
+                        </label>
+                        <div>
+                          <label className="mb-1 block text-sm" htmlFor={`${formId}-input`}>
+                            到期時間（本地時間）
+                          </label>
+                          <input
+                            id={`${formId}-input`}
+                            type="datetime-local"
+                            className={inputClass}
+                            value={edit.value}
+                            disabled={edit.noExpiry || busy}
+                            aria-invalid={edit.invalid}
+                            aria-describedby={edit.invalid ? `${formId}-error` : undefined}
+                            onChange={(event) => setExpiryEdit({
+                              ...edit, value: event.target.value, invalid: false,
+                            })}
+                          />
+                          {edit.invalid && (
+                            <p id={`${formId}-error`} role="alert" className="mt-1 text-sm text-danger">
+                              {invalidExpiryMessage}
+                            </p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-3">
+                          <button type="submit" className="btn btn-primary" disabled={busy}>
+                            {busy ? "儲存中…" : "儲存"}
+                          </button>
+                          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setExpiryEdit(null)}>
+                            取消
+                          </button>
+                        </div>
+                      </form>
+                    )}
                   </article>
                 );
               })}

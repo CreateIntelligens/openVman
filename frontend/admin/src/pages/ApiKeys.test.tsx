@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AccountApiKey } from "../api/apiKeys";
@@ -7,6 +7,7 @@ import ApiKeys from "./ApiKeys";
 
 const mocks = vi.hoisted(() => ({
   listAccountApiKeys: vi.fn(), createAccountApiKey: vi.fn(),
+  updateAccountApiKeyExpiry: vi.fn(),
   revokeAccountApiKey: vi.fn(), listAccounts: vi.fn(), navigateTo: vi.fn(),
   account: { id: "root-1", username: "root", role: "root", disabled: false, created_at: "2026-01-01T00:00:00Z" } as AccountProfile,
 }));
@@ -37,6 +38,7 @@ describe("account API keys", () => {
     mocks.listAccountApiKeys.mockResolvedValue([row]);
     mocks.listAccounts.mockResolvedValue([]);
     mocks.createAccountApiKey.mockResolvedValue({ ...row, key: secret });
+    mocks.updateAccountApiKeyExpiry.mockResolvedValue(row);
     mocks.revokeAccountApiKey.mockResolvedValue(undefined);
   });
 
@@ -137,9 +139,87 @@ describe("account API keys", () => {
     fireEvent.click(screen.getByRole("button", { name: "確認撤銷" }));
     await waitFor(() => expect(mocks.revokeAccountApiKey).toHaveBeenCalledWith("ak_1"));
     fireEvent.click(await screen.findByRole("button", { name: "顯示已撤銷（1）" }));
+    expect(screen.queryByRole("button", { name: "改到期日" })).toBeNull();
     expect(await screen.findByText("已撤銷")).toBeTruthy();
     expect(screen.getByText("串接服務")).toBeTruthy();
     expect(screen.getByRole("button", { name: "撤銷 串接服務" })).toHaveProperty("disabled", true);
+  });
+
+  it("removes the expiry of an expired key by default, then reloads the list", async () => {
+    mocks.listAccountApiKeys
+      .mockResolvedValueOnce([{ ...row, expires_at: "2000-01-01T00:00:00Z" }])
+      .mockResolvedValueOnce([row]);
+    render(<ApiKeys />);
+    expect(await screen.findByText("已到期")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "改到期日" }));
+    const editor = within(screen.getByRole("form", { name: "修改 串接服務 的到期日" }));
+    expect(editor.getByLabelText("不設到期時間")).toHaveProperty("checked", true);
+    expect(editor.getByLabelText(/^到期時間/)).toHaveProperty("disabled", true);
+    fireEvent.click(editor.getByRole("button", { name: "儲存" }));
+    expect(await screen.findByText("到期時間已更新")).toBeTruthy();
+    expect(mocks.updateAccountApiKeyExpiry).toHaveBeenCalledWith(row.key_id, null);
+    expect(mocks.listAccountApiKeys).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText(/到期：無期限/)).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "修改 串接服務 的到期日" })).toBeNull();
+  });
+
+  it("prefills the current local time and sends the newly selected future time as ISO", async () => {
+    const current = "2099-01-01T13:45";
+    const selected = "2099-03-01T17:30";
+    mocks.listAccountApiKeys.mockResolvedValue([{ ...row, expires_at: new Date(current).toISOString() }]);
+    render(<ApiKeys />);
+    fireEvent.click(await screen.findByRole("button", { name: "改到期日" }));
+    const editor = within(screen.getByRole("form", { name: "修改 串接服務 的到期日" }));
+    const date = editor.getByLabelText(/^到期時間/);
+    expect(date).toHaveProperty("value", current);
+    fireEvent.click(editor.getByLabelText("不設到期時間"));
+    expect(date).toHaveProperty("disabled", false);
+    fireEvent.change(date, { target: { value: selected } });
+    fireEvent.click(editor.getByRole("button", { name: "儲存" }));
+    expect(await screen.findByText("到期時間已更新")).toBeTruthy();
+    expect(mocks.updateAccountApiKeyExpiry).toHaveBeenCalledWith(row.key_id, new Date(selected).toISOString());
+  });
+
+  it("prefills about 90 days for a key with no expiry and rejects empty or past dates", async () => {
+    render(<ApiKeys />);
+    fireEvent.click(await screen.findByRole("button", { name: "改到期日" }));
+    const editor = within(screen.getByRole("form", { name: "修改 串接服務 的到期日" }));
+    fireEvent.click(editor.getByLabelText("不設到期時間"));
+    const date = editor.getByLabelText<HTMLInputElement>(/^到期時間/);
+    const ninetyDays = 90 * 24 * 60 * 60 * 1000;
+    expect(Math.abs(new Date(date.value).getTime() - Date.now() - ninetyDays)).toBeLessThan(60_000);
+    for (const value of ["", "2000-01-01T00:00"]) {
+      fireEvent.change(date, { target: { value } });
+      fireEvent.click(editor.getByRole("button", { name: "儲存" }));
+      expect(editor.getByRole("alert").textContent).toBe("到期時間必須是有效的未來時間。");
+    }
+    expect(mocks.updateAccountApiKeyExpiry).not.toHaveBeenCalled();
+  });
+
+  it("only opens one editor at a time and cancels without sending a request", async () => {
+    mocks.listAccountApiKeys.mockResolvedValue([row, { ...row, key_id: "ak_2", label: "第二把金鑰" }]);
+    render(<ApiKeys />);
+    const [first, second] = await screen.findAllByRole("button", { name: "改到期日" });
+    fireEvent.click(first);
+    expect(screen.getByRole("form", { name: "修改 串接服務 的到期日" })).toBeTruthy();
+    fireEvent.click(second);
+    expect(screen.queryByRole("form", { name: "修改 串接服務 的到期日" })).toBeNull();
+    const editor = within(screen.getByRole("form", { name: "修改 第二把金鑰 的到期日" }));
+    fireEvent.click(editor.getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("form", { name: "修改 第二把金鑰 的到期日" })).toBeNull();
+    expect(mocks.updateAccountApiKeyExpiry).not.toHaveBeenCalled();
+  });
+
+  it("disables the editor actions and prevents duplicate submits while saving", async () => {
+    mocks.updateAccountApiKeyExpiry.mockReturnValueOnce(new Promise(() => {}));
+    render(<ApiKeys />);
+    fireEvent.click(await screen.findByRole("button", { name: "改到期日" }));
+    const form = screen.getByRole("form", { name: "修改 串接服務 的到期日" });
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    expect(mocks.updateAccountApiKeyExpiry).toHaveBeenCalledTimes(1);
+    expect(within(form).getByRole("button", { name: "儲存中…" })).toHaveProperty("disabled", true);
+    expect(within(form).getByRole("button", { name: "取消" })).toHaveProperty("disabled", true);
   });
 
   it("hides revoked keys until asked, and says so when none are left", async () => {

@@ -8,6 +8,10 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
 import pytest
+from fastapi import Depends, FastAPI, HTTPException, WebSocket
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
 from app.auth.api_key_routes import router
 from app.auth.dependencies import (
     AuthTransport,
@@ -22,9 +26,6 @@ from app.auth.policy import AccountPolicyError
 from app.auth.resources import ResourceNotFoundError, resolve_resource
 from app.auth.runtime import build_auth_runtime, get_auth_runtime
 from app.config import TTSRouterConfig
-from fastapi import Depends, FastAPI, HTTPException, WebSocket
-from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 
 @pytest.fixture
@@ -298,6 +299,7 @@ def test_revoke_is_retained_idempotent_and_invalidates_immediately(setup):
     [
         ("GET", "/api/v1/api-keys", None),
         ("POST", "/api/v1/api-keys", {"label": "delegated"}),
+        ("PATCH", "/api/v1/api-keys/{key_id}", {"expires_at": None}),
         ("DELETE", "/api/v1/api-keys/{key_id}", None),
     ],
 )
@@ -413,6 +415,189 @@ def test_strict_creation_validation_and_noncacheable_errors(
     )
 
 
+@pytest.mark.parametrize("expired", [False, True], ids=["active", "expired"])
+def test_root_removes_expiry_without_rotating_key(setup, expired):
+    runtime, root, owner, client = setup
+    now = datetime.now(timezone.utc)
+    record, secret = _issue(runtime, owner, expires_at=now + timedelta(days=1))
+    if expired:
+        with runtime.database.transaction(write=True) as connection:
+            connection.execute(
+                "UPDATE account_api_keys SET expires_at = ? WHERE key_id = ?",
+                ((now - timedelta(days=1)).isoformat(), record.key_id),
+            )
+    key_headers = {"Authorization": f"Bearer {secret}"}
+    assert client.get("/probe", headers=key_headers).status_code == (
+        401 if expired else 200
+    )
+    response = client.patch(
+        f"/api/v1/api-keys/{record.key_id}",
+        headers=_headers(runtime, root),
+        json={"expires_at": None},
+    )
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json()["expires_at"] is None
+    assert response.json()["revoked_at"] is None
+    assert "key" not in response.json()
+    assert secret not in response.text
+    with runtime.database.transaction() as connection:
+        updated = connection.execute(
+            "SELECT expires_at FROM account_api_keys WHERE key_id = ?",
+            (record.key_id,),
+        ).fetchone()
+    assert updated["expires_at"] is None
+    assert client.get("/probe", headers=key_headers).status_code == 200
+
+
+def test_owner_extends_expiry_and_audits_utc_values(setup):
+    runtime, _, owner, client = setup
+    now = datetime.now(timezone.utc)
+    record, secret = _issue(runtime, owner, expires_at=now + timedelta(days=1))
+    next_expiry = now + timedelta(days=30)
+    local_expiry = next_expiry.astimezone(timezone(timedelta(hours=8)))
+    headers = _headers(runtime, owner)
+    response = client.patch(
+        f"/api/v1/api-keys/{record.key_id}",
+        headers=headers,
+        json={"expires_at": local_expiry.isoformat()},
+    )
+    assert response.status_code == 200
+    assert response.json()["expires_at"] == next_expiry.isoformat()
+    assert response.json() == client.get(
+        "/api/v1/api-keys", headers=headers
+    ).json()["keys"][0]
+    assert secret not in response.text
+    audit = [
+        event for event in runtime.auth_audit.list()
+        if event.action == "api_key.expiry_changed"
+    ]
+    assert len(audit) == 1
+    assert audit[0].actor_user_id == audit[0].target_user_id == owner.id
+    assert json.loads(audit[0].metadata_json) == {
+        "key_id": record.key_id,
+        "previous_expires_at": record.expires_at,
+        "expires_at": next_expiry.isoformat(),
+    }
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"expires_at": "2000-01-01T00:00:00Z"},
+        {"expires_at": "2030-01-01T00:00:00"},
+        {"expires_at": "9999-12-31T23:59:59-01:00"},
+        {"expires_at": "invalid"},
+        {"expires_at": 1893456000},
+        {"expires_at": None, "label": "unexpected"},
+        {},
+    ],
+)
+def test_invalid_expiry_update_leaves_record_and_audit_unchanged(setup, payload):
+    runtime, root, owner, client = setup
+    record, _ = _issue(
+        runtime, owner, expires_at=datetime.now(timezone.utc) + timedelta(days=1)
+    )
+    before_audit = runtime.auth_audit.list()
+    response = client.patch(
+        f"/api/v1/api-keys/{record.key_id}",
+        headers=_headers(runtime, root),
+        json=payload,
+    )
+    assert response.status_code == 422
+    assert response.headers["cache-control"] == "no-store"
+    assert runtime.api_keys.list_for_user(actor_id=root.id, user_id=owner.id) == (
+        record,
+    )
+    assert runtime.auth_audit.list() == before_audit
+
+
+def test_expiry_update_rejects_revoked_and_missing_keys(setup):
+    runtime, root, owner, client = setup
+    record, _ = _issue(
+        runtime, owner, expires_at=datetime.now(timezone.utc) + timedelta(days=1)
+    )
+    runtime.api_keys.revoke(actor_id=root.id, key_id=record.key_id)
+    before = runtime.api_keys.list_for_user(actor_id=root.id, user_id=owner.id)
+    before_audit = runtime.auth_audit.list()
+    headers = _headers(runtime, root)
+    response = client.patch(
+        f"/api/v1/api-keys/{record.key_id}",
+        headers=headers,
+        json={"expires_at": None},
+    )
+    assert response.status_code == 409
+    assert response.json() == {"detail": "API key has been revoked"}
+    assert client.patch(
+        "/api/v1/api-keys/missing", headers=headers, json={"expires_at": None}
+    ).status_code == 404
+    assert runtime.api_keys.list_for_user(actor_id=root.id, user_id=owner.id) == (
+        before
+    )
+    assert runtime.auth_audit.list() == before_audit
+
+
+def test_expiry_update_rejects_out_of_scope_admin_and_vendor_owner(setup):
+    runtime, root, owner, client = setup
+    admin = runtime.users.create(
+        username="admin", password_hash="unused", role=AccountRole.ADMIN
+    )
+    vendor = runtime.users.create(
+        username="vendor", password_hash="unused", role=AccountRole.USER,
+        created_by=root.id, vendor_name="test vendor",
+    )
+    for actor, target in [(admin, owner), (vendor, vendor)]:
+        record, _ = _issue(runtime, target)
+        response = client.patch(
+            f"/api/v1/api-keys/{record.key_id}",
+            headers=_headers(runtime, actor),
+            json={"expires_at": None},
+        )
+        assert response.status_code == 403
+        assert runtime.api_keys.list_for_user(
+            actor_id=root.id, user_id=target.id
+        ) == (record,)
+
+
+def test_an_admin_key_issued_by_root_stays_root_only_after_a_demotion(setup):
+    runtime, root, owner, client = setup
+    manager = runtime.users.create(
+        username="manager", password_hash="unused", role=AccountRole.ADMIN,
+        created_by=root.id,
+    )
+    deputy = runtime.users.create(
+        username="deputy", password_hash="unused", role=AccountRole.ADMIN,
+        created_by=manager.id,
+    )
+    record, _ = _issue(runtime, deputy)
+    # 被降成一般使用者後，manager 依現在的角色看得到他，但那把仍是 admin 金鑰。
+    with runtime.database.transaction(write=True) as connection:
+        connection.execute("UPDATE users SET role = 'user' WHERE id = ?", (deputy.id,))
+    response = client.patch(
+        f"/api/v1/api-keys/{record.key_id}",
+        headers=_headers(runtime, manager),
+        json={"expires_at": None},
+    )
+    assert response.status_code == 403
+    assert runtime.api_keys.list_for_user(actor_id=root.id, user_id=deputy.id) == (record,)
+
+
+def test_embed_key_cannot_update_account_key_expiry(setup):
+    runtime, root, _, client = setup
+    record, _ = _issue(runtime, root)
+    origin = "https://embed.example"
+    embed = runtime.embed_keys.create(
+        label="embed", project_id="default", allowed_origins=[origin]
+    )
+    response = client.patch(
+        f"/api/v1/api-keys/{record.key_id}",
+        headers={"X-Embed-Key": embed.key_id, "Origin": origin},
+        json={"expires_at": None},
+    )
+    assert response.status_code == 403
+    assert response.headers["cache-control"] == "no-store"
+
+
 def test_live_resource_grants_apply_without_reissuing_key(setup):
     runtime, root, owner, client = setup
     runtime.resources.upsert_system_resource(
@@ -492,14 +677,17 @@ def test_scoped_admin_cannot_impersonate_account_with_more_resources(setup):
             (child.id, root.id, datetime.now(timezone.utc).isoformat()),
         )
     headers = _headers(runtime, admin)
-    assert (
-        client.post(
-            "/api/v1/api-keys",
-            headers=headers,
-            json={"label": "child", "user_id": child.id},
-        ).status_code
-        == 201
+    issued = client.post(
+        "/api/v1/api-keys",
+        headers=headers,
+        json={"label": "child", "user_id": child.id},
     )
+    assert issued.status_code == 201
+    child_key_path = f"/api/v1/api-keys/{issued.json()['key_id']}"
+    expiry = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    assert client.patch(
+        child_key_path, headers=headers, json={"expires_at": expiry}
+    ).status_code == 200
     # ROOT 可獨立擴大目標帳號權限；原管理者不得藉代發 key 取得新增資源。
     with runtime.database.transaction(write=True) as connection:
         connection.execute(
@@ -519,6 +707,9 @@ def test_scoped_admin_cannot_impersonate_account_with_more_resources(setup):
         ).status_code
         == 403
     )
+    assert client.patch(
+        child_key_path, headers=headers, json={"expires_at": None}
+    ).status_code == 403
     assert (
         client.post(
             "/api/v1/api-keys",
@@ -540,6 +731,7 @@ def test_scoped_admin_cannot_impersonate_account_with_more_resources(setup):
         headers=_headers(runtime, root),
         json={"label": "admin-issued-by-root", "user_id": child_admin.id},
     ).json()
+    admin_key_path = f"/api/v1/api-keys/{root_issued_admin_key['key_id']}"
     assert (
         client.get(
             "/api/v1/api-keys",
@@ -548,12 +740,11 @@ def test_scoped_admin_cannot_impersonate_account_with_more_resources(setup):
         ).status_code
         == 200
     )
+    assert client.patch(
+        admin_key_path, headers=headers, json={"expires_at": expiry}
+    ).status_code == 403
     assert (
-        client.delete(
-            f"/api/v1/api-keys/{root_issued_admin_key['key_id']}",
-            headers=headers,
-        ).status_code
-        == 200
+        client.delete(admin_key_path, headers=headers).status_code == 200
     )
 
 
@@ -571,6 +762,16 @@ def test_cookie_management_requires_same_origin_and_no_url_credentials(setup):
     )
     assert response.status_code == 201
     assert response.headers["cache-control"] == "no-store"
+    path = f"/api/v1/api-keys/{response.json()['key_id']}"
+    assert client.patch(path, json={"expires_at": None}).status_code == 403
+    expiry = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    response = client.patch(
+        path,
+        json={"expires_at": expiry},
+        headers={"Origin": "http://testserver"},
+    )
+    assert response.status_code == 200
+    assert response.json()["expires_at"] == expiry
 
 
 def test_multiple_keys_expiry_and_revocation_are_independent(setup):

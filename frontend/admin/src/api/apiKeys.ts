@@ -33,6 +33,13 @@ export async function createAccountApiKey(
   return jsonRequest("POST", API_KEYS_PATH, { ...input });
 }
 
+export async function updateAccountApiKeyExpiry(
+  keyId: string,
+  expiresAt: string | null,
+): Promise<AccountApiKey> {
+  return jsonRequest("PATCH", itemPath(API_KEYS_PATH, keyId), { expires_at: expiresAt });
+}
+
 export async function revokeAccountApiKey(keyId: string): Promise<void> {
   await fetchJson(apiUrl(itemPath(API_KEYS_PATH, keyId)), { method: "DELETE" });
 }

@@ -40,6 +40,25 @@ class ApiKeyNotFoundError(LookupError):
     pass
 
 
+class ApiKeyRevokedError(ValueError):
+    pass
+
+
+def _expiry_iso(expires_at: datetime | None, now: datetime) -> str | None:
+    if expires_at is None:
+        return None
+    message = "expires_at must be a future timezone-aware date"
+    if expires_at.utcoffset() is None:
+        raise ValueError(message)
+    try:
+        utc_expiry = expires_at.astimezone(timezone.utc)
+    except OverflowError as exc:
+        raise ValueError(message) from exc
+    if utc_expiry <= now:
+        raise ValueError(message)
+    return utc_expiry.isoformat()
+
+
 def _record(row: sqlite3.Row) -> ApiKeyRecord:
     return ApiKeyRecord(
         key_id=row["key_id"],
@@ -118,12 +137,7 @@ class ApiKeyRepository:
         if not label or len(label) > 120:
             raise ValueError("label must contain 1 to 120 characters")
         now = datetime.now(timezone.utc)
-        if expires_at is not None:
-            if expires_at.tzinfo is None or expires_at <= now:
-                raise ValueError(
-                    "expires_at must be a future timezone-aware date"
-                )
-            expires_at = expires_at.astimezone(timezone.utc)
+        expiry_iso = _expiry_iso(expires_at, now)
         key_id = uuid4().hex
         credential = f"ovk_{key_id}.{secrets.token_urlsafe(32)}"
         digest = hashlib.sha256(credential.encode("ascii")).hexdigest()
@@ -150,7 +164,7 @@ class ApiKeyRepository:
                     target.role.value,
                     target.token_version,
                     now.isoformat(),
-                    expires_at.isoformat() if expires_at else None,
+                    expiry_iso,
                 ),
             )
             _append_auth_audit(
@@ -179,6 +193,53 @@ class ApiKeyRepository:
                 (user_id,),
             ).fetchall()
         return tuple(_record(row) for row in rows)
+
+    def set_expiry(
+        self, *, actor_id: str, key_id: str, expires_at: datetime | None
+    ) -> ApiKeyRecord:
+        with self.database.transaction(write=True) as connection:
+            row = connection.execute(
+                "SELECT * FROM account_api_keys WHERE key_id = ?", (key_id,)
+            ).fetchone()
+            if row is None:
+                raise ApiKeyNotFoundError("API key not found")
+            target = _authorize(connection, actor_id, row["user_id"])
+            actor, _ = _load_actor_and_target(connection, actor_id, target.id)
+            _ensure_creation_ceiling(actor, target, self.database)
+            # 上限檢查看的是帳號現在的角色；被降級的 admin 手上那把 admin 金鑰，
+            # 等他升回 admin 又會生效，所以看金鑰發出時的角色，只有 ROOT 能改。
+            if (
+                actor.id != target.id
+                and actor.role is not AccountRole.ROOT
+                and row["issued_role"] != AccountRole.USER.value
+            ):
+                raise AccountPolicyError("only ROOT can change other administrator keys")
+            if row["revoked_at"] is not None:
+                raise ApiKeyRevokedError("API key has been revoked")
+
+            # 到期的金鑰仍保有雜湊，更新期限可讓原金鑰重新通過驗證。
+            now = datetime.now(timezone.utc)
+            expiry_iso = _expiry_iso(expires_at, now)
+            connection.execute(
+                "UPDATE account_api_keys SET expires_at = ? WHERE key_id = ?",
+                (expiry_iso, key_id),
+            )
+            _append_auth_audit(
+                connection,
+                action="api_key.expiry_changed",
+                actor_user_id=actor_id,
+                target_user_id=target.id,
+                metadata={
+                    "key_id": key_id,
+                    "previous_expires_at": row["expires_at"],
+                    "expires_at": expiry_iso,
+                },
+                now=now.isoformat(),
+            )
+            updated = connection.execute(
+                "SELECT * FROM account_api_keys WHERE key_id = ?", (key_id,)
+            ).fetchone()
+        return _record(updated)
 
     def revoke(self, *, actor_id: str, key_id: str) -> None:
         with self.database.transaction(write=True) as connection:

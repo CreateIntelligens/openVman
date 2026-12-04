@@ -4,21 +4,32 @@ API key 適用可信任的後端程式、CLI 與服務之間的串接。每把 k
 
 ## 建立與管理
 
-後台「專案與權限 → API 金鑰」網址為 `/admin/access/api-keys`，公開子路徑部署需加 `/openvman`。ROOT 與管理員可建立自己的金鑰，也可在權限範圍內替一般帳號代發。內部一般帳號可查看與撤銷自己的既有金鑰，廠商帳號由有權限的管理員代發、查看及撤銷。
+後台「專案與權限 → API 金鑰」網址為 `/admin/access/api-keys`，公開子路徑部署需加 `/openvman`。ROOT 與管理員可建立自己的金鑰，也可在權限範圍內替一般帳號代發。內部一般帳號可查看、修改期限及撤銷自己的既有金鑰，廠商帳號的金鑰由有權限的管理員管理。
 
-輸入用途名稱及期限（介面預設 90 天，可不設期限）。建立後完整 key **只顯示一次**；複製後關閉，之後列表只提供識別前綴、期限、最近使用與請求次數。遺失時建立新 key 並撤銷舊 key。每個串接對象分別建立，便可獨立停用與查用量。
+輸入用途名稱，建立時預設不設到期時間。取消勾選後，欄位會帶入 90 天後的時間，可再調整。建立後完整 key **只顯示一次**；複製後關閉，之後列表只提供識別前綴、期限、最近使用與請求次數。遺失時建立新 key 並撤銷舊 key。每個串接對象分別建立，便可獨立停用與查用量。
 
-API 管理入口如下，皆需帳號登入 session（JWT Bearer 或同來源 Cookie），不接受 API key／Embed key 管理其他 key：
+在未撤銷的金鑰旁按「改到期日」，可保留原金鑰並設定未來的到期時間，或選擇不設期限。已到期的金鑰也能修改，期限更新後原金鑰可再次通過到期檢查。已撤銷的金鑰無法修改期限或重新啟用。
+
+以下管理 API 皆需帳號登入 session（JWT Bearer 或同來源 Cookie）。
 
 | 方法與路徑 | 請求 | 回應 |
 |---|---|---|
 | `GET /api/v1/api-keys` | 選填 query `user_id`，省略為自己 | `{"keys": [metadata, ...]}` |
 | `POST /api/v1/api-keys` | JSON `label`、選填 `user_id`、`expires_at` | 201；metadata 加上僅這次提供的 `key` |
+| `PATCH /api/v1/api-keys/{key_id}` | JSON `{"expires_at": "2027-01-10T00:00:00Z"}` 或 `{"expires_at": null}` | 200；回傳更新後的 metadata，欄位與列表項目相同 |
 | `DELETE /api/v1/api-keys/{key_id}` | key 識別 ID | `{"ok": true}`；撤銷並保留紀錄 |
 
 `label` 需 1～120 字元；`expires_at` 為含時區的未來 ISO 8601 時間，例如 `2027-01-10T00:00:00Z`，或 `null` 表示不設期限。臨時帳號不可持有長期 key。管理別人的 key 沿用帳號管理階層，不允許 admin 管理 root 或不在其管理範圍內的帳號。
 
 ROOT 可替正式帳號發行。admin 可替自己建立的內部正式一般帳號代發，或在獲得「管理廠商帳號」旗標後替正式廠商一般帳號代發。發行當下的全部有效資源須在管理員的有效資源內。替其他 admin 發行需 ROOT。admin 仍可依既有階層查看、撤銷其能管理的 admin key。發行後使用所屬帳號當下的專案與資源權限。
+
+`PATCH` 必須帶 `expires_at` 且禁止額外欄位。修改他人的金鑰需符合代發的帳號層級與資源上限；以 admin 身分發出的金鑰（`issued_role` 不是 `user`）只有 ROOT 能改，帳號後來被降級也一樣。期限以 UTC 儲存，稽核事件 `api_key.expiry_changed` 記錄 `key_id`、`previous_expires_at` 與 `expires_at`。更新回應只含 metadata。
+
+- 401：缺少有效的登入 session。
+- 403：帳號或資源超出管理範圍、廠商帳號操作自己的金鑰，或以帳號 API key／Embed key 呼叫。
+- 404：金鑰不存在。
+- 409：金鑰已撤銷，`detail` 為 `API key has been revoked`。
+- 422：欄位缺漏、多餘或格式錯誤，或時間缺少時區、不在未來。
 
 撤銷超過 7 天的金鑰會在 backend 啟動時刪除，清單與 metadata 都不再出現；撤銷動作仍留在 auth audit。
 

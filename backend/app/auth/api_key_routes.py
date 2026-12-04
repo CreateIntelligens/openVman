@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .api_keys_repository import ApiKeyNotFoundError
+from .api_keys_repository import ApiKeyNotFoundError, ApiKeyRevokedError
 from .dependencies import AuthTransport, CurrentAccount, get_current_account
 from .models import AccountType
 from .policy import AccountPolicyError
@@ -19,12 +19,10 @@ from .runtime import AuthRuntime, get_auth_runtime
 router = APIRouter(prefix="/api/v1/api-keys", tags=["API Keys"])
 
 
-class ApiKeyCreateRequest(BaseModel):
+class ApiKeyExpiryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    label: str = Field(min_length=1, max_length=120)
-    user_id: str | None = Field(default=None, min_length=1)
-    expires_at: datetime | None = None
+    expires_at: datetime | None
 
     @field_validator("expires_at", mode="before")
     @classmethod
@@ -41,6 +39,12 @@ class ApiKeyCreateRequest(BaseModel):
         if value is not None and value.tzinfo is None:
             raise ValueError("expires_at must include a timezone")
         return value
+
+
+class ApiKeyCreateRequest(ApiKeyExpiryRequest):
+    label: str = Field(min_length=1, max_length=120)
+    user_id: str | None = Field(default=None, min_length=1)
+    expires_at: datetime | None = None
 
 
 class ApiKeyResponse(BaseModel):
@@ -84,15 +88,18 @@ def require_key_management_session(
     return current
 
 
-def _error(exc: Exception) -> HTTPException:
+def _error(exc: Exception, *, invalid_status: int = 400) -> HTTPException:
     if isinstance(exc, (ApiKeyNotFoundError, UserNotFoundError)):
         code = 404
         detail = "API key or account not found"
     elif isinstance(exc, AccountPolicyError):
         code = 403
         detail = "Account access denied"
+    elif isinstance(exc, ApiKeyRevokedError):
+        code = 409
+        detail = str(exc)
     else:
-        code = 400
+        code = invalid_status
         detail = str(exc)
     return HTTPException(
         status_code=code, detail=detail, headers={"Cache-Control": "no-store"}
@@ -139,6 +146,39 @@ def create_api_key(
     except (AccountPolicyError, UserNotFoundError, ValueError) as exc:
         raise _error(exc) from exc
     return {**asdict(record), "key": credential}
+
+
+@router.patch(
+    "/{key_id}",
+    summary="修改帳號 API 金鑰到期日",
+    response_model=ApiKeyResponse,
+    responses={
+        404: {"description": "API key or account not found"},
+        409: {"description": "API key has been revoked"},
+    },
+)
+def update_api_key_expiry(
+    key_id: str,
+    payload: ApiKeyExpiryRequest,
+    current: Annotated[
+        CurrentAccount, Depends(require_key_management_session)
+    ],
+    runtime: Annotated[AuthRuntime, Depends(get_auth_runtime)],
+) -> dict[str, object]:
+    try:
+        record = runtime.api_keys.set_expiry(
+            actor_id=current.user.id,
+            key_id=key_id,
+            expires_at=payload.expires_at,
+        )
+    except (
+        AccountPolicyError,
+        ApiKeyNotFoundError,
+        UserNotFoundError,
+        ValueError,
+    ) as exc:
+        raise _error(exc, invalid_status=422) from exc
+    return asdict(record)
 
 
 @router.delete(

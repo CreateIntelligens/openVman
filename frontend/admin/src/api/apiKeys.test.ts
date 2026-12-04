@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createAccountApiKey, listAccountApiKeys, revokeAccountApiKey } from "./apiKeys";
+import { createAccountApiKey, listAccountApiKeys, revokeAccountApiKey, updateAccountApiKeyExpiry } from "./apiKeys";
 
 function response(payload: unknown) {
   return new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -33,6 +33,17 @@ describe("account API key transport", () => {
     expect(fetch).toHaveBeenCalledWith("/api/v1/api-keys", {
       method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ label: "合作服務", expires_at: null }),
+    });
+  });
+
+  it.each([null, "2030-01-01T00:00:00.000Z"])("patches the encoded key ID with expiry %s", async (expiry) => {
+    const metadata = { key_id: "key/name", expires_at: expiry, revoked_at: null };
+    const fetch = vi.fn().mockResolvedValue(response(metadata));
+    vi.stubGlobal("fetch", fetch);
+    expect(await updateAccountApiKeyExpiry("key/name", expiry)).toEqual(metadata);
+    expect(fetch).toHaveBeenCalledWith("/api/v1/api-keys/key%2Fname", {
+      method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ expires_at: expiry }),
     });
   });
 });
