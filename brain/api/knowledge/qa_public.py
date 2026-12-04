@@ -8,18 +8,25 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 from knowledge.qa_csv import extract_image_id
 from knowledge.qa_images import resolve_qa_image_path
 from knowledge.qa_merged import _rows_of
-from knowledge.qa_nodes import get_node, get_node_tree
+from knowledge.qa_nodes import _get_nodes_file_path, get_node, get_node_tree
 
 PUBLIC_PRINCIPAL_TYPES = frozenset({"embed_key"})
 
 _ENTRY_FIELDS = ("question", "full_question", "image_id")
 _ROW_FIELDS = ("index", "q", "a", "img", "url", "image_kind")
+# 算一次要讀過每個分類的 QA 文件（鶴記約 5 秒），每張圖都重算頁面會卡死。
+# 題目樹檔案一改就重算；只改 QA 文件的顯示欄時，最多晚這麼久才生效。
+_IMAGE_CACHE_SECONDS = 60.0
+_image_cache: dict[str, tuple[float, int, frozenset[Path]]] = {}
+_image_cache_lock = threading.Lock()
 
 
 def is_public_principal(principal_type: str) -> bool:
@@ -79,8 +86,7 @@ def public_merged_rows(node_id: str, project_id: str) -> list[dict[str, Any]] | 
     return _shown_rows(node, project_id) if node else None
 
 
-def visible_image_paths(project_id: str) -> set[Path]:
-    """Files that some shown question points at; orphans and hidden-only images stay private."""
+def _compute_visible_image_paths(project_id: str) -> frozenset[Path]:
     image_ids: set[str] = set()
     for node in _walk(public_node_tree(project_id)):
         stored = get_node(node["node_id"], project_id=project_id)
@@ -88,4 +94,30 @@ def visible_image_paths(project_id: str) -> set[Path]:
             if image_id := extract_image_id(row.get("img", "")):
                 image_ids.add(image_id)
     resolved = (resolve_qa_image_path(image_id, project_id) for image_id in image_ids)
-    return {path for path in resolved if path is not None}
+    return frozenset(path for path in resolved if path is not None)
+
+
+def _nodes_signature(project_id: str) -> int:
+    try:
+        return _get_nodes_file_path(project_id).stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def visible_image_paths(project_id: str, *, now: float | None = None) -> frozenset[Path]:
+    """Files that some shown question points at; orphans and hidden-only images stay private."""
+    moment = time.monotonic() if now is None else now
+    signature = _nodes_signature(project_id)
+    with _image_cache_lock:
+        cached = _image_cache.get(project_id)
+        if cached and cached[0] > moment and cached[1] == signature:
+            return cached[2]
+    paths = _compute_visible_image_paths(project_id)
+    with _image_cache_lock:
+        _image_cache[project_id] = (moment + _IMAGE_CACHE_SECONDS, signature, paths)
+    return paths
+
+
+def clear_visible_image_cache() -> None:
+    with _image_cache_lock:
+        _image_cache.clear()

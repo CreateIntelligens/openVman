@@ -831,7 +831,7 @@ session cookie 與 `X-Embed-Key` 時一律以金鑰為準；embed 主體不會�
 | GET | `/api/v1/knowledge/qa/images/{id}` |
 | OPTIONS | 以上路徑的 preflight |
 
-**快速問答只給公開版（2026-12-04）。** 嵌入金鑰讀快速問答時，Backend 照常把專案綁成金鑰的專案並帶 `X-Principal-Type: embed_key` 轉給 Brain；Brain（`knowledge/qa_public.py`）看到這個身分就只回前台會顯示的內容：隱藏的分類連同只掛在它底下的分類、隱藏的題目都拿掉，題目樹只留 `node_id`、`label`、`order`、`child_ids`、`qa_entries`（`question`、`full_question`、`image_id`）、`children`，展開只留 `index`、`q`、`a`、`img`、`url`；隱藏或不存在的分類展開回 404。圖片只給有顯示的題目引用到的檔案，其餘（孤兒圖、只有隱藏題用到的圖）回 404，跟檔案不存在一樣。後台與其他身分照舊拿完整資料。
+**快速問答只給公開版（2026-12-04）。** 嵌入金鑰讀快速問答時，Backend 照常把專案綁成金鑰的專案並帶 `X-Principal-Type: embed_key` 轉給 Brain；Brain（`knowledge/qa_public.py`）看到這個身分就只回前台會顯示的內容：隱藏的分類連同只掛在它底下的分類、隱藏的題目都拿掉，題目樹只留 `node_id`、`label`、`order`、`child_ids`、`qa_entries`（`question`、`full_question`、`image_id`）、`children`，展開只留 `index`、`q`、`a`、`img`、`url`；隱藏或不存在的分類展開回 404。圖片只給有顯示的題目引用到的檔案，其餘（孤兒圖、只有隱藏題用到的圖）回 404，跟檔案不存在一樣。可見圖片清單算一次要讀過所有分類的 QA 文件，所以快取起來：題目樹檔案（`.qa_nodes.json`）一改就重算，只改 QA 文件顯示欄時最多 60 秒後生效。後台與其他身分照舊拿完整資料。
 
 **拒絕與限流狀態碼。** 金鑰不存在或已停用回 401；缺少 `Origin`、`Origin` 不在
 白名單、路徑不在允許清單、client 帶的 `project_id` 與金鑰綁定的專案不同、

@@ -103,7 +103,7 @@ workspace 不存在時，啟動或首次使用會建立 scaffold 與預設模板
 | `knowledge/.qa_image_kinds.json` | QA 圖片是否為 QR code 的判斷結果，回應以 `image_kind` 帶出 |
 | `graphify-out/` | 知識圖譜產物 |
 
-網站嵌入金鑰（Backend 轉來時帶 `X-Principal-Type: embed_key`）讀快速問答只拿到公開版：`GET /knowledge/qa/nodes`、`/nodes/{id}/merged` 不含隱藏的分類與題目、來源檔路徑等編輯欄位，隱藏分類展開回 404；`/knowledge/qa/images/{id}` 只給顯示中的題目引用的圖。過濾在 `knowledge/qa_public.py`，後台照舊拿完整資料。
+網站嵌入金鑰（Backend 轉來時帶 `X-Principal-Type: embed_key`）讀快速問答只拿到公開版：`GET /knowledge/qa/nodes`、`/nodes/{id}/merged` 不含隱藏的分類與題目、來源檔路徑等編輯欄位，隱藏分類展開回 404；`/knowledge/qa/images/{id}` 只給顯示中的題目引用的圖（清單快取 60 秒，題目樹一改就重算）。過濾在 `knowledge/qa_public.py`，後台照舊拿完整資料。
 
 ### 索引規則
 

@@ -31,6 +31,15 @@ _CONTENT = (
 )
 
 
+@pytest.fixture(autouse=True)
+def _fresh_image_cache():
+    from knowledge.qa_public import clear_visible_image_cache
+
+    clear_visible_image_cache()
+    yield
+    clear_visible_image_cache()
+
+
 @pytest.fixture
 def workspace(monkeypatch, tmp_path) -> Path:
     import knowledge.indexer
@@ -138,3 +147,27 @@ def test_embed_reads_images_of_shown_questions_only(client):
 def test_admin_still_reads_every_image(client):
     for name in ("shown.png", "hidden-row.png", "secret-node.png", "orphan.png"):
         assert client.get(f"/brain/knowledge/qa/images/{name}").status_code == 200, name
+
+
+def test_hiding_a_category_closes_its_images_at_once(client):
+    from knowledge import qa_nodes
+
+    assert client.get("/brain/knowledge/qa/images/shown.png", headers=EMBED).status_code == 200
+    qa_nodes.update_node("shown", {"hidden": True})
+
+    # 題目樹檔案變了就重算，不等快取過期。
+    assert client.get("/brain/knowledge/qa/images/shown.png", headers=EMBED).status_code == 404
+
+
+def test_image_list_is_cached_until_it_expires(client, monkeypatch):
+    import knowledge.qa_public as qa_public
+
+    calls = []
+    real = qa_public._compute_visible_image_paths
+    monkeypatch.setattr(qa_public, "_compute_visible_image_paths", lambda pid: calls.append(pid) or real(pid))
+
+    qa_public.visible_image_paths("default", now=1000.0)
+    qa_public.visible_image_paths("default", now=1030.0)
+    assert len(calls) == 1
+    qa_public.visible_image_paths("default", now=1000.0 + qa_public._IMAGE_CACHE_SECONDS + 1)
+    assert len(calls) == 2
