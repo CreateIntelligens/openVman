@@ -384,6 +384,10 @@ ws.send(JSON.stringify(payload));
 
 省略或空白 `provider` 時，依序試：使用者選的引擎 → `ASR_PROVIDER` → 其餘已設定網址或金鑰的引擎（breeze、r2t2、sensevoice、openai；r2t2-dev 與 gemini-live-batch 只在被選或設成 `ASR_PROVIDER` 時排入），並限於帳號授權候選，保留原部署預設的相容例外；既有台語 Breeze 分流維持。沒填網址的不排入。某個引擎連線失敗（`httpx.ConnectError`、`httpx.ConnectTimeout`、`openai.APIConnectionError`）後立刻暫停、逾時或 5xx 連續兩次才暫停（預設 60 秒，`UPSTREAM_BREAKER_COOLDOWN_SECONDS`），背景健康探測判定掛掉的也跳過；時間到由下一個請求再試，成功就解除；4xx 代表機器還在回應，不暫停。每一站依音訊長度有自己的預算，整條鏈有期限（見 6.4）。全部都在暫停中時照樣全部試過一輪，不直接失敗。暫停狀態是每個 worker 各自記在記憶體，重啟就清空。此既有路徑全部失敗可能仍回 HTTP 200、空 `provider` 及「（音訊轉錄失敗）」；client 必須檢查結果。
 
+### Breeze 可疑結果（2026-12-04）
+
+Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`、`hit_token_cap`、`low_logprob`、`high_compression`）、`repaired`、`avg_logprob`、`compression_ratio`、`gen_tokens`。`suspect` 為真時這句當作沒聽清楚，回空字串（前台請使用者重說，不送進對話），log 事件 `breeze_transcript_discarded` 記原因與分數；不換下一個引擎。`repaired`（跳針已被壓縮）不改變判斷：Breeze 校準裡修過又被標可疑的句子壓完只剩殘渣；偶發的小跳針不會被標，照常可用。舊版 Breeze 沒有這些欄位時行為不變。判斷在 `app/gateway/ingestion_audio.breeze_discard_reasons`。
+
 ### 批次引擎 `gemini-live-batch`
 
 畫面上顯示為「Gemini 整段辨識」。ID 裡的 live 指的是它走 Gemini 的 Live API（轉寫模型只開放在 Live API 上），不是邊講邊辨識；ID 是對外參數（請求的 `provider`、`ASR_PROVIDER`、帳號偏好與專案設定都存它），所以不改。

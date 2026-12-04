@@ -194,7 +194,31 @@ async def _transcribe_breeze(file_path: str, trace_id: str, prompt: str = "") ->
         if scratch:
             Path(scratch).unlink(missing_ok=True)
     response.raise_for_status()
-    return collapse_repeated_transcript(str(response.json().get("text", "")).strip())
+    payload = response.json()
+    text = str(payload.get("text", "")).strip()
+    reasons = breeze_discard_reasons(payload)
+    if reasons:
+        # 回空字串：前台與整合方把空結果當「沒聽清楚」請使用者重說，不送進對話。
+        logger.warning(
+            "breeze_transcript_discarded trace_id=%s reasons=%s avg_logprob=%s "
+            "compression_ratio=%s chars=%d",
+            log_safe(trace_id), ",".join(reasons), payload.get("avg_logprob"),
+            payload.get("compression_ratio"), len(text),
+        )
+        return ""
+    return collapse_repeated_transcript(text)
+
+
+def breeze_discard_reasons(payload: dict) -> list[str]:
+    """Breeze 1.6 判定可疑的原因；有就當作沒聽清楚。舊版沒有這些欄位就照用。
+
+    repaired（跳針被壓縮）不改變判斷：Breeze 1538 句校準裡，修過又被標可疑的句子
+    壓完只剩殘渣（「我們去帝君廟那裡絕交」→「唯有」）；偶發的小跳針本來就不會被標，
+    照常可用。
+    """
+    if not payload.get("suspect"):
+        return []
+    return [str(reason) for reason in payload.get("reasons") or []] or ["suspect"]
 
 
 # 太短的片段（「好 好」「對對」）可能真的是這樣講，不收。

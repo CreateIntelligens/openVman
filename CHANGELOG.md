@@ -8,6 +8,8 @@
 
 ### Changed
 
+- **[2026-12-04]** **Breeze 判定可疑的辨識結果當作沒聽清楚**：接上 Breeze 1.6 的 `suspect`／`reasons`。可疑的句子（靜音或噪音幻覺、解碼失控、亂碼、低信心）回空字串，前台請使用者重說，不送進 LLM；`repaired`（跳針被壓縮）不改變判斷：修過又被標可疑的句子壓完多半只剩殘渣，偶發的小跳針本來就不會被標。Breeze 實測正常語音約 1.1% 會被誤擋、幻覺句約 55% 被擋下。舊版 Breeze 沒有這些欄位時不受影響。
+
 - **[2026-12-04]** **網路搜尋、讀網頁與貼網址匯入先停用，撤掉舊的 2md 端點**：舊的三個 2md 端點結果太差，`contracts/two-md-endpoints.json` 改成空清單（重新產生 `brain/api/core/two_md_defaults.py` 與 `contracts/two-md-endpoints.ts`，產生器允許空清單）。Brain 沒設 `URL2MD_BASE_URLS` 時不提供 `search_web`、`read_web_page`（`tools/context.enabled_web_tools` 多判斷一次有沒有端點），帳號權限勾了也一樣。後台的「可用網路搜尋」勾選與知識庫「貼網址，把網頁內容加入知識庫」藏起來，開關集中在 `frontend/admin/src/features.ts`，帳號與金鑰存的權限值不動。正式站與 dev 的 `.env` 同時拿掉 `CRAWLER_PROVIDER_URL`（網頁抓取也走同一個端點）。功能程式都保留，之後換服務設好端點、改回開關即可。
 
 ## [2026-12-03]
