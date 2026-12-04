@@ -284,9 +284,9 @@ location /static/characters/ {
 | `/api/v1/chat/stream` | 同一個回答以 SSE 逐句送出，SDK 的 `ask()` 預設走這條（需 embed key 或 session；事件格式見[串接快速開始](../integration-quickstart.md)）。 |
 | `/api/v1/tts/stream` | 對話模式的語音合成端點，SDK 帶 `format: "pcm16k"` 邊收邊播（需 embed key 或 session）。 |
 | `/v1/audio/speech` | 整句語音合成；部署沒有 `/api/v1/tts/stream` 時 SDK 退回這條（需 embed key 或 session）。 |
-| `GET /api/v1/knowledge/qa/nodes` | 快速問答的題目樹（唯讀，需 embed key 或 session）。embed key 只讀得到它綁定的專案；帶別的 `project_id` 回 403。 |
-| `GET /api/v1/knowledge/qa/nodes/<nodeId>/merged` | 展開一個快速問答節點（唯讀，限金鑰綁定的專案）。 |
-| `GET /api/v1/knowledge/qa/images/<imageId>` | 快速問答與回答附的圖片（唯讀，限金鑰綁定的專案）。`<img src>` 帶不了 `X-Embed-Key`，請用 `fetch` 帶標頭取回後轉成 blob URL；每張圖都計入每分鐘限流與每日配額。 |
+| `GET /api/v1/knowledge/qa/nodes` | 快速問答的題目樹（唯讀，需 embed key 或 session）。embed key 只讀得到它綁定的專案，帶別的 `project_id` 回 403；而且只拿到前台會顯示的分類與題目（隱藏的不回），欄位為 `node_id`、`label`、`order`、`child_ids`、`qa_entries`（`question`、`full_question`、`image_id`）、`children`。 |
+| `GET /api/v1/knowledge/qa/nodes/<nodeId>/merged` | 展開一個快速問答節點（唯讀，限金鑰綁定的專案）。embed key 只拿到顯示中的題目，欄位為 `index`、`q`、`a`、`img`、`url`；隱藏的分類回 404。 |
+| `GET /api/v1/knowledge/qa/images/<imageId>` | 快速問答與回答附的圖片（唯讀，限金鑰綁定的專案；embed key 只讀得到顯示中的題目引用的圖，其餘回 404）。`<img src>` 帶不了 `X-Embed-Key`，請用 `fetch` 帶標頭取回後轉成 blob URL；每張圖都計入每分鐘限流與每日配額。 |
 
 `/api/embed/*`、`/ws/embed/*`、`/embed/avatar`、`/vman-embed.js` 與 `<vman-avatar>` 都不是支援的串接面，且已全數回 404。除上表列出者外，openVman 內部使用的 `/api/v1/*` 其餘端點不屬於 Avatar SDK 公開契約；embed key 也只能存取上表所列路徑。
 

@@ -640,11 +640,11 @@ def test_embed_key_reads_its_own_projects_quick_qa(embed_env, monkeypatch, path)
 
     response = client.get(path, headers=_headers(key.key_id))
 
+    from app.project_ids import canonical_project_id
+
     assert response.status_code == 200
-    # 沒帶專案也一樣：代理把金鑰綁定的專案寫進網址與標頭，Brain 不會退回 default 以外的專案。
-    assert len(seen) == 1
-    query_project, header_project = seen[0]
-    assert query_project == header_project and query_project
+    # 沒帶專案也一樣：代理把金鑰綁定的專案寫進網址與標頭，Brain 不會退回別的專案。
+    assert seen == [(canonical_project_id(key.project_id),) * 2]
 
 
 @pytest.mark.parametrize(

@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
@@ -69,8 +69,14 @@ from knowledge.qa_nodes import (
     update_node,
 )
 
+from knowledge.qa_public import (
+    is_public_principal,
+    public_merged_rows,
+    public_node_tree,
+    visible_image_paths,
+)
 from routes.knowledge import reindex_status, schedule_reindex
-from safety.internal_auth import require_internal_token
+from safety.internal_auth import PRINCIPAL_TYPE_HEADER, require_internal_token
 
 logger = logging.getLogger(__name__)
 
@@ -367,7 +373,10 @@ def _check_qa_sources(node: dict[str, Any], project_id: str) -> None:
 @router.get("/nodes")
 def list_qa_nodes_route(
     project_id: str = "default", vendor: VendorRequest = False,
+    principal_type: str = Header("", alias=PRINCIPAL_TYPE_HEADER, include_in_schema=False),
 ) -> list[dict[str, Any]]:
+    if is_public_principal(principal_type):
+        return public_node_tree(project_id)
     nodes = get_node_tree(project_id)
     return [_vendor_node(node, project_id) for node in nodes] if vendor else nodes
 
@@ -658,7 +667,13 @@ def get_merged_qa_route(
     id: str,
     project_id: str = "default",
     vendor: VendorRequest = False,
+    principal_type: str = Header("", alias=PRINCIPAL_TYPE_HEADER, include_in_schema=False),
 ) -> list[dict[str, Any]]:
+    if is_public_principal(principal_type):
+        rows = public_merged_rows(id, project_id)
+        if rows is None:
+            raise HTTPException(status_code=404, detail=_CATEGORY_NOT_FOUND)
+        return rows
     node = get_node(id, project_id=project_id)
     if not node:
         raise HTTPException(status_code=404, detail=_CATEGORY_NOT_FOUND)
@@ -807,8 +822,12 @@ def _resolve_qa_image(id: str, project_id: str) -> Path:
 @router.get("/images/{id}")
 def get_image_route(
     id: str, project_id: str = "default", vendor: VendorRequest = False,
+    principal_type: str = Header("", alias=PRINCIPAL_TYPE_HEADER, include_in_schema=False),
 ) -> FileResponse:
     path = _resolve_qa_image(id, project_id)
+    if is_public_principal(principal_type) and path not in visible_image_paths(project_id):
+        # 跟找不到同樣回 404，不讓外部猜出哪些檔名存在。
+        raise HTTPException(status_code=404, detail="Image not found")
     if vendor:
         vendor_workspace_path(project_id, f"knowledge/.qa_images/{path.name}", "qa_image")
     media_type = QA_IMAGE_MEDIA_TYPES[path.suffix.lower()]
