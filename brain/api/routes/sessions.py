@@ -29,23 +29,32 @@ router = APIRouter(
 # 兩個數字不同是刻意的——看是為了查問題，下載是把資料帶離系統。
 _HISTORY_MAX_MONTHS = 6
 _EXPORT_MAX_MONTHS = 3
+# 一次查詢的起迄最長幾個月（VH-453）。
+_HISTORY_RANGE_MONTHS = 3
 # 日期以台北時間判斷。用 UTC 會讓早上八點前的「今天」算成昨天，使用者選了
 # 今天卻查不到剛剛的對話。
 _TZ_TAIPEI = timezone(timedelta(hours=8))
 
 
-def _months_ago(months: int, base: datetime | None = None) -> date:
-    """Return the same day-of-month N months back, clamped to month length.
+def _shift_months(day: date, months: int) -> date:
+    """Same day-of-month N months later (negative: earlier), clamped to month length.
 
-    3/31 往回一個月沒有 2/31，取當月最後一天。直接減 30*N 天會讓界線隨月份
-    長度漂移，使用者看到的「半年」會前後差好幾天。
+    3/31 往回一個月沒有 2/31，取當月最後一天。直接加減 30*N 天會讓界線隨月份
+    長度漂移，使用者看到的「半年」「三個月」會前後差好幾天。
     """
-    base = base or datetime.now(_TZ_TAIPEI)
-    year, month = base.year, base.month - months
-    while month <= 0:
-        month += 12
-        year -= 1
-    return date(year, month, min(base.day, calendar.monthrange(year, month)[1]))
+    index = day.year * 12 + day.month - 1 + months
+    year, month = divmod(index, 12)
+    month += 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _today() -> date:
+    return datetime.now(_TZ_TAIPEI).date()
+
+
+def _months_ago(months: int, base: datetime | None = None) -> date:
+    """Return the same day-of-month N months back, clamped to month length."""
+    return _shift_months((base or datetime.now(_TZ_TAIPEI)).date(), -months)
 
 
 # 後台的起訖欄位是日期時間（datetime-local），送來的是 2026-11-27T00:00 或帶秒數；
@@ -96,6 +105,39 @@ def _validate_date_range(
             )
 
 
+def _history_range(date_from: str | None, date_to: str | None) -> tuple[str, str]:
+    """Validated query range for the session list: within 6 months, at most 3 months long.
+
+    VH-453：起迄都要在近半年內，區間最長三個月，前後端都要擋。少給的那一端照
+    「最長三個月」補上，不給就是最近三個月，讓沒帶日期的呼叫端（聊天頁的對話清單、
+    剛打開的對話紀錄頁）照常拿得到資料，又不會一次撈出超過三個月。
+    """
+    _validate_date_range(
+        date_from, date_to,
+        max_months=_HISTORY_MAX_MONTHS,
+        limit_msg="查詢區間限制為近 6 個月內",
+    )
+    today = _today()
+    minimum = _shift_months(today, -_HISTORY_MAX_MONTHS)
+    parsed_from = _parse_boundary(date_from) if date_from else None
+    parsed_to = _parse_boundary(date_to) if date_to else None
+    if parsed_to is not None and (parsed_to < minimum or parsed_to > today):
+        raise HTTPException(status_code=400, detail="查詢區間限制為近 6 個月內")
+    if parsed_from is not None and parsed_from > today:
+        raise HTTPException(status_code=400, detail="查詢區間限制為近 6 個月內")
+    if parsed_from is not None and parsed_to is not None:
+        if parsed_to > _shift_months(parsed_from, _HISTORY_RANGE_MONTHS):
+            raise HTTPException(status_code=400, detail="查詢起迄最長 3 個月")
+        return date_from or "", date_to or ""
+    if parsed_from is not None:
+        end = min(_shift_months(parsed_from, _HISTORY_RANGE_MONTHS), today)
+        return date_from or "", end.isoformat()
+    if parsed_to is not None:
+        start = max(_shift_months(parsed_to, -_HISTORY_RANGE_MONTHS), minimum)
+        return start.isoformat(), date_to or ""
+    return _shift_months(today, -_HISTORY_RANGE_MONTHS).isoformat(), today.isoformat()
+
+
 @router.get("/sessions", summary="列出對話 Session")
 async def list_sessions(
     project_id: str = "default",
@@ -106,11 +148,7 @@ async def list_sessions(
     language: str | None = None,
     vendor: VendorRequest = False,
 ):
-    _validate_date_range(
-        date_from, date_to,
-        max_months=_HISTORY_MAX_MONTHS,
-        limit_msg="查詢區間限制為半年內",
-    )
+    date_from, date_to = _history_range(date_from, date_to)
     try:
         sessions = list_sessions_for_project(
             project_id=project_id,

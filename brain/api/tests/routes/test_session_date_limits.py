@@ -14,7 +14,10 @@ from fastapi import HTTPException
 from routes.sessions import (
     _EXPORT_MAX_MONTHS,
     _HISTORY_MAX_MONTHS,
+    _history_range,
     _months_ago,
+    _shift_months,
+    _today,
     _validate_date_range,
 )
 
@@ -101,3 +104,64 @@ def test_malformed_dates_are_rejected_before_hitting_the_store(bad):
 
     assert caught.value.status_code == 400
     assert "YYYY-MM-DD" in caught.value.detail
+
+
+# ── VH-453：查詢只收近 6 個月、起迄最長 3 個月 ─────────────────
+
+
+def _rejects(date_from, date_to, message):
+    with pytest.raises(HTTPException) as caught:
+        _history_range(date_from, date_to)
+    assert caught.value.status_code == 400
+    assert caught.value.detail == message
+
+
+def test_a_range_within_six_months_and_three_months_long_is_accepted():
+    today = _today()
+    start = _shift_months(today, -3)
+    assert _history_range(start.isoformat(), today.isoformat()) == (
+        start.isoformat(), today.isoformat(),
+    )
+    # 日曆送的是含時分的值，照原樣交給儲存層。
+    assert _history_range(f"{start}T00:00", f"{today}T23:59") == (
+        f"{start}T00:00", f"{today}T23:59",
+    )
+
+
+def test_a_range_longer_than_three_months_is_rejected():
+    today = _today()
+    start = _shift_months(today, -3) - timedelta(days=1)
+    _rejects(start.isoformat(), today.isoformat(), "查詢起迄最長 3 個月")
+
+
+def test_dates_outside_the_last_six_months_are_rejected():
+    today = _today()
+    too_old = _shift_months(today, -6) - timedelta(days=1)
+    _rejects(too_old.isoformat(), None, "查詢區間限制為近 6 個月內")
+    _rejects(None, too_old.isoformat(), "查詢區間限制為近 6 個月內")
+    tomorrow = today + timedelta(days=1)
+    _rejects(None, tomorrow.isoformat(), "查詢區間限制為近 6 個月內")
+    _rejects(tomorrow.isoformat(), None, "查詢區間限制為近 6 個月內")
+
+
+def test_missing_ends_are_filled_to_at_most_three_months():
+    today = _today()
+    assert _history_range(None, None) == (
+        _shift_months(today, -3).isoformat(), today.isoformat(),
+    )
+    start = _shift_months(today, -5)
+    assert _history_range(start.isoformat(), None) == (
+        start.isoformat(), _shift_months(start, 3).isoformat(),
+    )
+    recent = today - timedelta(days=10)
+    assert _history_range(recent.isoformat(), None) == (recent.isoformat(), today.isoformat())
+    end = _shift_months(today, -4)
+    assert _history_range(None, end.isoformat()) == (
+        _shift_months(today, -6).isoformat(), end.isoformat(),
+    )
+
+
+def test_shift_months_moves_both_ways_and_clamps():
+    assert _shift_months(date(2026, 11, 30), 3) == date(2027, 2, 28)
+    assert _shift_months(date(2026, 5, 31), -3) == date(2026, 2, 28)
+    assert _shift_months(date(2026, 1, 15), -1) == date(2025, 12, 15)

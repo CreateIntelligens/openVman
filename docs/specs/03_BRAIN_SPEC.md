@@ -475,7 +475,7 @@ HTTP Chat、SSE 與 Gemini Live 依已驗證的 `X-OpenVMan-Web-Search` 控制 `
 
 #### 13.1 列表、匯出與刪除
 
-* `GET /brain/sessions` 依 `project_id`、`persona_id`、日期（區間限半年內）、關鍵字與 `language` 篩選，回傳 `sessions` 與 `session_count`。
+* `GET /brain/sessions` 依 `project_id`、`persona_id`、日期、關鍵字與 `language` 篩選，回傳 `sessions` 與 `session_count`。日期（`date_from`、`date_to`，`YYYY-MM-DD` 或含時分秒，以台北時間判斷）兩端都要在近 6 個月內、不能晚於今天，起迄最長 3 個月（以日曆月計），違反回 400（「查詢區間限制為近 6 個月內」「查詢起迄最長 3 個月」「結束日期不能早於開始日期」）。少給的一端自動補成最長 3 個月：都不給是最近 3 個月；只給起日，迄日為起日加 3 個月與今天較早者；只給迄日，起日為迄日減 3 個月，但不早於 6 個月前（VH-453）。
 * `GET /brain/sessions/export` 使用同一組篩選，日期區間限近三個月（未給起始日時從三個月前起算），並可用逗號分隔的 `session_ids` 限定單筆或多筆。回應包含 `exported_at`、`project_id`、`persona_id`、`sessions`（session 摘要連同依時間排序且移除內部 metadata 的訊息）、`total_messages` 與 `total_sessions`。帶 `simple=true` 時每則訊息只留 `role`、`content`、`created_at`。外部呼叫一律經 Backend `GET /api/v1/sessions/export` 代理，需要專案的 sessions 編輯權限。
 * `search` 以空白切成多個關鍵字，每個都要出現在該 session 的任一則訊息（不限同一則、不管順序）；比對前兩邊都經 OpenCC `t2s` 轉簡體並轉小寫（SQLite 自訂函式 `search_fold`），所以繁簡與「污／汙」「後台／後臺」這類異體字互通，`%`、`_` 當一般字元。
 * `DELETE /brain/sessions/{id}` 刪除單筆；`POST /brain/sessions/batch-delete` 帶 `{"session_ids": [...]}`（1–500 筆）一次刪除多筆，去重並略過空白，回應 `deleted` 與 `missing` 兩個清單，部分不存在不會讓整批失敗。經 Backend 代理時需要 sessions 的編輯權限。
