@@ -11,6 +11,7 @@ import {
   type SessionSummary,
 } from "../api";
 import { defaultPersona, getPersonaStorageKey } from "../components/chat/helpers";
+import { rangeError, taipeiToday } from "../components/sessions/dateRange";
 import {
   downloadSessionExport,
   type SessionExportScope,
@@ -25,6 +26,25 @@ export const ALL_PERSONAS = "__all__";
 
 // 摘要一次全抓（排序、篩選都在前端），只把畫面切頁；幾百列一次渲染才是慢的地方。
 export const SESSIONS_PAGE_SIZE = 50;
+
+/** 已套用、真的拿去查詢的條件；畫面上的欄位是草稿，按「套用篩選」才寫進這裡（VH-452）。 */
+export interface AppliedSessionFilters {
+  search: string;
+  personaId: string;
+  dateFrom: string;
+  dateTo: string;
+  sortKey: SessionSortKey;
+  language: SessionLanguage | "";
+}
+
+const DEFAULT_FILTERS: AppliedSessionFilters = {
+  search: "",
+  personaId: ALL_PERSONAS,
+  dateFrom: "",
+  dateTo: "",
+  sortKey: "updated_at",
+  language: "",
+};
 
 function getSessionExportScope(sessionIds?: string[]): SessionExportScope {
   if (!sessionIds) {
@@ -66,7 +86,6 @@ export function useSessionBrowser() {
   // 列表讀取失敗另外記：和刪除、匯出的錯誤分開，畫面才能把「讀不到」和「真的沒有」分清楚。
   const [loadError, setLoadError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [sortKey, setSortKey] = useState<SessionSortKey>("updated_at");
@@ -75,35 +94,43 @@ export function useSessionBrowser() {
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [deletingSessions, setDeletingSessions] = useState(false);
   const [simpleExport, setSimpleExport] = useState(false);
+  const [applied, setApplied] = useState<AppliedSessionFilters>(DEFAULT_FILTERS);
 
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedSearchQuery(searchQuery.trim());
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [searchQuery]);
+  const draft: AppliedSessionFilters = {
+    search: searchQuery.trim(),
+    personaId: selectedPersonaId,
+    dateFrom,
+    dateTo,
+    sortKey,
+    language,
+  };
+  const filtersDirty = (Object.keys(draft) as (keyof AppliedSessionFilters)[])
+    .some((key) => draft[key] !== applied[key]);
+  // 起迄超過 3 個月、超出近 6 個月或前後顛倒時不能套用（VH-451）；後端也會再擋。
+  const dateRangeError = rangeError(dateFrom, dateTo, taipeiToday());
 
-  const personaFilter = selectedPersonaId === ALL_PERSONAS
+  const personaFilter = applied.personaId === ALL_PERSONAS
     ? undefined
-    : selectedPersonaId;
+    : applied.personaId;
+  const queryFilters = useMemo(() => ({
+    dateFrom: applied.dateFrom,
+    dateTo: applied.dateTo,
+    search: applied.search,
+    language: applied.language || undefined,
+  }), [applied.dateFrom, applied.dateTo, applied.language, applied.search]);
 
   const loadSessions = useCallback(() => {
     setLoadingSessions(true);
     setLoadError("");
-    fetchSessions(personaFilter, {
-      dateFrom,
-      dateTo,
-      search: debouncedSearchQuery,
-      language: language || undefined,
-    })
+    fetchSessions(personaFilter, queryFilters)
       .then((response) => setSessions(response.sessions ?? []))
       .catch((reason) => setLoadError(errorMessage(reason, "無法載入對話紀錄")))
       .finally(() => setLoadingSessions(false));
-  }, [dateFrom, dateTo, debouncedSearchQuery, language, personaFilter]);
+  }, [personaFilter, queryFilters]);
 
   const sortedSessions = useMemo(
-    () => [...sessions].sort((a, b) => compareSessions(a, b, sortKey)),
-    [sessions, sortKey],
+    () => [...sessions].sort((a, b) => compareSessions(a, b, applied.sortKey)),
+    [sessions, applied.sortKey],
   );
   const pageCount = Math.max(1, Math.ceil(sortedSessions.length / SESSIONS_PAGE_SIZE));
   const currentPage = Math.min(page, pageCount);
@@ -115,23 +142,38 @@ export function useSessionBrowser() {
     [currentPage, sortedSessions],
   );
 
-  // 換了篩選或排序就回第一頁，免得停在一個已經不存在的頁碼。
+  // 套用了新的篩選或排序就回第一頁，免得停在一個已經不存在的頁碼。
   useEffect(() => {
     setPage(1);
-  }, [dateFrom, dateTo, debouncedSearchQuery, language, personaFilter, sortKey]);
+  }, [applied]);
 
+  /** 「套用篩選」或搜尋框按 Enter：把畫面上的條件拿去查詢；條件沒變就重新載入一次。 */
+  const applyFilters = useCallback(() => {
+    if (dateRangeError) return;
+    if (filtersDirty) {
+      setApplied(draft);
+    } else {
+      loadSessions();
+    }
+  }, [dateRangeError, draft, filtersDirty, loadSessions]);
+
+  /** 清除篩選：欄位與查詢一起回到預設，立刻生效；排序不算篩選條件，維持不動。 */
   const resetFilters = useCallback(() => {
     setSearchQuery("");
     setDateFrom("");
     setDateTo("");
     setLanguage("");
     setSelectedPersonaId(ALL_PERSONAS);
+    setApplied((current) => ({ ...DEFAULT_FILTERS, sortKey: current.sortKey }));
   }, []);
 
-  const hasActiveFilters = Boolean(
-    searchQuery || dateFrom || dateTo || language
-      || selectedPersonaId !== ALL_PERSONAS,
+  const hasFilter = (filters: AppliedSessionFilters) => Boolean(
+    filters.search || filters.dateFrom || filters.dateTo || filters.language
+      || filters.personaId !== ALL_PERSONAS,
   );
+  // 列表是照已套用的條件查的；「清除篩選」只要畫面或查詢任一邊有條件就該出現。
+  const hasActiveFilters = hasFilter(applied);
+  const canResetFilters = hasActiveFilters || hasFilter(draft);
 
   const toggleSessionSelection = useCallback((targetSessionId: string) => {
     setSelectedSessionIds((current) => {
@@ -161,12 +203,7 @@ export function useSessionBrowser() {
       try {
         const payload = await fetchSessionExport(
           personaFilter,
-          {
-            dateFrom,
-            dateTo,
-            search: debouncedSearchQuery,
-            language: language || undefined,
-          },
+          queryFilters,
           sessionIds,
           { simple: simpleExport },
         );
@@ -177,7 +214,7 @@ export function useSessionBrowser() {
         setExportingSessions(false);
       }
     },
-    [dateFrom, dateTo, debouncedSearchQuery, language, personaFilter, simpleExport],
+    [personaFilter, queryFilters, simpleExport],
   );
 
   const confirmBulkDelete = useCallback(() => {
@@ -220,6 +257,7 @@ export function useSessionBrowser() {
         if (storedPersonaId
           && available.some((persona) => persona.persona_id === storedPersonaId)) {
           setSelectedPersonaId(storedPersonaId);
+          setApplied((current) => ({ ...current, personaId: storedPersonaId }));
         }
       })
       .catch((reason) => {
@@ -279,6 +317,10 @@ export function useSessionBrowser() {
     language,
     setLanguage,
     hasActiveFilters,
+    canResetFilters,
+    filtersDirty,
+    dateRangeError,
+    applyFilters,
     loadSessions,
     resetFilters,
     toggleSessionSelection,

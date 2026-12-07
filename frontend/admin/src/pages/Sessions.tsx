@@ -2,6 +2,7 @@ import { SESSION_LANGUAGE_LABELS, type SessionLanguage } from "../api";
 import ConfirmModal from "../components/ConfirmModal";
 import { PageHeader } from "../components/app/PageHeader";
 import SessionBackupPanel from "../components/sessions/SessionBackupPanel";
+import SessionDateRangePicker from "../components/sessions/SessionDateRangePicker";
 import { isVendorUser } from "../utils/accountPermissions";
 import { useAuth } from "../context/AuthContext";
 import { useProject } from "../context/ProjectContext";
@@ -95,6 +96,10 @@ export default function Sessions() {
     language,
     setLanguage,
     hasActiveFilters,
+    canResetFilters,
+    filtersDirty,
+    dateRangeError,
+    applyFilters,
     loadSessions,
     resetFilters,
     toggleSessionSelection,
@@ -117,7 +122,7 @@ export default function Sessions() {
     <div className="page-scroll">
       <PageHeader
         title="對話紀錄"
-        subtitle="瀏覽、篩選並匯出歷史對話。時間區間可精確到秒。"
+        subtitle="瀏覽、篩選並匯出歷史對話。時間區間可精確到分鐘。"
         actions={(
           <>
             <label className="flex cursor-pointer items-center gap-2 text-sm text-content-muted">
@@ -162,8 +167,17 @@ export default function Sessions() {
         {account?.role === "root" && <SessionBackupPanel />}
         <section className="card p-5">
           {/* 一個格線排兩列：寬畫面四欄、搜尋占兩欄，起訖時間落在搜尋底下，
-              語言對齊角色、清除篩選對齊排序，上下兩列的欄線才會一致。 */}
-          <div className="grid gap-4 sm:grid-cols-2 sm:items-end xl:grid-cols-4">
+              語言對齊角色、篩選按鈕對齊排序，上下兩列的欄線才會一致。
+              改欄位只改草稿，按「套用篩選」（或在欄位裡按 Enter 送出表單）才查詢。 */}
+          <form
+            role="search"
+            aria-label="篩選對話紀錄"
+            onSubmit={(event) => {
+              event.preventDefault();
+              applyFilters();
+            }}
+            className="grid gap-4 sm:grid-cols-2 sm:items-end xl:grid-cols-4"
+          >
             <label className="flex flex-col gap-1.5 sm:col-span-2">
               <span className="text-xs font-semibold uppercase tracking-[0.08em] text-content-subtle">
                 搜尋內容
@@ -217,30 +231,30 @@ export default function Sessions() {
               />
             </label>
 
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-content-subtle">
-                起始時間
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
+              <span id="session-range-label" className="text-xs font-semibold uppercase tracking-[0.08em] text-content-subtle">
+                起迄時間
               </span>
-              <input
-                type="datetime-local"
-                step="1"
-                value={dateFrom}
-                onChange={(event) => setDateFrom(event.target.value)}
-                className="input"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-content-subtle">
-                結束時間
+              <div role="group" aria-labelledby="session-range-label">
+                <SessionDateRangePicker
+                  from={dateFrom}
+                  to={dateTo}
+                  onChange={(nextFrom, nextTo) => {
+                    setDateFrom(nextFrom);
+                    setDateTo(nextTo);
+                  }}
+                  invalid={Boolean(dateRangeError)}
+                  describedBy="session-range-hint"
+                />
+              </div>
+              <span
+                id="session-range-hint"
+                className={`text-xs ${dateRangeError ? "text-danger" : "text-content-subtle"}`}
+                role={dateRangeError ? "alert" : undefined}
+              >
+                {dateRangeError ?? "只能查近 6 個月內，起迄最長 3 個月；沒選日期時顯示近 3 個月。"}
               </span>
-              <input
-                type="datetime-local"
-                step="1"
-                value={dateTo}
-                onChange={(event) => setDateTo(event.target.value)}
-                className="input"
-              />
-            </label>
+            </div>
             <label className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold uppercase tracking-[0.08em] text-content-subtle">
                 語言
@@ -253,15 +267,34 @@ export default function Sessions() {
               />
               <span className="text-xs text-content-subtle">看使用者最後一句話是哪種語言。</span>
             </label>
-            {hasActiveFilters && (
-              <button type="button" onClick={resetFilters} className="btn btn-ghost justify-self-start">
-                <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">
-                  filter_alt_off
+            <div className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={loadingSessions || Boolean(dateRangeError)}
+                  className="btn btn-primary"
+                >
+                  <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">
+                    filter_alt
+                  </span>
+                  套用篩選
+                </button>
+                {canResetFilters && (
+                  <button type="button" onClick={resetFilters} className="btn btn-ghost">
+                    <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">
+                      filter_alt_off
+                    </span>
+                    清除篩選
+                  </button>
+                )}
+              </div>
+              {filtersDirty && (
+                <span className="text-xs text-content-subtle" role="status">
+                  條件已變更，按「套用篩選」更新列表。
                 </span>
-                清除篩選
-              </button>
-            )}
-          </div>
+              )}
+            </div>
+          </form>
         </section>
 
         {error && (

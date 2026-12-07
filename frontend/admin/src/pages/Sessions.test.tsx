@@ -9,6 +9,7 @@ const browserState = vi.hoisted(() => ({
   toggleAllSessions: vi.fn(),
   setDeleteTarget: vi.fn(),
   resetFilters: vi.fn(),
+  applyFilters: vi.fn(),
   setPage: vi.fn(),
   setBulkDeleteOpen: vi.fn(),
   confirmBulkDelete: vi.fn(),
@@ -39,6 +40,9 @@ const browserState = vi.hoisted(() => ({
     },
   ],
   hasActiveFilters: false,
+  canResetFilters: false,
+  filtersDirty: false,
+  dateRangeError: null as string | null,
 }));
 
 const authState = vi.hoisted(() => ({ role: "admin" }));
@@ -96,6 +100,10 @@ vi.mock("../hooks/useSessionBrowser", async () => {
       language: "" as const,
       setLanguage: vi.fn(),
       hasActiveFilters: browserState.hasActiveFilters,
+      canResetFilters: browserState.canResetFilters,
+      filtersDirty: browserState.filtersDirty,
+      dateRangeError: browserState.dateRangeError,
+      applyFilters: browserState.applyFilters,
       loadSessions: browserState.loadSessions,
       resetFilters: browserState.resetFilters,
       toggleSessionSelection: browserState.toggleSessionSelection,
@@ -112,6 +120,9 @@ describe("Sessions", () => {
     projectState.projectId = "default";
     browserState.selectedSessionIds = new Set();
     browserState.hasActiveFilters = false;
+    browserState.canResetFilters = false;
+    browserState.filtersDirty = false;
+    browserState.dateRangeError = null;
     browserState.bulkDeleteOpen = false;
     browserState.page = 1;
     browserState.pageCount = 1;
@@ -263,8 +274,40 @@ describe("Sessions", () => {
     expect(screen.queryByRole("button", { name: /清除篩選/ })).toBeNull();
     unmount();
 
-    browserState.hasActiveFilters = true;
+    browserState.canResetFilters = true;
     render(<Sessions />);
-    expect(screen.getByRole("button", { name: /清除篩選/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /清除篩選/ }));
+    expect(browserState.resetFilters).toHaveBeenCalledTimes(1);
+    expect(browserState.applyFilters).not.toHaveBeenCalled();
+  });
+
+  it("applies the filters from the button", () => {
+    render(<Sessions />);
+    fireEvent.click(screen.getByRole("button", { name: /套用篩選/ }));
+    expect(browserState.applyFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies the filters when Enter is pressed in the search box", () => {
+    render(<Sessions />);
+    const search = screen.getByPlaceholderText("多個關鍵字用空白分開");
+    fireEvent.submit(search.closest("form")!);
+    expect(browserState.applyFilters).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when the fields differ from the listed results", () => {
+    const { unmount } = render(<Sessions />);
+    expect(screen.queryByText(/條件已變更/)).toBeNull();
+    unmount();
+
+    browserState.filtersDirty = true;
+    render(<Sessions />);
+    expect(screen.getByText(/條件已變更/)).toBeTruthy();
+  });
+
+  it("blocks applying and explains why when the date range is invalid", () => {
+    browserState.dateRangeError = "起迄區間最長 3 個月，請縮短範圍";
+    render(<Sessions />);
+    expect(screen.getByRole("alert").textContent).toBe("起迄區間最長 3 個月，請縮短範圍");
+    expect((screen.getByRole("button", { name: /套用篩選/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
