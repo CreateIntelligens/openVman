@@ -83,7 +83,10 @@ export default function SessionDateRangePicker({
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") closeAndFocusTrigger();
+      if (event.key !== "Escape") return;
+      // 焦點還在日曆裡才送回觸發按鈕；使用者已經 Tab 到別的欄位時只關日曆，不搶焦點。
+      if (rootRef.current?.contains(document.activeElement)) closeAndFocusTrigger();
+      else setOpen(false);
     };
     document.addEventListener("mousedown", handlePointer);
     document.addEventListener("keydown", handleKey);
