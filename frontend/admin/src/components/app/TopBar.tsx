@@ -20,10 +20,14 @@ interface TopBarProps {
   loadingProjects: boolean;
   projectError: string | null;
   theme: "light" | "dark";
+  /** 字級段數，0 起算（VH-447）。 */
+  fontLevel: number;
+  fontLevelCount: number;
   account: AccountProfile;
   onSelectProject: (id: string) => void;
   onRetryProjects: () => void;
   onToggleTheme: () => void;
+  onChangeFontLevel: (level: number) => void;
   onOpenMobileNav: () => void;
   onLogout: () => void;
   onOpenApiKeys: () => void;
@@ -36,10 +40,13 @@ export default function TopBar({
   loadingProjects,
   projectError,
   theme,
+  fontLevel,
+  fontLevelCount,
   account,
   onSelectProject,
   onRetryProjects,
   onToggleTheme,
+  onChangeFontLevel,
   onOpenMobileNav,
   onLogout,
   onOpenApiKeys,
@@ -199,6 +206,37 @@ export default function TopBar({
         >
           <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">logout</span>
           <span>登出</span>
+        </button>
+      </div>
+
+      <div
+        role="group"
+        aria-label="字級"
+        className="flex h-9 shrink-0 items-center rounded-md text-content-muted"
+      >
+        <button
+          type="button"
+          onClick={() => onChangeFontLevel(fontLevel - 1)}
+          disabled={fontLevel <= 0}
+          title="縮小字級"
+          aria-label="縮小字級"
+          className="flex h-9 w-8 items-center justify-center rounded-md transition-colors hover:bg-surface-sunken hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
+        >
+          <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">text_decrease</span>
+        </button>
+        <span className="min-w-[3.25rem] text-center text-xs tabular-nums" aria-live="polite">
+          <span className="sr-only">目前字級 </span>
+          {fontLevel + 1} / {fontLevelCount}
+        </span>
+        <button
+          type="button"
+          onClick={() => onChangeFontLevel(fontLevel + 1)}
+          disabled={fontLevel >= fontLevelCount - 1}
+          title="放大字級"
+          aria-label="放大字級"
+          className="flex h-9 w-8 items-center justify-center rounded-md transition-colors hover:bg-surface-sunken hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
+        >
+          <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">text_increase</span>
         </button>
       </div>
 

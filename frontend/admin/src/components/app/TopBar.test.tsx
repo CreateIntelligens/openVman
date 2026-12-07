@@ -24,6 +24,9 @@ function renderTopBar(overrides: Partial<Parameters<typeof TopBar>[0]> = {}) {
       loadingProjects={false}
       projectError={null}
       theme="light"
+      fontLevel={0}
+      fontLevelCount={5}
+      onChangeFontLevel={vi.fn()}
       account={account}
       onSelectProject={vi.fn()}
       onRetryProjects={vi.fn()}
@@ -39,6 +42,30 @@ function renderTopBar(overrides: Partial<Parameters<typeof TopBar>[0]> = {}) {
 function isBefore(first: HTMLElement, second: HTMLElement): boolean {
   return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
+
+describe("TopBar font size (VH-447)", () => {
+  it("steps the font size up and down and shows the current step", () => {
+    const onChangeFontLevel = vi.fn();
+    renderTopBar({ fontLevel: 2, onChangeFontLevel });
+    const group = screen.getByRole("group", { name: "字級" });
+    expect(group.textContent).toContain("3 / 5");
+
+    fireEvent.click(within(group).getByRole("button", { name: "放大字級" }));
+    expect(onChangeFontLevel).toHaveBeenLastCalledWith(3);
+    fireEvent.click(within(group).getByRole("button", { name: "縮小字級" }));
+    expect(onChangeFontLevel).toHaveBeenLastCalledWith(1);
+  });
+
+  it("disables shrinking at the original size and growing at the largest step", () => {
+    const { unmount } = renderTopBar({ fontLevel: 0 });
+    expect((screen.getByRole("button", { name: "縮小字級" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "放大字級" }) as HTMLButtonElement).disabled).toBe(false);
+    unmount();
+
+    renderTopBar({ fontLevel: 4 });
+    expect((screen.getByRole("button", { name: "放大字級" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
 
 describe("TopBar", () => {
   it("puts the project switcher first and the account controls on the right", () => {
