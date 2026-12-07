@@ -456,7 +456,8 @@ export default function QuestionBank({
             </div>
             <div className="flex flex-wrap gap-2">
               {category && <button type="button" className="btn btn-ghost" onClick={onAllCategories}>查看全部分類</button>}
-              <button type="button" className="btn btn-ghost" onClick={onCreate} disabled={!currentOptions.length || busy}>新增一題</button>
+              <button type="button" className="btn btn-ghost" onClick={onCreate} disabled={!currentOptions.length || busy}
+                data-keeps-question-editor="">新增一題</button>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -522,7 +523,7 @@ export default function QuestionBank({
                 {!language && <th role="columnheader" scope="col" className="sr-only cq-md:not-sr-only">語言</th>}
               </tr>
             </thead>
-            <tbody role="rowgroup" className="block divide-y divide-border">
+            <tbody role="rowgroup" className="block divide-y divide-border" data-keeps-question-editor="">
               {visible.map((row) => {
                 const rowCategory = categoryFor(row);
                 const closure = categoryClosure(rowCategory);
