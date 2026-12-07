@@ -615,6 +615,73 @@ describe("題目編輯與未儲存的變更", () => {
   });
 });
 
+describe("編輯面板收起（VH-448）", () => {
+  const panelHeading = (name: string) => screen.queryByRole("heading", { name });
+  const clickOutside = () => fireEvent.pointerDown(document.body);
+
+  it("右上角是 × 圖示按鈕，沒改過時按下直接收起", async () => {
+    await openQuestionA();
+    const close = within(editor()).getByRole("button", { name: "關閉" });
+    expect(close.textContent).toBe("close");
+    fireEvent.click(close);
+    await waitFor(() => expect(panelHeading("編輯題目")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("沒改過時點面板外面直接收起", async () => {
+    await openQuestionA();
+    clickOutside();
+    await waitFor(() => expect(panelHeading("編輯題目")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("改過時點外面先詢問，取消保留草稿，捨棄才收起", async () => {
+    fireEvent.change(await openQuestionA(), { target: { value: "改過的甲一" } });
+
+    clickOutside();
+    expect(within(await screen.findByRole("dialog")).getByText("尚有未儲存的變更")).toBeTruthy();
+    // 在確認視窗裡按，不算點面板外面。
+    fireEvent.pointerDown(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
+    await chooseInDialog("取消");
+    expect(screen.getByDisplayValue("改過的甲一")).toBeTruthy();
+
+    clickOutside();
+    await chooseInDialog("捨棄並離開");
+    await waitFor(() => expect(panelHeading("編輯題目")).toBeNull());
+  });
+
+  it("在面板裡、題目清單上按不會收起，點另一題照常切換", async () => {
+    await openQuestionA();
+    fireEvent.pointerDown(within(editor()).getByRole("button", { name: "儲存" }));
+    fireEvent.pointerDown(rowButton("甲二"));
+    expect(panelHeading("編輯題目")).toBeTruthy();
+
+    fireEvent.click(rowButton("甲二"));
+    expect(await screen.findByDisplayValue("甲二")).toBeTruthy();
+  });
+
+  it("新增題目的面板也適用：空白直接收起，填了內容先詢問", async () => {
+    await openPage();
+    fireEvent.click(inTree("分類甲"));
+    await screen.findByRole("heading", { name: "分類甲" });
+
+    const create = screen.getByRole("button", { name: "新增一題" });
+    fireEvent.pointerDown(create);
+    fireEvent.click(create);
+    await screen.findByRole("heading", { name: "新增題目" });
+    clickOutside();
+    await waitFor(() => expect(panelHeading("新增題目")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "新增一題" }));
+    const panel = await screen.findByRole("complementary", { name: "新增題目" });
+    fireEvent.change(within(panel).getByRole("textbox", { name: "問題" }), { target: { value: "新的問題" } });
+    clickOutside();
+    await chooseInDialog("捨棄並離開");
+    await waitFor(() => expect(panelHeading("新增題目")).toBeNull());
+  });
+});
+
 describe("搜尋直達", () => {
   it("可搜尋答案並打開指定題目，畫面焦點移到編輯面板", async () => {
     await openPage();

@@ -48,6 +48,7 @@ import {
 } from "./context/NavigationGuardContext";
 import { ProjectProvider, useProject } from "./context/ProjectContext";
 import { ThemeProvider, useTheme } from "./context/ThemeContext";
+import { FONT_SCALES, FontSizeProvider, useFontSize } from "./context/FontSizeContext";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { useNavigationGroups } from "./hooks/useNavigationGroups";
 import { canOpenAccountKeys, isVendorUser } from "./utils/accountPermissions";
@@ -95,6 +96,7 @@ function AppContent() {
     refreshProjects,
   } = useProject();
   const { theme, toggleTheme } = useTheme();
+  const { level: fontLevel, setLevel: setFontLevel } = useFontSize();
   const { hasUnsavedChanges, requestNavigation } = useNavigationGuard();
   const currentUrlRef = useRef(
     buildAdminPath(route.tab, projectId, route.subView),
@@ -270,10 +272,13 @@ function AppContent() {
             loadingProjects={loadingProjects}
             projectError={projectError}
             theme={theme}
+            fontLevel={fontLevel}
+            fontLevelCount={FONT_SCALES.length}
             account={account!}
             onSelectProject={switchProject}
             onRetryProjects={() => void refreshProjects()}
             onToggleTheme={toggleTheme}
+            onChangeFontLevel={setFontLevel}
             onOpenMobileNav={() => setMobileNavOpen(true)}
             onLogout={() => void logout()}
             onOpenApiKeys={() => switchTab("Access", "api-keys")}
@@ -291,6 +296,9 @@ function AppContent() {
             onOpenApiKeys={() => switchTab("Access", "api-keys")}
             collapsedGroups={collapsedGroups}
             onToggleGroup={toggleGroup}
+            fontLevel={fontLevel}
+            fontLevelCount={FONT_SCALES.length}
+            onChangeFontLevel={setFontLevel}
             username={account!.username}
             onLogout={() => void logout()}
           />
@@ -365,11 +373,13 @@ function ProjectGate() {
 function AuthenticatedApp() {
   return (
     <ThemeProvider>
-      <BackendHealthProvider>
-        <ProjectProvider>
-          <ProjectGate />
-        </ProjectProvider>
-      </BackendHealthProvider>
+      <FontSizeProvider>
+        <BackendHealthProvider>
+          <ProjectProvider>
+            <ProjectGate />
+          </ProjectProvider>
+        </BackendHealthProvider>
+      </FontSizeProvider>
     </ThemeProvider>
   );
 }

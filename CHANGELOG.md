@@ -4,9 +4,14 @@
 
 ### Added
 
+- **[2026-12-07]** **後台可調整字級，五段（VH-447）**：頁首右上角新增 `A−`／`A+` 按鈕與目前段數（手機頁首放不下，改放在導覽抽屜底部），整個後台各頁的字（連同間距）依段數等比放大：100%、112.5%、125%、137.5%、150%，第 1 段是原本大小。調的是根元素字級（`context/FontSizeContext.tsx`），選擇記在使用者自己的瀏覽器、依帳號分開，切換頁面或重新開啟都會維持；登出後登入頁恢復原本大小。
+
+- **[2026-12-07]** **正式站改用 `scripts/deploy-prod.sh` 依 digest 換版，watchtower 停用**：腳本確認指定 commit（預設 `origin/main` 最新）在 `main` 上的 CI 全部通過，再用 CI 打的 commit SHA tag 向 GHCR 解析 7 個 image 的 digest，只重建跟正在跑的容器不同的服務；新 image 帶 `/payload.sh` 或 layer 提到 payload 就拒絕，依序重建並等健康檢查，失敗就還原 `docker-compose.override.yml` 並把已換的服務退回。`--dry-run` 只列計畫，`--sha` 指定版本（也用來退版）。watchtower 只看 `:latest` 是否改變，2026-12-05 入侵時被掉包的 image 就是這樣上線的。只能在正式站那份 checkout 執行，compose 檔要跟目標 commit 一樣；每換一個服務也從 admin 入口確認 `/api/v1/health` 與 `/admin/` 回 200；失敗或途中被中斷時，動過的服務退回部署前正在跑的 digest；watchtower 在 override 裡放進沒人啟用的 profile。`tests/test_deploy_prod.py` 用假的 docker／gh／curl 測重建、退回、中斷與拒絕部署。部署手冊「日常更新」、README 與 AGENTS.md（dev → main 改用 PR 後的同步方式）一併更新。
 - **[2026-12-07]** **後台加上分頁小圖示（favicon）**：`frontend/admin/public/favicon.svg` 用側欄 logo 的 Material Symbols「neurology」圖示（陶土橘配淺底），`index.html` 以 `<link rel="icon">` 引用，瀏覽器分頁不再是空白圖示，也不再對 `/favicon.ico` 發出 404。
 
 ### Changed
+
+- **[2026-12-07]** **知識庫題目面板可用 × 或點外面收起（VH-448）**：「新增題目」「編輯題目」面板右上角的「關閉」文字改成 × 圖示按鈕，點面板以外的地方也會收起。面板有未儲存的內容時，收起前先跳「尚有未儲存的變更」確認（沿用原本的 navigation guard），沒輸入內容就直接收起。點題目清單、「新增一題」或題目搜尋結果照舊是切換到那一題，不算點外面。
 
 - **[2026-12-07]** **對話紀錄的起迄時間改用日曆選擇（VH-451）**：後台「對話紀錄」頁原本兩個瀏覽器內建的日期時間框（含秒）改成一個日曆區間選擇器（`components/sessions/SessionDateRangePicker.tsx`）。連點兩天選出區間，可另外調時分、不含秒；沒調時分時起日 00:00、迄日 23:59。只能點近 6 個月內、不晚於今天的日子（以台北時間算），附「今天」「近 7 天」「近 30 天」快速選項。起迄超過 3 個月、前後顛倒時在欄位下方說明原因，「套用篩選」與 Enter 都不會送出；規則與後端 VH-453 的驗證相同，後端仍會再擋。
 
@@ -15,6 +20,8 @@
 - **[2026-12-07]** **後台輸入框提示字改深（VH-450）**：知識庫等畫面的提示字太淺看不清楚。`contracts/frontend-theme.css` 新增固定色 `--ov-color-content-placeholder`（淺色 `98 93 84`、深色 `156 149 139`，比原本的 `content-subtle` 深），後台 `index.css` 讓所有 `input`／`textarea` 的提示字預設用這個顏色（取代 Tailwind 預設的淺灰 `#9ca3af`），原本寫 `placeholder:text-content-subtle` 的欄位改成 `placeholder:text-content-placeholder`。只改顏色，不提供使用者自選。
 
 ### Fixed
+
+- **[2026-12-07]** **對話紀錄日曆按 Esc 不再搶走其他欄位的焦點**：日曆開著時用 Tab 移到別的篩選欄位再按 Esc，原本焦點會被拉回「起迄時間」欄位；現在只有焦點還在日曆裡時才送回欄位，焦點在外面時只關日曆、焦點留在原處。
 
 - **[2026-12-07]** **知識庫題庫表格在窄畫面不再擠成一個字一行**：表格原本看「視窗」寬度（`md:`）決定要不要排成多欄，但它放在側欄與分類樹旁邊，視窗夠寬時表格本身可能只有三百多 px，固定寬度的欄位把「問題」「答案」擠到幾乎沒有寬度（筆電小螢幕、視窗沒開滿或開著 DevTools 都會遇到）。改成看表格本身的寬度：`tailwind.config.js` 新增 `cq-md:` 變體（container 至少 48rem），表格設為 container，不夠寬時改用一題一張卡的排版。
 
