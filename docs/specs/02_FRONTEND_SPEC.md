@@ -490,6 +490,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 * 頁面標題與副標題使用 `page-title`／`page-subtitle`，按鈕與輸入欄位使用 `btn`／`input`。`tailwind.config.js` 與 `src/index.css` 將語意色（`primary`、`surface`、`danger` 等）以 `R G B` 三通道暴露，讓 Tailwind 透明度修飾符（如 `bg-primary/20`）正確運算。手機頁面內距為 `p-4`，側欄在 `md` 以下隱藏並以導覽抽屜開啟。
 * 前台與後台不共用 Tailwind；兩者的色彩 token 都取自 `contracts/frontend-theme.css`。
 * 後台輸入框提示字（`input`／`textarea` 的 placeholder）一律用固定色 `content-placeholder`（`--ov-color-content-placeholder`），比 `content-subtle` 深，不用 Tailwind 預設淺灰；需要寫 Tailwind class 時用 `placeholder:text-content-placeholder`。
+* 放在側欄或分割面板裡的表格，排版要看面板本身的寬度而不是視窗寬度：把外層設成 `[container-type:inline-size]`，再用 `tailwind.config.js` 的 `cq-md:` 變體（container 至少 48rem）切換多欄排版。知識庫題庫表格就是這樣做的。
 
 ### 13. Avatar SDK（frontend/avatar-sdk）
 

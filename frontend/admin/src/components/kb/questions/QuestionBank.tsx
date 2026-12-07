@@ -49,8 +49,10 @@ interface Props {
 
 const PAGE_SIZE = 100;
 const HEADER = ["勾選", "排序", "顯示", "問題", "答案", "圖片", "圖片類型"];
-const GRID = "md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem]";
-const ALL_LANGUAGES_GRID = "md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem_4.3rem]";
+// 表格本身（container）夠寬才排成多欄，不夠寬就是一題一張卡；看的是表格寬度不是視窗寬度，
+// 開著側欄、分類樹或 DevTools 時問題與答案才不會被擠成一個字一行。
+const GRID = "cq-md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem]";
+const ALL_LANGUAGES_GRID = "cq-md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem_4.3rem]";
 const CONTROL = "rounded-md px-1 py-0.5 text-content-muted hover:bg-surface-sunken hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40";
 
 type QuestionRemoval = { items: QaQuestionRow[]; category?: string; scopeChanged?: boolean };
@@ -506,18 +508,18 @@ export default function QuestionBank({
           {error && <p role="alert" className="text-sm text-danger">讀不到最新的題目。<button type="button" className="btn btn-ghost" onClick={() => void onRefresh()}>再試一次</button></p>}
         </div>
         {visible.length ? (
-          <table role="table" aria-label="題庫表格" aria-busy={busy} className="block w-full">
+          <table role="table" aria-label="題庫表格" aria-busy={busy} className="block w-full [container-type:inline-size]">
             <thead role="rowgroup" className="block">
-              <tr role="row" className={`flex flex-wrap gap-2 border-b border-border bg-surface-sunken px-4 py-2 text-xs font-medium text-content-muted md:grid md:items-start md:gap-x-2 ${language ? GRID : ALL_LANGUAGES_GRID}`}>
+              <tr role="row" className={`flex flex-wrap gap-2 border-b border-border bg-surface-sunken px-4 py-2 text-xs font-medium text-content-muted cq-md:grid cq-md:items-start cq-md:gap-x-2 ${language ? GRID : ALL_LANGUAGES_GRID}`}>
                 {HEADER.map((title, index) => (
-                  <th role="columnheader" scope="col" key={title} className={index === 0 ? "flex items-center gap-2" : "sr-only md:not-sr-only"}>
+                  <th role="columnheader" scope="col" key={title} className={index === 0 ? "flex items-center gap-2" : "sr-only cq-md:not-sr-only"}>
                     {index === 0 && <input type="checkbox" aria-label="勾選目前顯示的題目" className="accent-primary" disabled={busy}
                       checked={chosenVisible === visible.length} ref={(element) => { if (element) element.indeterminate = chosenVisible > 0 && chosenVisible < visible.length; }}
                       onChange={(event) => select(visible.map((row) => row.id), event.target.checked)} />}
-                    {index === 0 ? <span className="md:sr-only">全選這一頁</span> : title}
+                    {index === 0 ? <span className="cq-md:sr-only">全選這一頁</span> : title}
                   </th>
                 ))}
-                {!language && <th role="columnheader" scope="col" className="sr-only md:not-sr-only">語言</th>}
+                {!language && <th role="columnheader" scope="col" className="sr-only cq-md:not-sr-only">語言</th>}
               </tr>
             </thead>
             <tbody role="rowgroup" className="block divide-y divide-border">
@@ -530,7 +532,7 @@ export default function QuestionBank({
                 const isOpen = open?.row?.id === row.id;
                 const kind = row.image_kind ?? "";
                 return (
-                  <tr key={row.id} role="row" className={`grid min-w-0 grid-cols-[auto_1fr_auto] gap-2 px-4 py-3 text-sm md:grid md:items-start md:gap-x-2 ${language ? GRID : ALL_LANGUAGES_GRID} ${closure ? "bg-surface-sunken text-content-muted" : ""} ${isOpen ? "ring-1 ring-inset ring-primary/40" : ""}`}
+                  <tr key={row.id} role="row" className={`grid min-w-0 grid-cols-[auto_1fr_auto] gap-2 px-4 py-3 text-sm cq-md:grid cq-md:items-start cq-md:gap-x-2 ${language ? GRID : ALL_LANGUAGES_GRID} ${closure ? "bg-surface-sunken text-content-muted" : ""} ${isOpen ? "ring-1 ring-inset ring-primary/40" : ""}`}
                     onClick={(event) => {
                       if (!(event.target as HTMLElement).closest("button,input,a,select")) onOpen(row, rowCategory);
                     }}
@@ -566,9 +568,9 @@ export default function QuestionBank({
                           const hidden = !event.target.checked;
                           changeQuestions([row], () => void mutate(() => setQuestionVisibility(api, row, rowCategory, hidden), "已更新前台顯示。"));
                         }} />
-                      <span className="text-xs md:sr-only">前台顯示</span>
+                      <span className="text-xs cq-md:sr-only">前台顯示</span>
                     </td>
-                    <td role="cell" className="col-span-3 min-w-0 [overflow-wrap:anywhere] md:col-span-1">
+                    <td role="cell" className="col-span-3 min-w-0 [overflow-wrap:anywhere] cq-md:col-span-1">
                       <button type="button" onClick={() => onOpen(row, rowCategory)}
                         className="font-medium text-content hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">{row.question}</button>
                       <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs text-content-muted">
@@ -582,14 +584,14 @@ export default function QuestionBank({
                         {!vendor && row.source.kind === "file" && <span>{row.source.label || fileNameOf(row.source.path)}</span>}
                       </div>
                     </td>
-                    <td role="cell" className="col-span-3 min-w-0 text-content-muted [overflow-wrap:anywhere] md:col-span-1">
-                      <span className="font-medium md:sr-only">答案 </span><span className="line-clamp-3 whitespace-pre-wrap">{row.answer || "—"}</span>
+                    <td role="cell" className="col-span-3 min-w-0 text-content-muted [overflow-wrap:anywhere] cq-md:col-span-1">
+                      <span className="font-medium cq-md:sr-only">答案 </span><span className="line-clamp-3 whitespace-pre-wrap">{row.answer || "—"}</span>
                     </td>
                     <td role="cell">
                       {row.image ? <QaImagePreview imageId={row.image} alt={`${row.question}的圖片`} compact /> : <span className="text-content-subtle">—</span>}
                     </td>
                     <td role="cell" className="text-xs text-content-muted">
-                      <span className="md:sr-only">圖片類型 </span>{row.image ? IMAGE_KIND_LABELS[kind] : "—"}
+                      <span className="cq-md:sr-only">圖片類型 </span>{row.image ? IMAGE_KIND_LABELS[kind] : "—"}
                     </td>
                     {!language && <td role="cell" className="break-words text-xs text-content-muted">{languageLabel(languageKey(row))}</td>}
                   </tr>

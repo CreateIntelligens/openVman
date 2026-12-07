@@ -1,3 +1,5 @@
+import plugin from "tailwindcss/plugin";
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
@@ -80,5 +82,12 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // 依「容器」寬度切換排版：`cq-md:` 在最近的 container（`[container-type:inline-size]`）
+    // 至少 48rem 寬時生效。放在側欄、分類樹旁邊的表格不能看視窗寬度（md:），
+    // 視窗夠寬、表格本身卻很窄時，固定寬度的欄位會把問題、答案擠成一個字一行。
+    plugin(({ addVariant }) => {
+      addVariant("cq-md", "@container (min-width: 48rem)");
+    }),
+  ],
 };
