@@ -296,6 +296,9 @@ function AppContent() {
             onOpenApiKeys={() => switchTab("Access", "api-keys")}
             collapsedGroups={collapsedGroups}
             onToggleGroup={toggleGroup}
+            fontLevel={fontLevel}
+            fontLevelCount={FONT_SCALES.length}
+            onChangeFontLevel={setFontLevel}
             username={account!.username}
             onLogout={() => void logout()}
           />

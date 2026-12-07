@@ -490,7 +490,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 * 對話紀錄（`/admin/sessions`）提供跨角色瀏覽、文字與時間區間篩選、排序、批次選取、匯出與刪除。起迄時間用 `SessionDateRangePicker` 日曆選擇：連點兩天選區間，可另調時分（不含秒），沒調時分時起日 00:00、迄日 23:59；只能點近 6 個月內、不晚於今天（台北時間）的日子，附「今天」「近 7 天」「近 30 天」快速選項，按「完成」或在日曆裡按 Esc 關閉後焦點回到欄位（焦點已移到日曆外時按 Esc 只關日曆、不搶焦點）；起迄超過 3 個月或前後顛倒時顯示原因並停用「套用篩選」，規則與 Brain `GET /brain/sessions` 的驗證（VH-453）一致，沒選日期時後端回近 3 個月。篩選欄位（搜尋內容、角色、排序、起迄時間、語言）只是草稿，按「套用篩選」或在欄位裡按 Enter 才重新查詢，列表與「匯出篩選結果」都照已套用的條件；欄位和列表不一致時提示尚未套用，「清除篩選」立刻把欄位與查詢一起重設（排序不變）。匯出由 Backend 驗證專案讀取權限後交由 Brain 組裝，不從前端逐筆抓取；從紀錄列開啟 Chat 時以一次性網址參數還原角色與 session，消費後立即移除。
 * 頁面標題與副標題使用 `page-title`／`page-subtitle`，按鈕與輸入欄位使用 `btn`／`input`。`tailwind.config.js` 與 `src/index.css` 將語意色（`primary`、`surface`、`danger` 等）以 `R G B` 三通道暴露，讓 Tailwind 透明度修飾符（如 `bg-primary/20`）正確運算。手機頁面內距為 `p-4`，側欄在 `md` 以下隱藏並以導覽抽屜開啟。
 * 前台與後台不共用 Tailwind；兩者的色彩 token 都取自 `contracts/frontend-theme.css`。
-* 後台頁首右上角有字級控制（`A−`／`A+` 與「第幾段／5」），五段依序是根字級的 100%、112.5%、125%、137.5%、150%，第 1 段是原本大小。由 `context/FontSizeContext.tsx` 設在 `html` 的 `font-size`，後台的字與間距都用 rem，所以每一頁一起等比放大；選擇存在這個瀏覽器、依帳號分開（`scopedStorage` 的 `admin-font-size`，跟深淺色同一套），登出回登入頁時恢復原本大小。
+* 後台頁首右上角有字級控制（`A−`／`A+` 與「第幾段／5」；手機寬度頁首放不下，改放在導覽抽屜底部、帳號名稱上方），五段依序是根字級的 100%、112.5%、125%、137.5%、150%，第 1 段是原本大小。由 `context/FontSizeContext.tsx` 設在 `html` 的 `font-size`，後台的字與間距都用 rem，所以每一頁一起等比放大；選擇存在這個瀏覽器、依帳號分開（`scopedStorage` 的 `admin-font-size`，跟深淺色同一套），登出回登入頁時恢復原本大小。
 * 後台輸入框提示字（`input`／`textarea` 的 placeholder）一律用固定色 `content-placeholder`（`--ov-color-content-placeholder`），比 `content-subtle` 深，不用 Tailwind 預設淺灰；需要寫 Tailwind class 時用 `placeholder:text-content-placeholder`。
 * 放在側欄或分割面板裡的表格，排版要看面板本身的寬度而不是視窗寬度：把外層設成 `[container-type:inline-size]`，再用 `tailwind.config.js` 的 `cq-md:` 變體（container 至少 48rem）切換多欄排版。知識庫題庫表格就是這樣做的。
 

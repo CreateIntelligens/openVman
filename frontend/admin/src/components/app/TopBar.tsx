@@ -209,36 +209,13 @@ export default function TopBar({
         </button>
       </div>
 
-      <div
-        role="group"
-        aria-label="字級"
-        className="flex h-9 shrink-0 items-center rounded-md text-content-muted"
-      >
-        <button
-          type="button"
-          onClick={() => onChangeFontLevel(fontLevel - 1)}
-          disabled={fontLevel <= 0}
-          title="縮小字級"
-          aria-label="縮小字級"
-          className="flex h-9 w-8 items-center justify-center rounded-md transition-colors hover:bg-surface-sunken hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">text_decrease</span>
-        </button>
-        <span className="min-w-[3.25rem] text-center text-xs tabular-nums" aria-live="polite">
-          <span className="sr-only">目前字級 </span>
-          {fontLevel + 1} / {fontLevelCount}
-        </span>
-        <button
-          type="button"
-          onClick={() => onChangeFontLevel(fontLevel + 1)}
-          disabled={fontLevel >= fontLevelCount - 1}
-          title="放大字級"
-          aria-label="放大字級"
-          className="flex h-9 w-8 items-center justify-center rounded-md transition-colors hover:bg-surface-sunken hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
-        >
-          <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">text_increase</span>
-        </button>
-      </div>
+      {/* 手機的頁首放不下，字級改放在導覽抽屜底部（MobileNavDrawer）。 */}
+      <FontSizeControl
+        level={fontLevel}
+        count={fontLevelCount}
+        onChange={onChangeFontLevel}
+        className="hidden md:flex"
+      />
 
       <button
         type="button"
@@ -256,6 +233,48 @@ export default function TopBar({
   );
 }
 
+interface FontSizeControlProps {
+  level: number;
+  count: number;
+  onChange: (level: number) => void;
+  className?: string;
+}
+
+function FontSizeControl({ level, count, onChange, className = "flex" }: FontSizeControlProps) {
+  return (
+    <div
+      role="group"
+      aria-label="字級"
+      className={`${className} h-9 shrink-0 items-center rounded-md text-content-muted`}
+    >
+      <button
+        type="button"
+        onClick={() => onChange(level - 1)}
+        disabled={level <= 0}
+        title="縮小字級"
+        aria-label="縮小字級"
+        className="flex h-9 w-8 items-center justify-center rounded-md transition-colors hover:bg-surface-sunken hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
+      >
+        <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">text_decrease</span>
+      </button>
+      <span className="min-w-[3.25rem] text-center text-xs tabular-nums" aria-live="polite">
+        <span className="sr-only">目前字級 </span>
+        {level + 1} / {count}
+      </span>
+      <button
+        type="button"
+        onClick={() => onChange(level + 1)}
+        disabled={level >= count - 1}
+        title="放大字級"
+        aria-label="放大字級"
+        className="flex h-9 w-8 items-center justify-center rounded-md transition-colors hover:bg-surface-sunken hover:text-content disabled:opacity-40 disabled:hover:bg-transparent"
+      >
+        <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">text_increase</span>
+      </button>
+    </div>
+  );
+}
+
 interface MobileNavDrawerProps {
   open: boolean;
   active: Tab;
@@ -270,6 +289,9 @@ interface MobileNavDrawerProps {
   onLogout: () => void;
   collapsedGroups: CollapsedGroups;
   onToggleGroup: (group: NavigationGroup) => void;
+  fontLevel: number;
+  fontLevelCount: number;
+  onChangeFontLevel: (level: number) => void;
 }
 
 export function MobileNavDrawer({
@@ -286,6 +308,9 @@ export function MobileNavDrawer({
   onLogout,
   collapsedGroups,
   onToggleGroup,
+  fontLevel,
+  fontLevelCount,
+  onChangeFontLevel,
 }: MobileNavDrawerProps) {
   const drawerRef = useRef<HTMLElement>(null);
 
@@ -370,6 +395,10 @@ export function MobileNavDrawer({
           ))}
         </div>
         <div className="border-t border-border p-3">
+          <div className="mb-2 flex items-center justify-between gap-2 px-2">
+            <span className="text-xs text-content-subtle">字級</span>
+            <FontSizeControl level={fontLevel} count={fontLevelCount} onChange={onChangeFontLevel} />
+          </div>
           <div className="mb-2 truncate px-2 text-xs text-content-subtle">{username}</div>
           {canManageApiKeys && (
             <button

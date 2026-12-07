@@ -65,6 +65,13 @@ describe("TopBar font size (VH-447)", () => {
     renderTopBar({ fontLevel: 4 });
     expect((screen.getByRole("button", { name: "放大字級" }) as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it("leaves the narrow phone header to the project switcher", () => {
+    renderTopBar();
+    const group = screen.getByRole("group", { name: "字級" });
+    expect(group.className).toContain("hidden");
+    expect(group.className).toContain("md:flex");
+  });
 });
 
 describe("TopBar", () => {
@@ -156,6 +163,9 @@ describe("MobileNavDrawer", () => {
         onLogout={onLogout}
         collapsedGroups={collapsed}
         onToggleGroup={vi.fn()}
+        fontLevel={0}
+        fontLevelCount={5}
+        onChangeFontLevel={vi.fn()}
       />,
     );
     const drawer = within(screen.getByRole("dialog", { name: "主要導覽" }));
@@ -183,6 +193,9 @@ describe("MobileNavDrawer", () => {
         onLogout={vi.fn()}
         collapsedGroups={collapsed}
         onToggleGroup={onToggleGroup}
+        fontLevel={0}
+        fontLevelCount={5}
+        onChangeFontLevel={vi.fn()}
       />,
     );
     const drawer = within(screen.getByRole("dialog", { name: "主要導覽" }));
@@ -192,5 +205,33 @@ describe("MobileNavDrawer", () => {
     }
     fireEvent.click(drawer.getByRole("button", { name: "知識" }));
     expect(onToggleGroup).toHaveBeenCalledWith("Knowledge");
+  });
+
+  it("offers the font size steps at the bottom of the drawer on phones", () => {
+    const onChangeFontLevel = vi.fn();
+    render(
+      <MobileNavDrawer
+        open
+        active="Chat"
+        projectId="p1"
+        onClose={vi.fn()}
+        onSelectTab={vi.fn()}
+        access="admin"
+        canManageApiKeys={false}
+        onOpenApiKeys={vi.fn()}
+        username="王小明"
+        onLogout={vi.fn()}
+        collapsedGroups={collapsed}
+        onToggleGroup={vi.fn()}
+        fontLevel={1}
+        fontLevelCount={5}
+        onChangeFontLevel={onChangeFontLevel}
+      />,
+    );
+    const group = within(screen.getByRole("dialog", { name: "主要導覽" })).getByRole("group", { name: "字級" });
+
+    expect(group.textContent).toContain("2 / 5");
+    fireEvent.click(within(group).getByRole("button", { name: "放大字級" }));
+    expect(onChangeFontLevel).toHaveBeenLastCalledWith(2);
   });
 });
