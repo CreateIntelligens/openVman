@@ -103,4 +103,14 @@ describe("SessionDateRangePicker (VH-451)", () => {
     fireEvent.click(screen.getByRole("button", { name: "完成" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /選擇起迄日期/ }));
   });
+
+  it("keeps focus where it is when Escape is pressed after tabbing away", () => {
+    render(<Harness />);
+    open();
+    const outside = screen.getByRole("button", { name: "outside" });
+    outside.focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(outside);
+  });
 });
