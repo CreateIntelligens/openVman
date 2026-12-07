@@ -10,6 +10,12 @@ export type ImageKind = QaImageKind | "";
 export type CategoryClosure = "上層已關閉" | "分類已關閉";
 export const IMAGE_KIND_LABELS: Record<ImageKind, string> = { "": "未判定", qr: "QR", image: "圖片" };
 
+/**
+ * 點這些區塊不算「點面板外面」：題目清單、「新增一題」、題目搜尋結果本來就會切換到另一題
+ * （有未儲存內容時由 navigation guard 先問），另外收起會讓那一下點擊變成先關再開。
+ */
+const KEEPS_QUESTION_EDITOR = "data-keeps-question-editor";
+
 export interface CategoryOption {
   id: string;
   label: string;
@@ -52,6 +58,7 @@ export default function QuestionEditor({
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const isOffMenu = Boolean(row && !category);
   const dirty = JSON.stringify(draft) !== JSON.stringify(original);
@@ -85,6 +92,24 @@ export default function QuestionEditor({
     return () => { ignore = true; };
     // 傳進來的是開啟時的題目快照；其他操作重抓清單時，保留這份草稿。
   }, [api.fetchMergedQa, category, row]);
+
+  // VH-448：點面板以外的地方收起面板。onClose 由頁面包在 navigation guard 裡，
+  // 有未儲存的內容會先跳「尚有未儲存的變更」確認，沒有就直接收起。
+  const busy = saving || uploading;
+  useEffect(() => {
+    if (busy) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Element) || !target.isConnected) return;
+      if (panel.current?.contains(target)) return;
+      // 對話框（確認視窗、放到其他分類等）是從面板開出來的，在裡面操作不算點外面。
+      if (target.closest(`dialog, [role="dialog"], [aria-modal="true"], [${KEEPS_QUESTION_EDITOR}]`)) return;
+      if (target === document.documentElement) return; // 拖捲軸
+      onClose();
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => document.removeEventListener("pointerdown", handlePointerDown);
+  }, [busy, onClose]);
 
   const update = <K extends keyof QuestionDraft>(key: K, value: QuestionDraft[K]) =>
     setDraft((previous) => ({ ...previous, [key]: value }));
@@ -124,12 +149,15 @@ export default function QuestionEditor({
   const fieldClass = "grid gap-1 text-sm font-medium text-content";
 
   return (
-    <aside aria-labelledby="question-editor-heading" className="min-w-0 border-t border-border bg-surface-raised xl:w-[clamp(17rem,29%,24rem)] xl:shrink-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
+    <aside ref={panel} aria-labelledby="question-editor-heading" className="min-w-0 border-t border-border bg-surface-raised xl:w-[clamp(17rem,29%,24rem)] xl:shrink-0 xl:overflow-y-auto xl:border-l xl:border-t-0">
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
         <h2 ref={heading} id="question-editor-heading" tabIndex={-1} className="text-base font-semibold outline-none">
           {row ? "編輯題目" : "新增題目"}
         </h2>
-        <button type="button" className="btn btn-ghost text-sm" onClick={onClose} disabled={saving}>關閉</button>
+        <button type="button" className="btn btn-ghost h-8 w-8 justify-center p-0" onClick={onClose} disabled={saving}
+          aria-label="關閉" title="關閉">
+          <span aria-hidden="true" className="material-symbols-outlined text-[1.25rem]">close</span>
+        </button>
       </div>
       <form onSubmit={submit} className="space-y-4 p-4">
         {loading && <p role="status" className="text-sm text-content-muted">正在讀取題目…</p>}

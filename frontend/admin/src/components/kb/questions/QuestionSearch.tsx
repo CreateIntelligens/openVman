@@ -34,7 +34,7 @@ export default function QuestionSearch({ value, rows, onChange, onOpen }: Props)
       {showResults && term && (
         <div className="absolute inset-x-4 top-full z-20 max-h-[40dvh] overflow-y-auto rounded-b-lg border border-border bg-surface-raised shadow-lg">
           {matching.length > 0 ? (
-            <ul aria-label="題目搜尋結果" className="divide-y divide-border">
+            <ul aria-label="題目搜尋結果" className="divide-y divide-border" data-keeps-question-editor="">
               {matching.slice(0, 20).map((row) => (
                 <li key={row.id}>
                   <button type="button" onClick={() => onOpen(row)}
