@@ -74,6 +74,7 @@ export default function SessionDateRangePicker({
   const [anchor, setAnchor] = useState<string | null>(null);
   const [viewMonth, setViewMonth] = useState(() => monthKey(end?.day ?? start?.day ?? today));
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
 
   useEffect(() => {
@@ -82,7 +83,7 @@ export default function SessionDateRangePicker({
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") closeAndFocusTrigger();
     };
     document.addEventListener("mousedown", handlePointer);
     document.addEventListener("keydown", handleKey);
@@ -91,6 +92,13 @@ export default function SessionDateRangePicker({
       document.removeEventListener("keydown", handleKey);
     };
   }, [open]);
+
+  // Escape 與「完成」關掉面板時，原本聚焦的日期或時間欄位會消失；焦點送回觸發按鈕，
+  // 鍵盤使用者不用重新 Tab 回篩選表單。點外面關閉時使用者已經點了別處，不搶焦點。
+  function closeAndFocusTrigger() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
 
   const toggle = () => {
     if (!open) {
@@ -136,6 +144,7 @@ export default function SessionDateRangePicker({
   return (
     <div ref={rootRef} className="relative">
       <button
+        ref={triggerRef}
         type="button"
         onClick={toggle}
         aria-haspopup="dialog"
@@ -269,7 +278,7 @@ export default function SessionDateRangePicker({
             >
               清除日期
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => setOpen(false)}>
+            <button type="button" className="btn btn-primary" onClick={closeAndFocusTrigger}>
               完成
             </button>
           </div>

@@ -91,4 +91,16 @@ describe("SessionDateRangePicker (VH-451)", () => {
     render(<SessionDateRangePicker from="2026-12-01T00:00" to="2026-12-07T23:59" today={TODAY} onChange={vi.fn()} />);
     expect(screen.getByRole("button", { name: "2026/12/01 00:00 – 2026/12/07 23:59" })).toBeTruthy();
   });
+
+  it("returns focus to the trigger after Escape or Done", () => {
+    render(<Harness />);
+    open();
+    screen.getByRole("button", { name: "2026-12-03" }).focus();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /選擇起迄日期/ }));
+
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "完成" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /選擇起迄日期/ }));
+  });
 });
