@@ -40,6 +40,7 @@ export default {
           DEFAULT: "rgb(var(--color-content) / <alpha-value>)",
           muted: "rgb(var(--color-content-muted) / <alpha-value>)",
           subtle: "rgb(var(--color-content-subtle) / <alpha-value>)",
+          placeholder: "rgb(var(--color-content-placeholder) / <alpha-value>)",
           inverse: "rgb(var(--color-content-inverse) / <alpha-value>)",
         },
         success: "rgb(var(--color-success) / <alpha-value>)",

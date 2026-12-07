@@ -93,7 +93,7 @@ export default function NoteComposer({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="例如：產品定位整理"
-            className="input min-w-0 flex-1 placeholder:text-content-subtle"
+            className="input min-w-0 flex-1 placeholder:text-content-placeholder"
           />
         </div>
         <p className="text-xs text-content-muted">{copy.hint}</p>
@@ -108,7 +108,7 @@ export default function NoteComposer({
             value={textContent}
             onChange={(e) => setTextContent(e.target.value)}
             placeholder="在這裡貼上或輸入內容"
-            className="input min-h-0 flex-1 resize-none placeholder:text-content-subtle"
+            className="input min-h-0 flex-1 resize-none placeholder:text-content-placeholder"
           />
           <p className="mt-2 shrink-0 text-xs text-content-muted">{textContent.length.toLocaleString()} 字</p>
         </div>

@@ -126,7 +126,7 @@ function draftChanged(draft: CategoryDraft, category: ModelCategory): boolean {
 const iconButton =
   "flex size-9 items-center justify-center rounded-md border border-border text-content-muted transition-colors hover:bg-surface-sunken hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-35";
 const textInput =
-  "h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-content placeholder:text-content-subtle focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
+  "h-10 w-full rounded-md border border-border bg-surface px-3 text-sm text-content placeholder:text-content-placeholder focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60";
 const quietButton =
   "min-h-9 rounded-md px-3 text-xs text-content-muted transition-colors hover:bg-surface-sunken hover:text-content disabled:cursor-not-allowed disabled:opacity-40";
 

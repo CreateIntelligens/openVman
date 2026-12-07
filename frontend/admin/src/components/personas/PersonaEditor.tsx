@@ -92,7 +92,7 @@ export default function PersonaEditor({
             readOnly={readOnly}
             value={draftContent}
             onChange={(event) => onDraftContentChange(event.target.value)}
-            className={`h-full w-full bg-transparent p-6 text-[0.8125rem] leading-relaxed text-content placeholder:text-content-subtle focus:outline-none font-mono resize-none ${
+            className={`h-full w-full bg-transparent p-6 text-[0.8125rem] leading-relaxed text-content placeholder:text-content-placeholder focus:outline-none font-mono resize-none ${
               editorMode === "split" ? "border-r border-border " : ""
             }`}
           />

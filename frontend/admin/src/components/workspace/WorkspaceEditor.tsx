@@ -89,7 +89,7 @@ export default function WorkspaceEditor({
               onChange={(event) => onDraftPathChange(event.target.value)}
               placeholder="例：docs/guide.md"
               aria-label="文件路徑"
-              className="min-w-0 flex-1 bg-transparent font-mono text-sm text-content placeholder:text-content-subtle focus:outline-none truncate"
+              className="min-w-0 flex-1 bg-transparent font-mono text-sm text-content placeholder:text-content-placeholder focus:outline-none truncate"
             />
             {!selectedPath && draftPath && (
               <span className="shrink-0 rounded bg-primary/10 border border-primary/20 px-2 py-0.5 text-xs font-medium text-primary">
@@ -128,7 +128,7 @@ export default function WorkspaceEditor({
               id="knowledge-content"
               value={draftContent}
               onChange={(event) => onDraftContentChange(event.target.value)}
-              className={`h-full w-full bg-transparent p-5 text-sm leading-7 text-content placeholder:text-content-subtle focus:outline-none font-mono resize-none overflow-y-auto ${
+              className={`h-full w-full bg-transparent p-5 text-sm leading-7 text-content placeholder:text-content-placeholder focus:outline-none font-mono resize-none overflow-y-auto ${
                 editorMode === "split" ? "border-r border-border " : ""
               }`}
               placeholder="在這裡輸入文件內容，可以用 Markdown 語法…"

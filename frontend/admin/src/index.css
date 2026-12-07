@@ -20,6 +20,7 @@
   --color-content: var(--ov-color-content);
   --color-content-muted: var(--ov-color-content-muted);
   --color-content-subtle: var(--ov-color-content-subtle);
+  --color-content-placeholder: var(--ov-color-content-placeholder);
   --color-content-inverse: var(--ov-color-content-inverse);
 
   --color-accent: var(--ov-color-accent);
@@ -59,6 +60,13 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tailwind preflight 預設提示字是淺灰 #9ca3af；全後台改用固定的較深色（VH-450） */
+input::placeholder,
+textarea::placeholder {
+  color: rgb(var(--color-content-placeholder));
+  opacity: 1;
 }
 
 /* ── Scrollbar ── */

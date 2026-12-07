@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-07]
+
+### Changed
+
+- **[2026-12-07]** **後台輸入框提示字改深（VH-450）**：知識庫等畫面的提示字太淺看不清楚。`contracts/frontend-theme.css` 新增固定色 `--ov-color-content-placeholder`（淺色 `98 93 84`、深色 `156 149 139`，比原本的 `content-subtle` 深），後台 `index.css` 讓所有 `input`／`textarea` 的提示字預設用這個顏色（取代 Tailwind 預設的淺灰 `#9ca3af`），原本寫 `placeholder:text-content-subtle` 的欄位改成 `placeholder:text-content-placeholder`。只改顏色，不提供使用者自選。
+
 ## [2026-12-04]
 
 ### Added

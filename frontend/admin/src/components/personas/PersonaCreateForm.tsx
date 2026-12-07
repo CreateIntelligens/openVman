@@ -61,7 +61,7 @@ export default function PersonaCreateForm({
               value={newPersonaLabel}
               onChange={(event) => onNewPersonaLabelChange(event.target.value)}
               placeholder="例如 客服小幫手"
-              className="input dark:bg-surface-sunken/50 text-[0.8125rem] placeholder:text-content-subtle"
+              className="input dark:bg-surface-sunken/50 text-[0.8125rem] placeholder:text-content-placeholder"
             />
           </label>
         )}
@@ -71,7 +71,7 @@ export default function PersonaCreateForm({
             value={newPersonaId}
             onChange={(event) => onNewPersonaIdChange(event.target.value)}
             placeholder="不填會自動產生"
-            className="input dark:bg-surface-sunken/50 text-[0.8125rem] placeholder:text-content-subtle"
+            className="input dark:bg-surface-sunken/50 text-[0.8125rem] placeholder:text-content-placeholder"
           />
         </label>
       </div>

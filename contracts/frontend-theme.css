@@ -30,6 +30,8 @@
   --ov-color-content: 28 26 23;
   --ov-color-content-muted: 86 82 74;
   --ov-color-content-subtle: 122 116 105;
+  /* 輸入框提示字：固定比 subtle 深，知識庫等表單要看得清楚（VH-450） */
+  --ov-color-content-placeholder: 98 93 84;
   --ov-color-content-inverse: 250 249 247;
 
   /* Accent（陶土橘 #C96442） */
@@ -67,6 +69,7 @@
   --ov-color-content: 244 242 238;
   --ov-color-content-muted: 169 162 152;
   --ov-color-content-subtle: 122 116 105;
+  --ov-color-content-placeholder: 156 149 139;
   --ov-color-content-inverse: 21 19 17;
 
   --ov-color-accent: 224 122 82;

@@ -244,7 +244,7 @@ export default function ChatInput(props: ChatInputProps) {
             disabled={inputDisabled}
             rows={1}
             placeholder={inputPlaceholder}
-            className="min-h-[3.5rem] w-full resize-none bg-transparent p-4 pb-2 text-[0.9375rem] leading-relaxed text-content placeholder:text-content-subtle focus:outline-none"
+            className="min-h-[3.5rem] w-full resize-none bg-transparent p-4 pb-2 text-[0.9375rem] leading-relaxed text-content placeholder:text-content-placeholder focus:outline-none"
           />
 
           {asrInterim && (

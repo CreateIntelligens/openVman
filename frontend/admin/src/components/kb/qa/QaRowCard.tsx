@@ -263,7 +263,7 @@ export default function QaRowCard({
             value={question}
             onChange={(e) => onChange("question", e.target.value)}
             placeholder="請輸入問題"
-            className={`${fieldClass(invalidFields?.question)} max-h-[30dvh] font-medium placeholder:text-content-subtle`}
+            className={`${fieldClass(invalidFields?.question)} max-h-[30dvh] font-medium placeholder:text-content-placeholder`}
           />
         </div>
         {menuOnly ? (
@@ -280,7 +280,7 @@ export default function QaRowCard({
             value={answer}
             onChange={(e) => onChange("answer", e.target.value)}
             placeholder="請輸入答案"
-            className={`${fieldClass(invalidFields?.answer)} max-h-[40dvh] placeholder:text-content-subtle`}
+            className={`${fieldClass(invalidFields?.answer)} max-h-[40dvh] placeholder:text-content-placeholder`}
           />
         </div>
         )}
@@ -306,7 +306,7 @@ export default function QaRowCard({
                   value={img}
                   onChange={(e) => onChange("img", e.target.value)}
                   placeholder="圖片編號"
-                  className="input min-w-0 flex-1 basis-32 font-mono text-xs placeholder:text-content-subtle"
+                  className="input min-w-0 flex-1 basis-32 font-mono text-xs placeholder:text-content-placeholder"
                 />}
                 {onPickImage && (
                   <button
@@ -343,7 +343,7 @@ export default function QaRowCard({
                   value={url}
                   onChange={(e) => onChange("url", e.target.value)}
                   placeholder="https://"
-                  className="input min-w-0 flex-1 basis-32 text-xs placeholder:text-content-subtle"
+                  className="input min-w-0 flex-1 basis-32 text-xs placeholder:text-content-placeholder"
                 />
                 <button
                   type="button"

@@ -489,6 +489,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 * 對話紀錄（`/admin/sessions`）提供跨角色瀏覽、文字與秒級時間篩選、排序、批次選取、匯出與刪除。匯出由 Backend 驗證專案讀取權限後交由 Brain 組裝，不從前端逐筆抓取；從紀錄列開啟 Chat 時以一次性網址參數還原角色與 session，消費後立即移除。
 * 頁面標題與副標題使用 `page-title`／`page-subtitle`，按鈕與輸入欄位使用 `btn`／`input`。`tailwind.config.js` 與 `src/index.css` 將語意色（`primary`、`surface`、`danger` 等）以 `R G B` 三通道暴露，讓 Tailwind 透明度修飾符（如 `bg-primary/20`）正確運算。手機頁面內距為 `p-4`，側欄在 `md` 以下隱藏並以導覽抽屜開啟。
 * 前台與後台不共用 Tailwind；兩者的色彩 token 都取自 `contracts/frontend-theme.css`。
+* 後台輸入框提示字（`input`／`textarea` 的 placeholder）一律用固定色 `content-placeholder`（`--ov-color-content-placeholder`），比 `content-subtle` 深，不用 Tailwind 預設淺灰；需要寫 Tailwind class 時用 `placeholder:text-content-placeholder`。
 
 ### 13. Avatar SDK（frontend/avatar-sdk）
 

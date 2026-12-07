@@ -68,7 +68,7 @@ function formFromKey(key: EmbedKey): KeyFormState {
 }
 
 const inputClass =
-  "w-full rounded-xl border border-border bg-surface-raised px-4 py-3 text-sm text-content placeholder:text-content-subtle focus:border-primary/40 focus:outline-none shadow-sm dark:shadow-none transition-all";
+  "w-full rounded-xl border border-border bg-surface-raised px-4 py-3 text-sm text-content placeholder:text-content-placeholder focus:border-primary/40 focus:outline-none shadow-sm dark:shadow-none transition-all";
 const labelClass = "mb-1 block text-xs text-content-muted";
 
 export default function EmbedKeys() {

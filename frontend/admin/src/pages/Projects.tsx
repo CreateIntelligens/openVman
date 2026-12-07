@@ -83,7 +83,7 @@ export default function Projects() {
                   value={newProjectLabel}
                   onChange={(e) => setNewProjectLabel(e.target.value)}
                   placeholder="例：門市客服"
-                  className="w-full rounded-xl border border-border bg-surface-raised px-4 py-3 text-sm text-content placeholder:text-content-subtle focus:border-primary/40 focus:outline-none shadow-sm dark:shadow-none transition-all"
+                  className="w-full rounded-xl border border-border bg-surface-raised px-4 py-3 text-sm text-content placeholder:text-content-placeholder focus:border-primary/40 focus:outline-none shadow-sm dark:shadow-none transition-all"
                   disabled={creating}
                 />
               </div>

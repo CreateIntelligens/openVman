@@ -27,7 +27,7 @@ export default function WorkspaceTreePanel({
           onChange={(e) => onSearchChange(e.target.value)}
           aria-label="搜尋文件"
           placeholder="搜尋文件…"
-          className="w-full rounded-lg border border-border bg-surface-raised dark:bg-surface-sunken/50 pl-9 pr-3 py-1.5 text-xs text-content placeholder:text-content-subtle focus:border-primary/50 focus:outline-none focus:bg-surface-raised dark:focus:bg-surface-sunken transition-colors"
+          className="w-full rounded-lg border border-border bg-surface-raised dark:bg-surface-sunken/50 pl-9 pr-3 py-1.5 text-xs text-content placeholder:text-content-placeholder focus:border-primary/50 focus:outline-none focus:bg-surface-raised dark:focus:bg-surface-sunken transition-colors"
         />
       </div>
 
