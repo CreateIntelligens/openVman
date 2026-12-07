@@ -6,6 +6,7 @@
 
 - **[2026-12-07]** **後台可調整字級，五段（VH-447）**：頁首右上角新增 `A−`／`A+` 按鈕與目前段數（手機頁首放不下，改放在導覽抽屜底部），整個後台各頁的字（連同間距）依段數等比放大：100%、112.5%、125%、137.5%、150%，第 1 段是原本大小。調的是根元素字級（`context/FontSizeContext.tsx`），選擇記在使用者自己的瀏覽器、依帳號分開，切換頁面或重新開啟都會維持；登出後登入頁恢復原本大小。
 
+- **[2026-12-07]** **正式站改用 `scripts/deploy-prod.sh` 依 digest 換版，watchtower 停用**：腳本確認指定 commit（預設 `origin/main` 最新）在 `main` 上的 CI 全部通過，再用 CI 打的 commit SHA tag 向 GHCR 解析 7 個 image 的 digest，只重建跟正在跑的容器不同的服務；新 image 帶 `/payload.sh` 或 layer 提到 payload 就拒絕，依序重建並等健康檢查，失敗就還原 `docker-compose.override.yml` 並把已換的服務退回。`--dry-run` 只列計畫，`--sha` 指定版本（也用來退版）。watchtower 只看 `:latest` 是否改變，2026-12-05 入侵時被掉包的 image 就是這樣上線的。只能在正式站那份 checkout 執行，compose 檔要跟目標 commit 一樣；每換一個服務也從 admin 入口確認 `/api/v1/health` 與 `/admin/` 回 200；失敗或途中被中斷時，動過的服務退回部署前正在跑的 digest；watchtower 在 override 裡放進沒人啟用的 profile。`tests/test_deploy_prod.py` 用假的 docker／gh／curl 測重建、退回、中斷與拒絕部署。部署手冊「日常更新」、README 與 AGENTS.md（dev → main 改用 PR 後的同步方式）一併更新。
 - **[2026-12-07]** **後台加上分頁小圖示（favicon）**：`frontend/admin/public/favicon.svg` 用側欄 logo 的 Material Symbols「neurology」圖示（陶土橘配淺底），`index.html` 以 `<link rel="icon">` 引用，瀏覽器分頁不再是空白圖示，也不再對 `/favicon.ico` 發出 404。
 
 ### Changed

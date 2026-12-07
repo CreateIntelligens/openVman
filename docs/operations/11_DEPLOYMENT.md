@@ -258,6 +258,54 @@ migration 前的 session。詳見 [帳號管理手冊](account-administration.md
 
 ## 二、日常更新
 
+### 換上 `main` 的新版（2026-12-07 起）
+
+```bash
+./scripts/deploy-prod.sh --dry-run   # 列出哪些服務會換、換成哪個 digest
+./scripts/deploy-prod.sh             # 部署 origin/main 最新 commit，先問再做
+./scripts/deploy-prod.sh --sha <commit> --yes   # 指定版本（也用來退版），不問
+```
+
+在正式站那份 checkout（不是 worktree、分支是 `main`）執行，否則直接拒絕。流程：
+
+1. 該 commit（預設 `origin/main` 最新）的 `docker-compose.yml` 要跟這份 checkout 一樣，否則先
+   `git pull --ff-only` 與 `./scripts/up.sh`；新 image 不能配到舊的 env、volumes、ports。
+2. 找出該 commit 在 `main` 上的所有 CI run（push、手動 `workflow_dispatch`、dynamic 都算），全部 `success` 才繼續；
+   還在跑或還沒排上時回 exit 3，等跑完再執行；被取消或失敗就不部署。`--sha` 只接受曾經是 `main`
+   最新一筆、自己有 CI run 的 commit，`--sha` 帶空值是用法錯誤，不會變成「最新」。
+3. 用 CI 打的 commit SHA tag 向 GHCR 解析 digest（沒重建的 image 也會補標 SHA，digest 不變），只處理
+   `docker compose config --services` 列出的服務：用 profile 關掉的（例如改用外部 embedding）不會被叫起來。
+4. 跟正在跑的容器比對，只列出 digest 不同的服務；拉下新 image，有 `/payload.sh` 或 layer 提到 payload
+   就拒絕，讀不到檔案或 layer 歷史也當成不通過。這只比對 2026-12-05 入侵時掉包映像的特徵，不是一般的
+   安全掃描；真正的保證是「只部署 `main` 上 CI 全綠的 commit」。
+5. 備份並重寫 `docker-compose.override.yml`（整份由腳本產生，不要手改；watchtower 也在這裡放進沒人啟用的
+   profile，`./scripts/up.sh` 不會再把它叫起來），依
+   backend → gateway-worker → embedding → api-chat → api → avatar-pipeline → avatar → admin
+   的順序逐一 `up -d --no-deps --force-recreate`。每個都要等到容器 healthy（沒有 healthcheck 的撐過 15 秒不重啟），
+   而且從 admin 入口（`DEPLOY_EDGE_URL`，預設 `https://127.0.0.1:8787`）確認 `/api/v1/health` 與 `/admin/` 回 200，
+   才換下一個；backend 沒有 healthcheck，worker 掛了容器也不會重啟，只能這樣抓。
+6. 逾時（`DEPLOY_HEALTH_TIMEOUT`，預設 600 秒）、重啟、指令失敗，或部署途中被 Ctrl-C／SIGTERM／斷線中斷，
+   都會把動過的服務退回**部署前正在跑的 digest**（不是舊 override：舊 override 沒釘的服務會落到本機 `:latest`），
+   沒動過的服務維持原本的釘法。退回有任何一步失敗會印 `ROLLBACK INCOMPLETE`，要手動處理。
+   在 SSH 上跑請放在 tmux 裡，斷線時退回才不會跟著被打斷。
+
+已經跑著目標版本、只是 override 還沒釘的服務標成「pin only」：這次不重啟，但 compose 設定變了，
+下次 `./scripts/up.sh` 會重建它們（backend 約 1 分鐘無法服務），要挑時間。
+測試：`python -m pytest tests/test_deploy_prod.py`（用假的 docker／gh／curl 跑重建、退回、中斷與拒絕部署的路徑）。
+
+紀錄在 `logs/deploy-prod.log`（寫不進去也不影響部署），每次的舊 override 在 `logs/deploy-backups/`。
+同時只能跑一個（用 git 目錄的 lock）。改 compose 結構（服務增刪、ports、volumes、environment）仍要照下面的
+`./scripts/up.sh` 重新套用。
+
+**為什麼不用 watchtower：** watchtower 只看 `:latest` 有沒有變，不管是誰推的；2026-12-05 入侵時，
+被掉包的 `:latest` 就是這樣自動上線的。現在 GHCR 的 7 個 package 已取消繼承 repo 權限，
+個人帳號推不上去，只剩組織 owner 與 `openVman` repo 的 Actions 能推。Actions 的權限是整個 repo 共用，
+任何分支上宣告 `packages: write` 的 workflow 都能推 tag，所以部署另外要求該 commit 在 `main` 上的 CI 全綠；
+要改成無人值守的定時部署前，還要把 digest 綁到那次 CI run（例如 artifact attestation）。下面 watchtower 的段落
+是停用前的作法，保留做參考。
+
+### 套用 compose 結構變更
+
 ```bash
 ./scripts/up.sh --remove-orphans
 ```
