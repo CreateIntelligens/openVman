@@ -24,6 +24,9 @@ function renderTopBar(overrides: Partial<Parameters<typeof TopBar>[0]> = {}) {
       loadingProjects={false}
       projectError={null}
       theme="light"
+      fontLevel={0}
+      fontLevelCount={5}
+      onChangeFontLevel={vi.fn()}
       account={account}
       onSelectProject={vi.fn()}
       onRetryProjects={vi.fn()}
@@ -39,6 +42,37 @@ function renderTopBar(overrides: Partial<Parameters<typeof TopBar>[0]> = {}) {
 function isBefore(first: HTMLElement, second: HTMLElement): boolean {
   return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 }
+
+describe("TopBar font size (VH-447)", () => {
+  it("steps the font size up and down and shows the current step", () => {
+    const onChangeFontLevel = vi.fn();
+    renderTopBar({ fontLevel: 2, onChangeFontLevel });
+    const group = screen.getByRole("group", { name: "字級" });
+    expect(group.textContent).toContain("3 / 5");
+
+    fireEvent.click(within(group).getByRole("button", { name: "放大字級" }));
+    expect(onChangeFontLevel).toHaveBeenLastCalledWith(3);
+    fireEvent.click(within(group).getByRole("button", { name: "縮小字級" }));
+    expect(onChangeFontLevel).toHaveBeenLastCalledWith(1);
+  });
+
+  it("disables shrinking at the original size and growing at the largest step", () => {
+    const { unmount } = renderTopBar({ fontLevel: 0 });
+    expect((screen.getByRole("button", { name: "縮小字級" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "放大字級" }) as HTMLButtonElement).disabled).toBe(false);
+    unmount();
+
+    renderTopBar({ fontLevel: 4 });
+    expect((screen.getByRole("button", { name: "放大字級" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("leaves the narrow phone header to the project switcher", () => {
+    renderTopBar();
+    const group = screen.getByRole("group", { name: "字級" });
+    expect(group.className).toContain("hidden");
+    expect(group.className).toContain("md:flex");
+  });
+});
 
 describe("TopBar", () => {
   it("puts the project switcher first and the account controls on the right", () => {
@@ -129,6 +163,9 @@ describe("MobileNavDrawer", () => {
         onLogout={onLogout}
         collapsedGroups={collapsed}
         onToggleGroup={vi.fn()}
+        fontLevel={0}
+        fontLevelCount={5}
+        onChangeFontLevel={vi.fn()}
       />,
     );
     const drawer = within(screen.getByRole("dialog", { name: "主要導覽" }));
@@ -156,6 +193,9 @@ describe("MobileNavDrawer", () => {
         onLogout={vi.fn()}
         collapsedGroups={collapsed}
         onToggleGroup={onToggleGroup}
+        fontLevel={0}
+        fontLevelCount={5}
+        onChangeFontLevel={vi.fn()}
       />,
     );
     const drawer = within(screen.getByRole("dialog", { name: "主要導覽" }));
@@ -165,5 +205,33 @@ describe("MobileNavDrawer", () => {
     }
     fireEvent.click(drawer.getByRole("button", { name: "知識" }));
     expect(onToggleGroup).toHaveBeenCalledWith("Knowledge");
+  });
+
+  it("offers the font size steps at the bottom of the drawer on phones", () => {
+    const onChangeFontLevel = vi.fn();
+    render(
+      <MobileNavDrawer
+        open
+        active="Chat"
+        projectId="p1"
+        onClose={vi.fn()}
+        onSelectTab={vi.fn()}
+        access="admin"
+        canManageApiKeys={false}
+        onOpenApiKeys={vi.fn()}
+        username="王小明"
+        onLogout={vi.fn()}
+        collapsedGroups={collapsed}
+        onToggleGroup={vi.fn()}
+        fontLevel={1}
+        fontLevelCount={5}
+        onChangeFontLevel={onChangeFontLevel}
+      />,
+    );
+    const group = within(screen.getByRole("dialog", { name: "主要導覽" })).getByRole("group", { name: "字級" });
+
+    expect(group.textContent).toContain("2 / 5");
+    fireEvent.click(within(group).getByRole("button", { name: "放大字級" }));
+    expect(onChangeFontLevel).toHaveBeenLastCalledWith(2);
   });
 });
