@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- **[2026-12-08]** **後台對話頁加了快速問答按鈕後，輸入框維持原本寬度**：按鈕原本佔用輸入框的寬度（外層仍是 48rem），框內工具列更容易擠成兩行；有按鈕時外層加寬到 55rem，按鈕放在外面，輸入框本身仍是 48rem。
+
 - **[2026-12-08]** **後台對話頁「快速問答」按鈕與輸入框工具列對齊**：按鈕原本貼著輸入框外框底部，比框內那排工具（標準、引擎、開鏡頭）低約 0.5rem；改成往上推 0.5rem，兩者同一條中線。
 
 - **[2026-12-08]** **WebSocket 握手真的檢查協定版本**：Backend 原本不管 `client_init.protocol_version` 一律回 `status: ok`。現在主版本不同或格式不對時回 `server_init_ack`（`status: version_mismatch`）並以 1008 關閉，官方前台收到後停在錯誤狀態、不再自動重連；沒帶版本的舊客戶端照舊放行。版本常數 `backend/app/gateway/protocol_version.py` 由測試比對 `contracts/schemas/v1/manifest.json`（GitHub #16）。
