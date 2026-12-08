@@ -13,10 +13,16 @@ interface QuickQaPanelProps {
  * 對話輸入框上方展開的快速問答（VH-454）。跟前台的 QuickQaPanel 一樣，
  * 從輸入框往上展開，不蓋住整個畫面；按 ×、Esc、點面板外面或選了一題就收起。
  */
+/** 面板下緣與輸入框的間距（mb-2）加上離畫面頂端留的一點空隙，單位 px。 */
+const PANEL_GAP = 16;
+/** 再擠也至少留標題列加一列項目的高度。 */
+const PANEL_MIN_HEIGHT = 120;
+
 export default function QuickQaPanel({ open, onClose, onSelectQuestion, toggleRef }: QuickQaPanelProps) {
   const { nodesTree, loading, error, fetchTree } = useQaNodes();
   const [currentPath, setCurrentPath] = useState<QaNode[]>([]);
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [spaceAbove, setSpaceAbove] = useState<number | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -46,6 +52,25 @@ export default function QuickQaPanel({ open, onClose, onSelectQuestion, toggleRe
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [onClose, open, panel, toggleRef]);
+
+  // 面板往上展開：高度上限要看輸入框上方實際剩多少空間，不然手機橫放、
+  // 草稿打了好幾行時，面板頂端（標題列與前幾項）會超出畫面、捲不到。
+  useEffect(() => {
+    if (!open || !panel) return;
+    const anchor = panel.parentElement;
+    if (!anchor) return;
+    const update = () => {
+      setSpaceAbove(Math.max(PANEL_MIN_HEIGHT, anchor.getBoundingClientRect().top - PANEL_GAP));
+    };
+    update();
+    window.addEventListener("resize", update);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(anchor);
+    return () => {
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
+  }, [open, panel]);
 
   const currentNode = useMemo(() => {
     if (currentPath.length === 0) return null;
@@ -97,6 +122,7 @@ export default function QuickQaPanel({ open, onClose, onSelectQuestion, toggleRe
       role="dialog"
       aria-labelledby="quick-qa-panel-title"
       tabIndex={-1}
+      style={spaceAbove === null ? undefined : { maxHeight: `min(60vh, 28rem, ${spaceAbove}px)` }}
       className="absolute bottom-full left-0 right-0 z-20 mb-2 flex max-h-[min(60vh,28rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface-raised shadow-lg focus:outline-none"
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-4">

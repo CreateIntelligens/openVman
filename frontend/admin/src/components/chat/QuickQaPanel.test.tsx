@@ -84,4 +84,14 @@ describe("QuickQaPanel", () => {
     render(<QuickQaPanel open={false} onClose={vi.fn()} onSelectQuestion={vi.fn()} />);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+
+  it("caps its height to the space left above the composer", () => {
+    const anchor = document.createElement("div");
+    document.body.appendChild(anchor);
+    anchor.getBoundingClientRect = () => ({ top: 216 } as DOMRect);
+    render(<QuickQaPanel open onClose={vi.fn()} onSelectQuestion={vi.fn()} />, { container: anchor });
+
+    expect(screen.getByRole("dialog").style.maxHeight).toBe("min(60vh, 28rem, 200px)");
+    anchor.remove();
+  });
 });
