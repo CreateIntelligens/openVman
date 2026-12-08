@@ -366,7 +366,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 `useImmersiveView`：
 
 * 以 Fullscreen API 進入全螢幕，虛擬人鋪滿畫面，工具列與對話框浮動。支援時以 Keyboard Lock 鎖住 Esc。
-* 工具列在進入時與任何操作後顯示 4 秒，之後收起；點畫面頂端的透明區域可再叫出。
+* 工具列在進入時與任何操作後顯示 4 秒，之後收起；點畫面頂端的透明區域可再叫出。全螢幕時移動滑鼠也會叫出（只認 `pointerType` 為 mouse 的 `pointermove`），停止移動 4 秒後收起。
 * Esc 依序：先關設定或快速問題視窗 → 虛擬人回答中則停止回答 → 最後才離開全螢幕。瀏覽器因 Esc 退出全螢幕而當時有視窗開著時，關掉視窗並重新進入全螢幕。
 * `utils/immersiveGuards.ts` 在沉浸模式擋下右鍵／長按選單、拖曳與 iOS 雙指縮放手勢，輸入框除外。
 

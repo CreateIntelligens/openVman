@@ -33,6 +33,13 @@ export function useImmersiveView(showSettings: Ref<boolean>, showQuickQa: Ref<bo
 
   watch(immersive, () => revealControls());
 
+  // 全螢幕時滑鼠一動就叫出工具列，停下來 CONTROLS_VISIBLE_MS 後再收（VH-456）。
+  // 只認滑鼠：觸控與筆的點擊已經由 pointerdown 叫出，手指滑動不該一直叫出工具列。
+  function handlePointerMove(event: PointerEvent): void {
+    if (!immersive.value || event.pointerType !== "mouse") return;
+    revealControls();
+  }
+
   function tryLockEscapeKeys(): void {
     const nav = navigator as Record<string, any>;
     if ("keyboard" in nav && typeof nav.keyboard?.lock === "function") {
@@ -109,11 +116,13 @@ export function useImmersiveView(showSettings: Ref<boolean>, showQuickQa: Ref<bo
 
   onMounted(() => {
     window.addEventListener("keydown", handleKeydown, true);
+    window.addEventListener("pointermove", handlePointerMove, { passive: true });
     document.addEventListener(fullscreenChangeEvent(), handleFullscreenChange);
     removeGuards = installImmersiveGuards(() => immersive.value);
   });
   onUnmounted(() => {
     window.removeEventListener("keydown", handleKeydown, true);
+    window.removeEventListener("pointermove", handlePointerMove);
     document.removeEventListener(fullscreenChangeEvent(), handleFullscreenChange);
     removeGuards();
     clearHideControlsTimer();
