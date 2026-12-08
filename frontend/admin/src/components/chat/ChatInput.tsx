@@ -242,13 +242,14 @@ export default function ChatInput(props: ChatInputProps) {
         <div className="flex items-end gap-2">
           {onSelectQuickQa && (
             <button
+              // mb-2：輸入框內的工具列（h-8）離框底 pb-3，按鈕（h-10）往上推 0.5rem 中線才對齊。
               ref={quickQaToggleRef}
               type="button"
               onClick={() => setQuickQaOpen((value) => !value)}
               aria-expanded={quickQaOpen}
               aria-controls="quick-qa-panel"
               title="快速問答分類"
-              className={`flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
+              className={`mb-2 flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
                 quickQaOpen
                   ? "border-primary/50 bg-primary/10 text-primary"
                   : "border-border bg-surface-raised text-content-muted hover:border-primary/40 hover:bg-primary/5 hover:text-content"

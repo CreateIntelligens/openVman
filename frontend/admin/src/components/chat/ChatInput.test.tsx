@@ -96,7 +96,15 @@ describe("ChatInput quick Q&A (VH-454)", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("leaves the button out when no handler is given", () => {
+  it("lines the button up with the toolbar inside the input box", () => {
+    renderChatInput({ onSelectQuickQa: vi.fn() });
+    // 工具列 h-8 離框底 pb-3（中線 1.75rem），按鈕 h-10 要 mb-2 才同一條中線。
+    const toggle = screen.getByRole("button", { name: "快速問答" });
+    expect(toggle.className).toContain("mb-2");
+    expect(toggle.className).toContain("h-10");
+  });
+
+    it("leaves the button out when no handler is given", () => {
     renderChatInput();
     expect(screen.queryByRole("button", { name: "快速問答" })).toBeNull();
   });
