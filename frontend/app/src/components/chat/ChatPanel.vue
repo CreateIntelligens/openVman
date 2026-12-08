@@ -836,7 +836,9 @@ useStickToBottom(messagesRef, contentRef)
 
 /* 平板以上：題目在對話區展開，訊息列表與推薦問題先讓位，收起就回來。
    手機與矮螢幕由 QuickQaPanel 移到外層全畫面顯示，這裡不收。 */
-@media (min-width: 48.0625rem) and (min-height: 36.0625rem) {
+/* 正好是 QuickQaPanel「(max-width: 48rem), (max-height: 36rem)」的反面。改寫成「再大一點」的
+   min-width，瀏覽器縮放出小數寬度時會落在兩邊都不算的縫裡。 */
+@media (width > 48rem) and (height > 36rem) {
   .chat-panel--qa-open .chat-messages,
   .chat-panel--qa-open .suggestion-row {
     display: none;

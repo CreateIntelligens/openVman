@@ -105,7 +105,10 @@ test("quick questions sit left of the input and toggle from there (VH-455)", () 
 });
 
 test("the open quick questions take the message list's place on tablets and up", () => {
-  const block = source.slice(source.indexOf("@media (min-width: 48.0625rem) and (min-height: 36.0625rem)"));
+  // 必須是手機條件的反面，小數視窗寬度（瀏覽器縮放）才不會兩邊都不算。
+  assert.doesNotMatch(source, /48\.0625rem|36\.0625rem/);
+  const block = source.slice(source.indexOf("@media (width > 48rem) and (height > 36rem)"));
+  assert.ok(block.length > 0 && source.includes("@media (width > 48rem) and (height > 36rem)"));
   assert.match(block, /\.chat-panel--qa-open \.chat-messages,\s*\.chat-panel--qa-open \.suggestion-row\s*\{\s*display:\s*none;/);
   assert.match(source, /'chat-panel--qa-open': quickQaOpen && !compact/);
 });
