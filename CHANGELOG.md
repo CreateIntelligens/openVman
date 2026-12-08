@@ -1,5 +1,27 @@
 # Changelog
 
+## [2026-12-08]
+
+### Added
+
+- **[2026-12-08]** **前台全螢幕時，滑鼠移動就叫出上方工具列（VH-456）**：原本工具列進入全螢幕顯示 4 秒後收起，之後只有點擊、輸入或聚焦才會再出現，移動滑鼠沒反應。現在全螢幕時滑鼠一動就顯示，停止移動 4 秒後收起（秒數沿用原本的 `CONTROLS_VISIBLE_MS`，進入全螢幕的顯示時間也不變）。只認滑鼠：觸控與筆照舊由點擊叫出，手指滑動不會一直叫出工具列。
+
+- **[2026-12-08]** **Grafana 加上 TTS 備援命中率**：Backend 新增 Prometheus 指標 `vman_tts_fallback_hops_total`（label `from_target`、`to_target`）與 `vman_tts_chain_exhausted_total`；`infra/grafana/dashboards/vman-overview.json` 新增「TTS Fallback Hit Rate」（備援次數／TTS 嘗試次數、整條鏈失敗比例）與「TTS Fallback Hops by Route」。原本備援只記在程式內的計數，Grafana 看不到（GitHub #38）。
+
+### Changed
+
+- **[2026-12-08]** **前台的快速問題移到輸入框左邊（VH-455）**：原本是舞台右上角的圓鈕、題目從舞台下方展開；現在是對話輸入列裡「按我說話」右邊、輸入框左邊的「快速問題」按鈕（手機與全螢幕只顯示圖示），跟後台（VH-454）一致。平板以上點了在對話區、輸入框上方展開，訊息列表先讓位，收起就回來；手機與矮螢幕照舊全畫面顯示；全螢幕時置中停在對話卡的輸入列上方，不蓋住按鈕。選題送出的方式不變；「平板以上」的條件正好是手機條件的反面，瀏覽器縮放出小數寬度時也不會兩邊都不算。舞台右上角的「回答判讀」按鈕隨之回到角落（原本排在快速問題圓鈕下方）。`scripts/e2e/quick-qa-panel.mjs` 改驗新的位置。
+
+- **[2026-12-08]** **後台對話頁的快速問答移到輸入框左邊（VH-454）**：原本在對話頁頂部標題列、點了開全螢幕視窗；現在是輸入框左邊的「快速問答」按鈕（手機只顯示圖示），點了在輸入框上方展開分類面板（`components/chat/QuickQaPanel.tsx`，取代 `QuickQaModal`），跟前台一樣從輸入框往上展開，選分類、點題目送出的方式不變。按 ×、Esc、點面板外面、再按一次按鈕或選了題目都會收起，Esc 與 × 收起後焦點回到按鈕。
+
+### Fixed
+
+- **[2026-12-08]** **後台對話頁「快速問答」按鈕與輸入框工具列對齊**：按鈕原本貼著輸入框外框底部，比框內那排工具（標準、引擎、開鏡頭）低約 0.5rem；改成往上推 0.5rem，兩者同一條中線。
+
+- **[2026-12-08]** **WebSocket 握手真的檢查協定版本**：Backend 原本不管 `client_init.protocol_version` 一律回 `status: ok`。現在主版本不同或格式不對時回 `server_init_ack`（`status: version_mismatch`）並以 1008 關閉，官方前台收到後停在錯誤狀態、不再自動重連；沒帶版本的舊客戶端照舊放行。版本常數 `backend/app/gateway/protocol_version.py` 由測試比對 `contracts/schemas/v1/manifest.json`（GitHub #16）。
+
+- **[2026-12-08]** **快速問答面板在空間不夠時不再超出畫面頂端**：面板往上展開，高度上限原本只看視窗高度；手機橫放、輸入框打了好幾行時，面板頂端（標題列與前幾個分類）會跑出畫面外、捲不到。現在 `QuickQaPanel` 依輸入框上方實際剩下的空間限制高度（視窗大小或輸入框高度改變時重算），分類清單在面板內捲動。
+
 ## [2026-12-07]
 
 ### Added
@@ -7,6 +29,7 @@
 - **[2026-12-07]** **後台可調整字級，五段（VH-447）**：頁首右上角新增 `A−`／`A+` 按鈕與目前段數（手機頁首放不下，改放在導覽抽屜底部），整個後台各頁的字（連同間距）依段數等比放大：100%、112.5%、125%、137.5%、150%，第 1 段是原本大小。調的是根元素字級（`context/FontSizeContext.tsx`），選擇記在使用者自己的瀏覽器、依帳號分開，切換頁面或重新開啟都會維持；登出後登入頁恢復原本大小。
 
 - **[2026-12-07]** **正式站改用 `scripts/deploy-prod.sh` 依 digest 換版，watchtower 停用**：腳本確認指定 commit（預設 `origin/main` 最新）在 `main` 上的 CI 全部通過，再用 CI 打的 commit SHA tag 向 GHCR 解析 7 個 image 的 digest，只重建跟正在跑的容器不同的服務；新 image 帶 `/payload.sh` 或 layer 提到 payload 就拒絕，依序重建並等健康檢查，失敗就還原 `docker-compose.override.yml` 並把已換的服務退回。`--dry-run` 只列計畫，`--sha` 指定版本（也用來退版）。watchtower 只看 `:latest` 是否改變，2026-12-05 入侵時被掉包的 image 就是這樣上線的。只能在正式站那份 checkout 執行，compose 檔要跟目標 commit 一樣；每換一個服務也從 admin 入口確認 `/api/v1/health` 與 `/admin/` 回 200；失敗或途中被中斷時，動過的服務退回部署前正在跑的 digest；watchtower 在 override 裡放進沒人啟用的 profile。`tests/test_deploy_prod.py` 用假的 docker／gh／curl 測重建、退回、中斷與拒絕部署。部署手冊「日常更新」、README 與 AGENTS.md（dev → main 改用 PR 後的同步方式）一併更新。
+
 - **[2026-12-07]** **後台加上分頁小圖示（favicon）**：`frontend/admin/public/favicon.svg` 用側欄 logo 的 Material Symbols「neurology」圖示（陶土橘配淺底），`index.html` 以 `<link rel="icon">` 引用，瀏覽器分頁不再是空白圖示，也不再對 `/favicon.ico` 發出 404。
 
 ### Changed
@@ -32,6 +55,7 @@
 ### Added
 
 - **[2026-12-04]** 網站嵌入金鑰可唯讀快速問答：`GET /api/v1/knowledge/qa/nodes`、`/knowledge/qa/nodes/{id}/merged`、`/knowledge/qa/images/{id}`，只限金鑰綁定的專案，而且只給前台會顯示的內容：隱藏的分類與題目、來源檔路徑等編輯用欄位不回，圖片只給顯示中的題目引用到的。同路徑的寫入與其他 QA 讀取（題庫原文、匯出）仍回 403。
+
 - **[2026-12-04]** **帳號 API 金鑰可以改到期日**。後台可替未撤銷的金鑰設定新的到期日或移除期限，已到期的金鑰也能恢復使用。原金鑰繼續沿用，期限變更會留下稽核紀錄。
 
 - **[2026-12-04]** **台語語音：可調語速、專案讀音表**。全站可設 `TTS_VOXCPM_SPEED`（0.5～2.0，預設 1.0），同時套用到整段和串流合成。後台「語音 → 聲音試聽」可依專案編輯 `TTS_PRONUNCIATION.md`，每行填一組「詞 = 台羅」，儲存後約一分鐘生效。兩項功能只在 VoxCPM 合成時使用，畫面與對話紀錄保留原文。可能走 VoxCPM 的整段請求以讀音表版本與非預設語速區分音檔快取。

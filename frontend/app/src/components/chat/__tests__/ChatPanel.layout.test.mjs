@@ -93,3 +93,27 @@ test("the composer does not claim to be listening while the VAD is still startin
   assert.match(fn, /props\.asrStarting\) return "麥克風啟動中…"/);
   assert.ok(fn.indexOf("asrStarting") < fn.indexOf("if (!props.asrListening)"));
 });
+
+test("quick questions sit left of the input and toggle from there (VH-455)", () => {
+  const bar = source.slice(source.indexOf('<div class="chat-input-bar">'), source.indexOf("</template>"));
+  const button = bar.indexOf('class="quick-qa-btn"');
+  assert.ok(button !== -1, "the quick questions button belongs in the input bar");
+  assert.ok(button < bar.indexOf('class="composer-shell"'), "it comes before the input");
+  assert.match(bar, /:aria-expanded="quickQaOpen"/);
+  assert.match(bar, /@click="emit\('quick-qa-toggle'\)"/);
+  assert.match(source, /<slot name="quick-qa" \/>/);
+});
+
+test("the open quick questions take the message list's place on tablets and up", () => {
+  // 必須是手機條件的反面，小數視窗寬度（瀏覽器縮放）才不會兩邊都不算。
+  assert.doesNotMatch(source, /48\.0625rem|36\.0625rem/);
+  const block = source.slice(source.indexOf("@media (width > 48rem) and (height > 36rem)"));
+  assert.ok(block.length > 0 && source.includes("@media (width > 48rem) and (height > 36rem)"));
+  assert.match(block, /\.chat-panel--qa-open \.chat-messages,\s*\.chat-panel--qa-open \.suggestion-row\s*\{\s*display:\s*none;/);
+  assert.match(source, /'chat-panel--qa-open': quickQaOpen && !compact/);
+});
+
+test("phones and the immersive card show only the quick questions icon", () => {
+  assert.match(cssBlockAfter("/* 手機的輸入列放不下文字", ".quick-qa-btn__label"), /display:\s*none;/);
+  assert.match(cssBlock(".chat-panel--compact .quick-qa-btn__label"), /display:\s*none;/);
+});

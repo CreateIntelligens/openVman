@@ -173,3 +173,28 @@ class TestFallbackMetrics:
         assert len(attempt_events) == 2
         assert attempt_events[0]["target"] == "gcp-tts"
         assert attempt_events[1]["target"] == "aws-polly"
+
+
+
+def _sample(name: str) -> float:
+    from prometheus_client import generate_latest
+
+    for line in generate_latest().decode().splitlines():
+        if line.startswith(name + " "):
+            return float(line.rsplit(" ", 1)[1])
+    return 0.0
+
+
+def test_fallback_hops_and_exhaustion_reach_prometheus():
+    # Grafana 的 TTS Fallback Hit Rate 面板讀的是這兩個 Prometheus 指標，不是程式內的計數。
+    from app.observability import record_chain_exhausted, record_fallback_hop
+
+    hop = 'vman_tts_fallback_hops_total{from_target="voxcpm",to_target="edge-tts"}'
+    before_hop = _sample(hop)
+    before_exhausted = _sample("vman_tts_chain_exhausted_total")
+
+    record_fallback_hop(from_target="voxcpm", to_target="edge-tts", reason="timeout")
+    record_chain_exhausted(final_reason="timeout", hops=2)
+
+    assert _sample(hop) == before_hop + 1
+    assert _sample("vman_tts_chain_exhausted_total") == before_exhausted + 1

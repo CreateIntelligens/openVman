@@ -38,7 +38,7 @@
   "timestamp": 1710123456
 }
 ```
-* `protocol_version`：語意化版本號，伺服器端可據此決定相容性或拒絕連線。
+* `protocol_version`：語意化版本號（目前 `1.0.0`，來源是 `contracts/schemas/v1/manifest.json`）。主版本相同就相容，Backend 回 `server_init_ack`（`status: "ok"`）；主版本不同或不是 `x.y.z` 時回 `server_init_ack`（`status: "version_mismatch"`，`message` 說明原因）後以 1008 關閉連線，官方前台收到後停在錯誤狀態、不自動重連，`onServerError` 收到 `PROTOCOL_VERSION_MISMATCH`。沒帶版本的舊客戶端仍放行並記 warning。
 * `auth_token`：JWT 或 API Key，用於 Kiosk 機台身份驗證（詳見 `05_SECURITY.md`）。
 * `capabilities`：（可選）客戶端能力申報，方便後端做降級策略。
 

@@ -18,6 +18,10 @@ from app.gateway.brain_live_relay import (
     _normalize_voice_source,
 )
 from app.gateway.plugins.camera_live import InvalidFrameError, decode_frame_base64
+from app.gateway.protocol_version import (
+    PROTOCOL_VERSION,
+    protocol_version_compatible,
+)
 from app.gateway.worker import get_camera_plugin
 from app.guard_agent import GuardAgent
 from app.observability import (
@@ -187,6 +191,25 @@ async def _handle_client_init(data: dict, session: Session, websocket: WebSocket
         await websocket.close(code=1008, reason="authentication required")
         return
 
+    client_version = data.get("protocol_version")
+    if not protocol_version_compatible(client_version):
+        # 主版本不同代表事件格式不相容：明確回 version_mismatch 再關，不要讓前端以為連上了。
+        await websocket.send_json(
+            {
+                "event": "server_init_ack",
+                "session_id": session.session_id,
+                "server_version": PROTOCOL_VERSION,
+                "status": "version_mismatch",
+                "message": (
+                    f"Client protocol {client_version!s} is not compatible with "
+                    f"server protocol {PROTOCOL_VERSION}; reload the client."
+                ),
+                "timestamp": _now_ms(),
+            }
+        )
+        await websocket.close(code=1008, reason="protocol version mismatch")
+        return
+
     session.metadata["client_id"] = data.get("client_id", session.session_id)
     session.metadata["voice_source"] = _get_requested_voice_source(data)
     capabilities = data.get("capabilities") or {}
@@ -241,7 +264,7 @@ async def _handle_client_init(data: dict, session: Session, websocket: WebSocket
         {
             "event": "server_init_ack",
             "session_id": session.session_id,
-            "server_version": "1.0.0",
+            "server_version": PROTOCOL_VERSION,
             "status": "ok",
             "timestamp": _now_ms(),
         }

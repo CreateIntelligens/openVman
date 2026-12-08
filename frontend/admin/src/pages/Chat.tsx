@@ -4,7 +4,6 @@ import ConfirmModal from "../components/ConfirmModal";
 import ChatHeader from "../components/chat/ChatHeader";
 import ChatInput from "../components/chat/ChatInput";
 import ChatMessage from "../components/chat/ChatMessage";
-import QuickQaModal from "../components/chat/QuickQaModal";
 import CorrectQaModal from "../components/chat/CorrectQaModal";
 import { findPrecedingUserQuestion } from "../components/chat/helpers";
 import ChatSidebar from "../components/chat/ChatSidebar";
@@ -51,7 +50,6 @@ export default function Chat() {
     VOICE_SOURCES,
   );
   const [sessionsOpen, setSessionsOpen] = useState(false);
-  const [quickQaOpen, setQuickQaOpen] = useState(false);
   const [correctionTarget, setCorrectionTarget] = useState<{ question: string; answer: string } | null>(null);
   const { projectId, projects } = useProject();
   const canEditKnowledge = !vendor || projects.find((project) => project.project_id === projectId)?.can_edit_knowledge === true;
@@ -349,7 +347,6 @@ export default function Chat() {
             mode={mode}
             onModeChange={LIVE_CHAT_AVAILABLE ? handleModeChange : undefined}
             onOpenSessions={() => setSessionsOpen(true)}
-            onOpenQuickQa={() => setQuickQaOpen(true)}
           />
           {chatTest?.language && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2 text-sm text-content-muted">
@@ -567,6 +564,7 @@ export default function Chat() {
             cameraAvailable={visionAvailable === true}
             onLiveToggleMic={handleLiveToggleMic}
             onLiveToggleCamera={handleLiveToggleCamera}
+            onSelectQuickQa={handleSelectQuickQaQuestion}
           />
         </div>
 
@@ -584,12 +582,6 @@ export default function Chat() {
           </div>
         )}
       </main>
-
-      <QuickQaModal
-        open={quickQaOpen}
-        onClose={() => setQuickQaOpen(false)}
-        onSelectQuestion={handleSelectQuickQaQuestion}
-      />
 
       <CorrectQaModal
         open={correctionTarget !== null}

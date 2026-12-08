@@ -13,7 +13,6 @@ const baseProps = {
   sessionId: "",
   mode: "text" as const,
   onOpenSessions: vi.fn(),
-  onOpenQuickQa: vi.fn(),
 };
 
 describe("ChatHeader", () => {
@@ -27,5 +26,10 @@ describe("ChatHeader", () => {
     render(<ChatHeader {...baseProps} onModeChange={vi.fn()} />);
     expect(screen.getByRole("button", { name: "Live" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Text" })).toBeTruthy();
+  });
+
+  it("不再在標題列放快速問答（VH-454 移到輸入框旁）", () => {
+    render(<ChatHeader {...baseProps} />);
+    expect(screen.queryByRole("button", { name: /快速問答/ })).toBeNull();
   });
 });

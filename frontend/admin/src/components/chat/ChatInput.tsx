@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useCallback, useRef, useState, type KeyboardEvent } from "react";
 
 import type { SkillInfo, TtsProvider } from "../../api";
 import type { MyAsrProvider } from "../../api/asr";
@@ -9,6 +9,7 @@ import { AsrControls } from "./AsrControls";
 import { SlashDropdown } from "./SlashDropdown";
 import { AsrButton } from "./AsrButton";
 import PrivacyWarningToggle from "./PrivacyWarningToggle";
+import QuickQaPanel from "./QuickQaPanel";
 import { useBottomBarClearance } from "../../hooks/useBottomBarClearance";
 
 interface ChatInputProps {
@@ -62,6 +63,8 @@ interface ChatInputProps {
   cameraAvailable?: boolean;
   onLiveToggleMic: () => void;
   onLiveToggleCamera: () => void;
+  /** 給了就在輸入框左邊放「快速問答」，點了往上展開分類（VH-454）。 */
+  onSelectQuickQa?: (question: string) => void;
 }
 
 export default function ChatInput(props: ChatInputProps) {
@@ -110,7 +113,11 @@ export default function ChatInput(props: ChatInputProps) {
     cameraAvailable = false,
     onLiveToggleMic,
     onLiveToggleCamera,
+    onSelectQuickQa,
   } = props;
+  const [quickQaOpen, setQuickQaOpen] = useState(false);
+  const quickQaToggleRef = useRef<HTMLButtonElement>(null);
+  const closeQuickQa = useCallback(() => setQuickQaOpen(false), []);
 
   const slashEnabled = mode === "text";
   const liveConnected = liveWsState === "connected";
@@ -223,110 +230,141 @@ export default function ChatInput(props: ChatInputProps) {
           )}
         </div>
 
-        <div className="relative flex flex-col rounded-xl border border-border bg-surface-raised shadow-xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20">
-          {slashEnabled && (
-            <SlashDropdown
-              matches={slashMatches}
-              selectedIndex={clampedSlashIndex}
-              onPick={onPickSlash}
-            />
-          )}
-
-          <textarea
-            value={input}
-            onChange={(event) => onInputChange(event.target.value)}
-            onInput={(event) => {
-              const el = event.currentTarget;
-              el.style.height = "auto";
-              el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
-            }}
-            onKeyDown={handleKeyDown}
-            disabled={inputDisabled}
-            rows={1}
-            placeholder={inputPlaceholder}
-            className="min-h-[3.5rem] w-full resize-none bg-transparent p-4 pb-2 text-[0.9375rem] leading-relaxed text-content placeholder:text-content-placeholder focus:outline-none"
+        {onSelectQuickQa && (
+          <QuickQaPanel
+            open={quickQaOpen}
+            onClose={closeQuickQa}
+            onSelectQuestion={onSelectQuickQa}
+            toggleRef={quickQaToggleRef}
           />
+        )}
 
-          {asrInterim && (
-            <div className="flex items-center gap-1.5 px-4 pb-1 text-xs italic text-content-subtle">
-              <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
-              <span>辨識中：{asrInterim}</span>
-            </div>
+        <div className="flex items-end gap-2">
+          {onSelectQuickQa && (
+            <button
+              // mb-2：輸入框內的工具列（h-8）離框底 pb-3，按鈕（h-10）往上推 0.5rem 中線才對齊。
+              ref={quickQaToggleRef}
+              type="button"
+              onClick={() => setQuickQaOpen((value) => !value)}
+              aria-expanded={quickQaOpen}
+              aria-controls="quick-qa-panel"
+              title="快速問答分類"
+              className={`mb-2 flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition-colors sm:px-3 ${
+                quickQaOpen
+                  ? "border-primary/50 bg-primary/10 text-primary"
+                  : "border-border bg-surface-raised text-content-muted hover:border-primary/40 hover:bg-primary/5 hover:text-content"
+              }`}
+            >
+              <span aria-hidden="true" className="material-symbols-outlined text-primary text-[1.25rem]">quiz</span>
+              <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">快速問答</span>
+            </button>
           )}
 
-          {/* 工具列放在正常流裡而不是疊在 textarea 上。疊上去要靠 textarea 的
-              padding-bottom 預留高度，控制項一多換行就會蓋住正在打的字。 */}
-          <div className="flex flex-wrap items-end justify-between gap-2 px-3 pb-3">
-            <div className="min-w-0 flex-1">
-              {mode === "text" && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <ReplyModeControl value={replyMode} onChange={onReplyModeChange} />
-                  {showVoiceControls && <TtsControls
-                    ttsProviders={ttsProviders}
-                    ttsProvider={ttsProvider}
-                    ttsVoice={ttsVoice}
-                    activeTtsProvider={activeTtsProvider}
-                    onTtsProviderChange={onTtsProviderChange}
-                    onTtsVoiceChange={onTtsVoiceChange}
-                  />}
-                  {onAsrProviderChange && (
-                    <AsrControls
-                      provider={asrProvider ?? null}
-                      disabled={asrListening || Boolean(asrTranscribing)}
-                      onChange={onAsrProviderChange}
-                    />
-                  )}
-                  <PrivacyWarningToggle
-                    visible={privacyWarningsVisible}
-                    onChange={onPrivacyWarningsVisibleChange}
-                  />
-                </div>
-              )}
-            </div>
-            <div className="flex shrink-0 gap-2">
-              {cameraAvailable && <button
-                type="button"
-                onClick={onLiveToggleCamera}
-                aria-label={liveCameraLabel}
-                className={`flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${liveCameraButtonClassName}`}
-                title={liveCameraLabel}
-              >
-                <span className="material-symbols-outlined text-[1.125rem]">{liveCameraIcon}</span>
-                <span className="whitespace-nowrap">{liveCameraLabel}</span>
-              </button>}
+          <div className="relative flex min-w-0 flex-1 flex-col rounded-xl border border-border bg-surface-raised shadow-xs transition-all focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20">
+            {slashEnabled && (
+              <SlashDropdown
+                matches={slashMatches}
+                selectedIndex={clampedSlashIndex}
+                onPick={onPickSlash}
+              />
+            )}
 
-              {mode === "text" && (
-                <AsrButton
-                  supported={asrSupported}
-                  listening={asrListening}
-                  speaking={asrSpeaking}
-                  transcribing={asrTranscribing}
-                  starting={asrStarting}
-                  inputMode={asrInputMode}
-                  onToggle={onToggleAsr}
-                />
-              )}
-              {mode === "live" && (
-                <button
-                  onClick={onLiveToggleMic}
-                  disabled={!liveConnected && !liveMicActive}
-                  className={`flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${liveMicButtonClassName}`}
-                  title={liveMicTitle}
+            <textarea
+              value={input}
+              onChange={(event) => onInputChange(event.target.value)}
+              onInput={(event) => {
+                const el = event.currentTarget;
+                el.style.height = "auto";
+                el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
+              }}
+              onKeyDown={handleKeyDown}
+              disabled={inputDisabled}
+              rows={1}
+              placeholder={inputPlaceholder}
+              className="min-h-[3.5rem] w-full resize-none bg-transparent p-4 pb-2 text-[0.9375rem] leading-relaxed text-content placeholder:text-content-placeholder focus:outline-none"
+            />
+
+            {asrInterim && (
+              <div className="flex items-center gap-1.5 px-4 pb-1 text-xs italic text-content-subtle">
+                <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+                <span>辨識中：{asrInterim}</span>
+              </div>
+            )}
+
+            {/* 工具列放在正常流裡而不是疊在 textarea 上。疊上去要靠 textarea 的
+                padding-bottom 預留高度，控制項一多換行就會蓋住正在打的字。 */}
+            <div className="flex flex-wrap items-end justify-between gap-2 px-3 pb-3">
+              <div className="min-w-0 flex-1">
+                {mode === "text" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ReplyModeControl value={replyMode} onChange={onReplyModeChange} />
+                    {showVoiceControls && <TtsControls
+                      ttsProviders={ttsProviders}
+                      ttsProvider={ttsProvider}
+                      ttsVoice={ttsVoice}
+                      activeTtsProvider={activeTtsProvider}
+                      onTtsProviderChange={onTtsProviderChange}
+                      onTtsVoiceChange={onTtsVoiceChange}
+                    />}
+                    {onAsrProviderChange && (
+                      <AsrControls
+                        provider={asrProvider ?? null}
+                        disabled={asrListening || Boolean(asrTranscribing)}
+                        onChange={onAsrProviderChange}
+                      />
+                    )}
+                    <PrivacyWarningToggle
+                      visible={privacyWarningsVisible}
+                      onChange={onPrivacyWarningsVisibleChange}
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="flex shrink-0 gap-2">
+                {cameraAvailable && <button
+                  type="button"
+                  onClick={onLiveToggleCamera}
+                  aria-label={liveCameraLabel}
+                  className={`flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${liveCameraButtonClassName}`}
+                  title={liveCameraLabel}
                 >
-                  <span className="material-symbols-outlined text-[1.125rem]">mic</span>
-                  <span className="whitespace-nowrap">{liveMicLabel}</span>
+                  <span className="material-symbols-outlined text-[1.125rem]">{liveCameraIcon}</span>
+                  <span className="whitespace-nowrap">{liveCameraLabel}</span>
+                </button>}
+
+                {mode === "text" && (
+                  <AsrButton
+                    supported={asrSupported}
+                    listening={asrListening}
+                    speaking={asrSpeaking}
+                    transcribing={asrTranscribing}
+                    starting={asrStarting}
+                    inputMode={asrInputMode}
+                    onToggle={onToggleAsr}
+                  />
+                )}
+                {mode === "live" && (
+                  <button
+                    onClick={onLiveToggleMic}
+                    disabled={!liveConnected && !liveMicActive}
+                    className={`flex h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium transition-colors ${liveMicButtonClassName}`}
+                    title={liveMicTitle}
+                  >
+                    <span className="material-symbols-outlined text-[1.125rem]">mic</span>
+                    <span className="whitespace-nowrap">{liveMicLabel}</span>
+                  </button>
+                )}
+                <button
+                  onClick={textModeSending ? onStopStreaming : onSubmit}
+                  disabled={sendButtonDisabled}
+                  title={sendButtonLabel}
+                  aria-label={sendButtonLabel}
+                  className={`flex h-8 w-10 items-center justify-center rounded-md transition-colors ${sendButtonClassName}`}
+                >
+                  <span className="material-symbols-outlined text-[1.125rem]">{sendButtonIcon}</span>
+                  <span className="sr-only">{sendButtonLabel}</span>
                 </button>
-              )}
-              <button
-                onClick={textModeSending ? onStopStreaming : onSubmit}
-                disabled={sendButtonDisabled}
-                title={sendButtonLabel}
-                aria-label={sendButtonLabel}
-                className={`flex h-8 w-10 items-center justify-center rounded-md transition-colors ${sendButtonClassName}`}
-              >
-                <span className="material-symbols-outlined text-[1.125rem]">{sendButtonIcon}</span>
-                <span className="sr-only">{sendButtonLabel}</span>
-              </button>
+              </div>
             </div>
           </div>
         </div>
