@@ -1120,6 +1120,61 @@ def test_handle_client_init_keeps_only_known_locked_language(monkeypatch, reques
     assert session.metadata["language"] == stored
 
 
+@pytest.mark.parametrize(
+    ("client_version", "status", "closed"),
+    [("1.3.0", "ok", False), ("2.0.0", "version_mismatch", True)],
+)
+def test_handle_client_init_checks_protocol_major_version(monkeypatch, client_version, status, closed):
+    import asyncio
+    from app.auth.dependencies import AuthTransport, CurrentAccount
+    from app.auth.models import AccountRole, ResourceType, ResourceVisibility
+    from app.auth.passwords import hash_password
+    from app.auth.runtime import get_auth_runtime
+
+    runtime = get_auth_runtime()
+    admin = runtime.users.get_by_username("test-admin")
+    if not admin:
+        admin = runtime.users.create(
+            username="test-admin",
+            password_hash=hash_password("admin-password"),
+            role=AccountRole.ADMIN,
+        )
+    try:
+        runtime.resources.register(
+            resource_type=ResourceType.PROJECT,
+            resource_id="default",
+            owner_user_id=admin.id,
+            visibility=ResourceVisibility.PRIVATE,
+        )
+    except Exception:
+        pass
+    current = CurrentAccount(user=admin, transport=AuthTransport.BEARER)
+
+    module, _ = _load_main(monkeypatch, max_upload_bytes=1024)
+    session = types.SimpleNamespace(session_id="session-proto", metadata={"_current_account": current})
+    websocket = types.SimpleNamespace(send_json=AsyncMock(), close=AsyncMock())
+
+    asyncio.run(
+        module.websocket_routes._handle_client_init(
+            {"event": "client_init", "protocol_version": client_version, "capabilities": {}},
+            session,
+            websocket,
+        )
+    )
+
+    ack = websocket.send_json.await_args_list[0].args[0]
+    assert ack["event"] == "server_init_ack"
+    assert ack["status"] == status
+    assert ack["server_version"] == "1.0.0"
+    if closed:
+        websocket.close.assert_awaited_once()
+        assert websocket.close.await_args.kwargs["code"] == 1008
+        assert "client_initialized" not in session.metadata
+    else:
+        websocket.close.assert_not_awaited()
+        assert session.metadata["client_initialized"] is True
+
+
 def test_websocket_routes_user_speak_to_brain_relay_even_without_prior_audio(monkeypatch):
     module, _ = _load_main(monkeypatch, max_upload_bytes=1024)
     FakeRelay.instances.clear()

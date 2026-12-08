@@ -288,6 +288,15 @@ export function useAvatarChat(options: ChatOptions = {}) {
 
               switch (event) {
                      case 'server_init_ack':
+                            if (data.status === 'version_mismatch') {
+                                   // 主版本不相容：伺服器會關線，重連也是同樣結果，所以停在錯誤狀態等使用者重新整理。
+                                   const message = (data.message ?? 'Protocol version mismatch') as string
+                                   console.error('[AvatarChat] Protocol version mismatch:', message)
+                                   transport.close()
+                                   state.value = 'ERROR'
+                                   options.onServerError?.('PROTOCOL_VERSION_MISMATCH', message)
+                                   break
+                            }
                             sessionId.value = data.session_id as string
                             liveConversationId ??= pendingResumeId() ?? sessionId.value
                             pendingResume = null

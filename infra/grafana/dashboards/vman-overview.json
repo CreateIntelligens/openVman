@@ -360,6 +360,49 @@
       ],
       "title": "WebSocket Events (rate)",
       "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "description": "每次 TTS 嘗試中，換到下一條路由（備援）與整條鏈都失敗的比例；分母是 vman_tts_latency_ms 記到的嘗試次數。",
+      "fieldConfig": { "defaults": { "decimals": 1, "min": 0, "unit": "percentunit" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "id": 9,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "pluginVersion": "10.4.2",
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(rate(vman_tts_fallback_hops_total[5m])) / sum(rate(vman_tts_latency_ms_count[5m]))",
+          "legendFormat": "fallback hops / attempts",
+          "refId": "A"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum(rate(vman_tts_chain_exhausted_total[5m])) / sum(rate(vman_tts_latency_ms_count[5m]))",
+          "legendFormat": "all routes failed / attempts",
+          "refId": "B"
+        }
+      ],
+      "title": "TTS Fallback Hit Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "min": 0, "unit": "reqps" }, "overrides": [] },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "id": 10,
+      "options": { "legend": { "displayMode": "list", "placement": "bottom" }, "tooltip": { "mode": "multi" } },
+      "pluginVersion": "10.4.2",
+      "targets": [
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "expr": "sum by (from_target, to_target) (rate(vman_tts_fallback_hops_total[5m]))",
+          "legendFormat": "{{from_target}} → {{to_target}}",
+          "refId": "A"
+        }
+      ],
+      "title": "TTS Fallback Hops by Route",
+      "type": "timeseries"
     }
   ],
   "refresh": "10s",
