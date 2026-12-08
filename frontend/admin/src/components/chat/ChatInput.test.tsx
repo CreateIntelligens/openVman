@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import ChatInput from "./ChatInput";
@@ -107,6 +107,14 @@ describe("ChatInput quick Q&A (VH-454)", () => {
     it("leaves the button out when no handler is given", () => {
     renderChatInput();
     expect(screen.queryByRole("button", { name: "快速問答" })).toBeNull();
+  });
+
+  it("widens the bar for the button so the input box keeps its original width", () => {
+    renderChatInput({ onSelectQuickQa: vi.fn() });
+    expect(screen.getByRole("textbox").closest(".mx-auto")?.className).toContain("max-w-[55rem]");
+    cleanup();
+    renderChatInput();
+    expect(screen.getByRole("textbox").closest(".mx-auto")?.className).toContain("max-w-3xl");
   });
 });
 

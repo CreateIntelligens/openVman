@@ -207,7 +207,8 @@ export default function ChatInput(props: ChatInputProps) {
 
   return (
     <div ref={barRef} className="shrink-0 bg-surface px-4 py-4">
-      <div className="relative mx-auto flex max-w-3xl flex-col gap-3">
+      {/* 快速問答按鈕（約 7rem 含間距）放在輸入框外：外層加寬，輸入框本身維持原本的 48rem（max-w-3xl）。 */}
+      <div className={`relative mx-auto flex flex-col gap-3 ${onSelectQuickQa ? "max-w-[55rem]" : "max-w-3xl"}`}>
         <div className="absolute bottom-full left-0 right-0 mb-3 flex flex-col gap-2">
           {ttsFallbackToast && (
             <div className="flex items-center justify-between rounded-md border border-warn/30 bg-warn/10 px-3 py-2 text-sm text-warn backdrop-blur-md">
