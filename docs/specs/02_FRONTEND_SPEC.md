@@ -452,7 +452,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 * Slash 自動完成：輸入 `/` 時彈出 `SlashDropdown`，從技能清單即時過濾；↑／↓ 選擇、Enter／Tab 確認、Esc 關閉。選定的技能組成 forced tool call，Brain 直接路由到該技能。
 * 輸入歷史：`useInputHistory` 保存本 session 的使用者訊息，游標在輸入起點或輸入框為空時以 ↑／↓ 帶入；slash 選單顯示中時讓位給選單。
 * 修正成 QA：文字模式的 AI 回答操作列有「修正成 QA」，`CorrectQaModal` 帶入該輪提問與回答，改好後選快速問答分類，以 `GET`／`PUT /knowledge/qa/nodes/{id}/merged` 寫回（同題只改答案，新題併入該節點的問答檔），Brain 存檔後排程重建索引。存檔成功後若分類樹重抓失敗，在成功結果旁提示重新整理。預設 `hidden`，只進知識庫、不出現在前台快速問題。
-* 快速問答：輸入框左邊的「快速問答」按鈕（手機只顯示圖示）點了在輸入框上方展開 `QuickQaPanel`，不蓋住整個畫面，逐層選分類、點題目即送出（文字與 Live 模式都可用，題目前面帶分類名）；按 ×、Esc、點面板外面、再按一次按鈕或選了題目都會收起。標題列不再放快速問答。
+* 快速問答：輸入框左邊的「快速問答」按鈕（手機只顯示圖示）點了在輸入框上方展開 `QuickQaPanel`，不蓋住整個畫面，逐層選分類、點題目即送出（文字與 Live 模式都可用，題目前面帶分類名）；按 ×、Esc、點面板外面、再按一次按鈕或選了題目都會收起。面板高度不超過輸入框上方實際剩下的空間（也不超過 60vh／28rem），清單在面板內捲動。標題列不再放快速問答。
 * 工具調用提案：Brain 回傳 `action_request` 時以 `ActionRequestCard` 顯示名稱、參數與說明，操作者逐案核可或拒絕，核可後才執行。
 * 輸入列整合 TTS provider／voice、ASR 開關與 Live 麥克風鍵；ASR 使用共用 `SpeechController`（6.2）。TTS 備援以 toast 提示。
 * 錯誤訊息：`api/common.ts` 的 `parseErrorMessage` 優先使用後端說明；沒有說明、回應是 HTML 錯誤頁或欄位驗證錯誤時，依狀態碼（`statusMessage`）或欄位名稱說明，連不上伺服器時說明是網路問題。
