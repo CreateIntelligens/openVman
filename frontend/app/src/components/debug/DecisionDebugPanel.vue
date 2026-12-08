@@ -64,9 +64,9 @@ const appliedRows = computed(() => {
 })
 </script>
 <style scoped>
-/* 排在「快速問題」按鈕（右上 1.5rem、4.5rem 圓鈕）正下方：同一角落並排會蓋住它的上半部。 */
+/* 舞台右上角。快速問題按鈕已移到輸入框旁（VH-455），這個角落只剩它。 */
 .decision-debug, .decision-debug * { box-sizing: border-box; }
-.decision-debug { position: absolute; top: 6.75rem; right: 1.5rem; z-index: 15; max-width: calc(100% - 3rem); color: var(--text); font-size: .8rem; }
+.decision-debug { position: absolute; top: 1.5rem; right: 1.5rem; z-index: 15; max-width: calc(100% - 3rem); color: var(--text); font-size: .8rem; }
 .debug-toggle { display: flex; align-items: center; gap: .5rem; margin-left: auto; padding: .6rem .75rem; border: var(--hairline) solid var(--line); border-radius: .6rem; background: var(--bg-soft); color: inherit; cursor: pointer; box-shadow: var(--surface-shadow); }
 .debug-toggle svg { width: 1rem; height: 1rem; }
 .debug-toggle span { color: var(--primary); font-weight: 700; }

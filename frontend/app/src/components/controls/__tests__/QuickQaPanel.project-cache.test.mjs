@@ -172,9 +172,22 @@ test("compact viewport changes move the panel out of the stage and preserve them
   panel.read("updateCompactViewport()");
   assert.equal(panel.read("isCompactViewport.value"), false);
   const source = readFileSync(panelPath, "utf8");
-  assert.match(source, /<Teleport defer to="\.app-shell" :disabled="!isCompactViewport">/);
+  // 手機與全螢幕（overlay）都移到外層；其他時候留在對話區裡（VH-455）。
+  assert.match(source, /<Teleport defer to="\.app-shell" :disabled="!isCompactViewport && !overlay">/);
   const mobile = source.slice(source.indexOf("@media (max-width: 48rem)"));
   assert.match(mobile, /position:\s*fixed;/);
   assert.match(mobile, /height:\s*auto;/);
   assert.match(source, /\.panel-body\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+});
+
+test("the panel sits in the chat column normally and overlays the screen in immersive mode (VH-455)", () => {
+  const source = readFileSync(panelPath, "utf8");
+  const base = source.match(/\n\.quick-qa-panel \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(base, /position:\s*relative;/);
+  assert.match(base, /flex:\s*1 1 auto;/);
+  assert.doesNotMatch(base, /bottom:/);
+  const overlay = source.match(/\n\.quick-qa-panel--overlay \{([^}]*)\}/)?.[1] ?? "";
+  assert.match(overlay, /position:\s*fixed;/);
+  assert.match(source, /:class="\{ 'quick-qa-panel--overlay': overlay \}"/);
+  assert.match(source, /id="quick-qa-panel"/);
 });

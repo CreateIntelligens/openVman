@@ -118,7 +118,9 @@ test("mobile console uses content height instead of reserving an empty viewport"
   assert.match(cssBlockAfter(phoneScopedMarker, ".chat-area"), /^\s*height:\s*auto;/m);
 });
 
-test("immersive keeps the quick questions button clear of the control bar", () => {
-  // 工具列橫跨整個上緣、高度又隨寬度變，按鈕放右上角就會被蓋住而按不到。
-  assert.match(cssBlock(".app-shell.immersive .quick-qa-toggle-btn"), /top:\s*calc\(50% - 2\.25rem\);/);
+test("the quick questions button lives next to the composer, not on the stage (VH-455)", () => {
+  // 舞台上的圓鈕在全螢幕要躲工具列、在手機要搶舞台空間；改放輸入框旁，跟後台一致。
+  assert.doesNotMatch(source, /quick-qa-toggle-btn/);
+  assert.match(source, /@quick-qa-toggle="showQuickQa = !showQuickQa"/);
+  assert.match(source, /<template #quick-qa>\s*<QuickQaPanel[\s\S]*:overlay="immersive"/);
 });
