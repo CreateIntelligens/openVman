@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import QuickQaModal from "./QuickQaModal";
+import QuickQaPanel from "./QuickQaPanel";
 
 const fetchTree = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
@@ -32,12 +33,12 @@ vi.mock("../../hooks/useQaNodes", () => ({
   }),
 }));
 
-describe("QuickQaModal", () => {
+describe("QuickQaPanel", () => {
   it("displays the original question and sends it with its topic", () => {
     const onClose = vi.fn();
     const onSelectQuestion = vi.fn();
     render(
-      <QuickQaModal
+      <QuickQaPanel
         open
         onClose={onClose}
         onSelectQuestion={onSelectQuestion}
@@ -53,5 +54,34 @@ describe("QuickQaModal", () => {
 
     expect(onSelectQuestion).toHaveBeenCalledWith("痛風 如何預防痛風？");
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("collapses on the × button, Escape and a click outside, but not on a click inside", () => {
+    const onClose = vi.fn();
+    const toggle = document.createElement("button");
+    document.body.appendChild(toggle);
+    const toggleRef = createRef<HTMLElement>();
+    (toggleRef as { current: HTMLElement | null }).current = toggle;
+    render(<QuickQaPanel open onClose={onClose} onSelectQuestion={vi.fn()} toggleRef={toggleRef} />);
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: /痛風/ }));
+    fireEvent.pointerDown(toggle);
+    expect(onClose).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(toggle);
+
+    fireEvent.click(screen.getByRole("button", { name: "收起快速問答" }));
+    expect(onClose).toHaveBeenCalledTimes(3);
+    toggle.remove();
+  });
+
+  it("renders nothing while closed", () => {
+    render(<QuickQaPanel open={false} onClose={vi.fn()} onSelectQuestion={vi.fn()} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

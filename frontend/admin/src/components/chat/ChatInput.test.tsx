@@ -48,6 +48,60 @@ function renderChatInput(overrides: Partial<ComponentProps<typeof ChatInput>> = 
   return props;
 }
 
+const qaNodes = vi.hoisted(() => ({
+  nodesTree: [
+    {
+      node_id: "gout",
+      label: "痛風",
+      parent_ids: [],
+      child_ids: [],
+      order: 1,
+      hidden: false,
+      qa_entries: [{ question: "如何預防痛風？", source_path: "knowledge/痛風.csv", hidden: false, image_id: null }],
+      children: [],
+    },
+  ],
+  loading: false,
+  error: null,
+  fetchTree: () => Promise.resolve([]),
+}));
+
+vi.mock("../../hooks/useQaNodes", () => ({ useQaNodes: () => qaNodes }));
+
+describe("ChatInput quick Q&A (VH-454)", () => {
+  it("puts 快速問答 next to the input and expands the categories above it", () => {
+    const onSelectQuickQa = vi.fn();
+    renderChatInput({ onSelectQuickQa });
+    const toggle = screen.getByRole("button", { name: "快速問答" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("dialog", { name: "快速問答分類" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /痛風/ }));
+    fireEvent.click(screen.getByRole("button", { name: /如何預防/ }));
+    expect(onSelectQuickQa).toHaveBeenCalledWith("痛風 如何預防痛風？");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("collapses again when the button is pressed a second time", () => {
+    renderChatInput({ onSelectQuickQa: vi.fn() });
+    const toggle = screen.getByRole("button", { name: "快速問答" });
+    fireEvent.pointerDown(toggle);
+    fireEvent.click(toggle);
+    fireEvent.pointerDown(toggle);
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("leaves the button out when no handler is given", () => {
+    renderChatInput();
+    expect(screen.queryByRole("button", { name: "快速問答" })).toBeNull();
+  });
+});
+
 describe("ChatInput", () => {
   it("uses the primary send button to submit when not sending", () => {
     const props = renderChatInput();
