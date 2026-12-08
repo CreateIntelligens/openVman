@@ -656,6 +656,8 @@ GET /health
 | `vman_llm_tokens_per_sec` | Gauge | LLM 吞吐速率 | > 30 tok/s |
 | `vman_chunk_queue_depth` | Gauge | 等待 TTS 處理的文字佇列深度 | < 5 |
 | `vman_error_total` | Counter | 錯誤次數（按 error_code 分類） | 最小化 |
+| `vman_tts_fallback_hops_total` | Counter | TTS 從一條路由換到下一條的次數（label：`from_target`、`to_target`；原因在 `tts_fallback_hop` log） | 越低越好 |
+| `vman_tts_chain_exhausted_total` | Counter | 整條 TTS 路由鏈都失敗的次數 | 0 |
 
 #### 官方前台診斷紀錄
 

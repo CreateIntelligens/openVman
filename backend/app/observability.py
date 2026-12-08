@@ -87,6 +87,15 @@ _prom_active_sessions = Gauge(
     "vman_active_sessions", "Active WebSocket sessions", multiprocess_mode="livesum",
 )
 _prom_error_total = Counter("vman_error_total", "Total errors")
+# 備援只記起訖兩端；原因字串種類不固定，放 log（tts_fallback_hop 事件）不放 label。
+_prom_tts_fallback_hops_total = Counter(
+    "vman_tts_fallback_hops_total",
+    "TTS requests handed from one route to the next",
+    ["from_target", "to_target"],
+)
+_prom_tts_chain_exhausted_total = Counter(
+    "vman_tts_chain_exhausted_total", "TTS requests that failed on every route",
+)
 _prom_http_requests_total = Counter(
     "http_requests_total",
     "Total HTTP requests",
@@ -276,6 +285,7 @@ def record_fallback_hop(
         f"tts_fallback_hops_total|from_target={from_target}"
         f"|to_target={to_target}|reason={reason}"
     )
+    _prom_tts_fallback_hops_total.labels(from_target=from_target, to_target=to_target).inc()
     log_event(
         "tts_fallback_hop",
         from_target=from_target,
@@ -288,6 +298,7 @@ def record_fallback_hop(
 def record_chain_exhausted(*, final_reason: str, hops: int) -> None:
     """Record that the entire TTS fallback chain was exhausted."""
     increment_counter(f"tts_chain_exhausted_total|final_reason={final_reason}")
+    _prom_tts_chain_exhausted_total.inc()
     log_event("tts_chain_exhausted", final_reason=final_reason, hops=hops)
 
 
