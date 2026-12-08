@@ -1,9 +1,11 @@
 <template>
-  <Teleport defer to=".app-shell" :disabled="!isCompactViewport">
+  <Teleport defer to=".app-shell" :disabled="!isCompactViewport && !overlay">
   <Transition name="slide-up">
     <div
       v-if="open"
+      id="quick-qa-panel"
       class="quick-qa-panel"
+      :class="{ 'quick-qa-panel--overlay': overlay }"
       role="dialog"
       aria-labelledby="quick-qa-title"
     >
@@ -104,6 +106,8 @@ export interface MergedQaItem {
 const props = defineProps<{
   open: boolean;
   projectId: string;
+  /** 全螢幕時對話卡太小放不下：移到外層，貼著畫面下緣展開（VH-455）。 */
+  overlay?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -290,12 +294,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* 平常放在對話區裡、輸入列上方，佔掉訊息列表的位置（VH-455）。 */
 .quick-qa-panel {
-  position: absolute;
-  left: 1.25rem;
-  right: 1.25rem;
-  bottom: 1.25rem;
-  height: 62%;
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0.75rem 1.25rem 0;
   background: var(--bg-soft);
   backdrop-filter: blur(1.5rem);
   -webkit-backdrop-filter: blur(1.5rem);
@@ -507,9 +511,20 @@ onBeforeUnmount(() => {
   opacity: 0.9;
 }
 
+/* 全螢幕：置中、停在對話卡的輸入列上方（輸入列約 4.5rem 高），按鈕不被蓋住。 */
+.quick-qa-panel--overlay {
+  position: fixed;
+  left: max(1rem, calc(50% - 20rem));
+  right: max(1rem, calc(50% - 20rem));
+  bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem);
+  height: min(70dvh, 36rem);
+  margin: 0;
+}
+
 @media (max-width: 48rem), (max-height: 36rem) {
   .quick-qa-panel {
     position: fixed;
+    margin: 0;
     top: max(0.75rem, env(safe-area-inset-top));
     right: max(0.75rem, env(safe-area-inset-right));
     bottom: max(0.75rem, env(safe-area-inset-bottom));

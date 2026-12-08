@@ -16,13 +16,13 @@ function rem(source, selector, property) {
   return Number(value);
 }
 
-test("decision debug toggle sits below the quick-question button instead of covering it", () => {
-  // 兩顆都釘在舞台右上角：Debug 原本 top 1.5rem，蓋住快速問題圓鈕的上半部（2026-10-12 驗收）。
-  const quickTop = rem(shell, ".quick-qa-toggle-btn", "top");
-  const quickHeight = rem(shell, ".quick-qa-toggle-btn", "height");
-  assert.equal(rem(panel, ".decision-debug", "right"), rem(shell, ".quick-qa-toggle-btn", "right"));
-  assert.ok(rem(panel, ".decision-debug", "top") >= quickTop + quickHeight);
-  assert.doesNotMatch(panel, /@media[^{]*\{\s*\.decision-debug\s*\{[^}]*top:/, "a breakpoint must not move it back up");
+test("decision debug toggle has the stage's top-right corner to itself", () => {
+  // 快速問題原本是舞台右上角的圓鈕，Debug 排在它下面；VH-455 把快速問題移到輸入框旁，
+  // 舞台上不能再有它，Debug 回到角落。
+  assert.doesNotMatch(shell, /\.quick-qa-toggle-btn/);
+  assert.equal(rem(panel, ".decision-debug", "top"), 1.5);
+  assert.equal(rem(panel, ".decision-debug", "right"), 1.5);
+  assert.doesNotMatch(panel, /@media[^{]*\{\s*\.decision-debug\s*\{[^}]*top:/, "a breakpoint must not move it");
 });
 
 test("decision debug panel uses theme tokens and no fixed pixel sizes", () => {

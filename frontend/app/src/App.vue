@@ -77,34 +77,12 @@
             />
           </div>
 
-          <button
-            class="quick-qa-toggle-btn"
-            @click="showQuickQa = !showQuickQa"
-            :class="{ 'quick-qa-toggle-btn--active': showQuickQa }"
-            title="快速問題"
-            aria-label="開啟快速問題"
-          >
-            <div class="toggle-btn-content">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" class="toggle-icon">
-                <line x1="12" y1="16" x2="12" y2="11"/>
-                <line x1="12" y1="7" x2="12.01" y2="7"/>
-              </svg>
-              <span class="toggle-label">快速問題</span>
-            </div>
-          </button>
-
           <DecisionDebugPanel
             v-if="visitor.settingsVisible.value && canSeeDecisionDebug"
             :enabled="chat.decisionDebugEnabled.value"
             :report="chat.decisionDebug.value"
             :waiting="chat.state.value === 'THINKING'"
             @toggle="chat.setDecisionDebug"
-          />
-          <QuickQaPanel
-            :open="showQuickQa"
-            :project-id="settings.projectId"
-            @close="showQuickQa = false"
-            @select-question="handleQuickQuestion"
           />
         </div>
       </section>
@@ -130,12 +108,24 @@
         :mic-level="micLevel"
         :suggestions="suggestions"
         :show-sources="canSeeDecisionDebug"
+        :quick-qa-open="showQuickQa"
+        @quick-qa-toggle="showQuickQa = !showQuickQa"
         @suggest="handleSuggestion"
         @composing="composing = $event"
         @send="handleComposerSend"
         @asr-toggle="handleAsrToggle"
         @stop="handleStopResponse"
-      />
+      >
+        <template #quick-qa>
+          <QuickQaPanel
+            :open="showQuickQa"
+            :project-id="settings.projectId"
+            :overlay="immersive"
+            @close="showQuickQa = false"
+            @select-question="handleQuickQuestion"
+          />
+        </template>
+      </ChatPanel>
     </main>
 
     <!-- Status toast notifications -->

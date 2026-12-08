@@ -1,5 +1,8 @@
 <template>
-  <section class="chat-panel" :class="{ 'chat-panel--compact': compact }">
+  <section
+    class="chat-panel"
+    :class="{ 'chat-panel--compact': compact, 'chat-panel--qa-open': quickQaOpen && !compact }"
+  >
     <div class="chat-messages" ref="messagesRef">
       <div ref="contentRef" class="chat-messages__content">
         <p v-if="!compact && messages.length === 0 && !isThinking" class="chat-empty">
@@ -100,6 +103,10 @@
       </div>
     </div>
 
+    <!-- 快速問題（VH-455）：平板以上在對話區、輸入框上方展開，蓋掉訊息列表；
+         手機與全螢幕由 QuickQaPanel 自己移到外層顯示。 -->
+    <slot name="quick-qa" />
+
     <!-- 還沒開口前，給來賓幾個能問的題目；問過一題後就收起來，想看更多用快速問題。 -->
     <div
       v-if="!compact && messages.length === 0 && suggestions.length"
@@ -130,6 +137,23 @@
         :label="asrButtonLabel"
         @toggle="emit('asr-toggle')"
       />
+      <button
+        type="button"
+        class="quick-qa-btn"
+        :class="{ 'quick-qa-btn--active': quickQaOpen }"
+        :aria-expanded="quickQaOpen"
+        aria-controls="quick-qa-panel"
+        aria-label="快速問題"
+        title="快速問題"
+        @click="emit('quick-qa-toggle')"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <line x1="12" y1="16" x2="12" y2="11"/>
+          <line x1="12" y1="7.5" x2="12.01" y2="7.5"/>
+        </svg>
+        <span class="quick-qa-btn__label">快速問題</span>
+      </button>
       <!-- 給螢幕閱讀器的收音狀態；看得到的人讀的是輸入框裡的提示。 -->
       <span class="composer-status" role="status" aria-live="polite">{{ asrStatusText }}</span>
       <label class="composer-shell" :class="{ 'composer-shell--listening': asrStatusText }">
@@ -215,6 +239,8 @@ const props = withDefaults(defineProps<{
   /** 收音時的即時音量（0～1），讓使用者知道麥克風有收到聲音。 */
   micLevel?: number
   suggestions?: SuggestedQuestion[]
+  /** 快速問題展開中：按鈕顯示為按下，平板以上收起訊息列表讓位給題目。 */
+  quickQaOpen?: boolean
 }>(), {
   canSend: true,
   asrSupported: true,
@@ -234,6 +260,8 @@ const emit = defineEmits<{
   suggest: [message: string, sourcePath?: string, label?: string]
   /** 輸入框聚焦中：手機上外層會縮小舞台，讓出位置給鍵盤。 */
   composing: [active: boolean]
+  /** 輸入框左邊的「快速問題」被按下（VH-455）。 */
+  'quick-qa-toggle': []
 }>()
 
 function handleComposerFocus(): void {
@@ -762,6 +790,59 @@ useStickToBottom(messagesRef, contentRef)
     transform var(--ov-dur-micro) var(--ov-ease-out);
 }
 
+.quick-qa-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  padding: 0 0.875rem;
+  border: var(--hairline) solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  color: var(--primary);
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--ov-dur-micro) var(--ov-ease-out),
+    border-color var(--ov-dur-micro) var(--ov-ease-out),
+    transform var(--ov-dur-micro) var(--ov-ease-out);
+}
+
+.quick-qa-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.quick-qa-btn:active {
+  transform: scale(0.96);
+}
+
+.quick-qa-btn--active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: rgb(var(--ov-color-content-inverse));
+}
+
+@media (hover: hover) {
+  .quick-qa-btn:not(.quick-qa-btn--active):hover {
+    border-color: var(--primary);
+  }
+}
+
+/* 平板以上：題目在對話區展開，訊息列表與推薦問題先讓位，收起就回來。
+   手機與矮螢幕由 QuickQaPanel 移到外層全畫面顯示，這裡不收。 */
+@media (min-width: 48.0625rem) and (min-height: 36.0625rem) {
+  .chat-panel--qa-open .chat-messages,
+  .chat-panel--qa-open .suggestion-row {
+    display: none;
+  }
+}
+
 @media (hover: hover) {
   .chat-send-btn:hover:not(:disabled) {
     background: var(--primary-hover);
@@ -829,6 +910,15 @@ useStickToBottom(messagesRef, contentRef)
   padding-inline: 0.875rem;
 }
 
+/* 全螢幕的對話卡很窄，快速問題只留圖示。 */
+.chat-panel--compact .quick-qa-btn {
+  padding: 0;
+}
+
+.chat-panel--compact .quick-qa-btn__label {
+  display: none;
+}
+
 /* 高度不夠時先收提示，輸入框優先留在畫面內。 */
 @media (max-height: 36rem) {
   .chat-empty,
@@ -852,6 +942,17 @@ useStickToBottom(messagesRef, contentRef)
   .chat-input-bar {
     gap: 0.5rem;
     padding: 0.75rem;
+  }
+}
+
+@media (max-width: 48rem) {
+  /* 手機的輸入列放不下文字，快速問題只留圖示（名稱在 aria-label）。 */
+  .quick-qa-btn {
+    padding: 0;
+  }
+
+  .quick-qa-btn__label {
+    display: none;
   }
 }
 

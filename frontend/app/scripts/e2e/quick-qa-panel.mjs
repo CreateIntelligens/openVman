@@ -67,12 +67,20 @@ const setup = async () => {
       app = createApp({
         render: () => h("main", { class: ["app-shell", { immersive: state.immersive }] }, [
           h("div", { class: "kiosk-layout" }, [
-            h("section", { class: "stage-panel" }, [
-              h("div", { class: "stage-card" }, [
-                h(QuickQaPanel, { open: state.open, projectId: "fixture", onClose: () => { state.open = false; } }),
+            h("section", { class: "stage-panel" }, [h("div", { class: "stage-card" })]),
+            // Like ChatPanel: the panel fills the chat column above the input bar (VH-455).
+            h("div", { class: "chat-area" }, [
+              h("section", {
+                class: "chat-panel",
+                style: "display:flex;flex-direction:column;height:60vh;overflow:hidden",
+              }, [
+                h(QuickQaPanel, {
+                  open: state.open, projectId: "fixture", overlay: state.immersive,
+                  onClose: () => { state.open = false; },
+                }),
+                h("div", { class: "chat-input-bar", style: "flex-shrink:0;height:4rem" }, "Input fixture"),
               ]),
             ]),
-            h("div", { class: "chat-area" }, "Chat stacking-context fixture"),
           ]),
         ]),
       });
@@ -110,13 +118,16 @@ function inspect(label) {
   const result = browser("eval", "window.__quickQaRegression.inspect()").result;
   assert.deepEqual(result.failures, [], `${label}: Vue/browser errors`);
   assert.equal(result.missing, undefined, `${label}: missing panel`);
-  assert.equal(result.parent, result.compact ? "app-shell" + (label.includes("immersive") ? " immersive" : "") : "stage-card",
+  // Phones and immersive mode move it to .app-shell; otherwise it stays in the chat column.
+  const immersive = label.includes("immersive");
+  const outside = result.compact || immersive;
+  assert.equal(result.parent, outside ? "app-shell" + (immersive ? " immersive" : "") : "chat-panel",
     `${label}: actual Teleport parent`);
-  assert.equal(result.position, result.compact ? "fixed" : "absolute", `${label}: positioning`);
+  assert.equal(result.position, outside ? "fixed" : "relative", `${label}: positioning`);
   assert.equal(result.questionCount, 30, `${label}: fixture questions loaded`);
   assert.ok(result.bodyHeight > 40 && result.height > result.bodyHeight, `${label}: usable question viewport`);
   assert.equal(result.questionReachable, true, `${label}: first question hit target`);
-  if (result.compact) {
+  if (outside) {
     assert.ok(result.top >= 0 && result.bottom <= result.viewportHeight, `${label}: viewport bounds`);
     assert.ok(result.scrollHeight > result.bodyHeight, `${label}: questions scroll inside panel`);
   }
