@@ -1,6 +1,6 @@
 # No repo .env, production data, GPU reservation, host ports, build, or watchtower.
 x-brain: &brain
-  image: ${WORKER_BRAIN_IMAGE:-tbdavid2019/openvman-api:latest}
+  image: ${WORKER_BRAIN_IMAGE:-ghcr.io/createintelligens/openvman-api:latest}
   user: "0:0"
   labels:
     com.centurylinklabs.watchtower.enable: "false"
@@ -53,7 +53,7 @@ x-brain: &brain
 
 services:
   fake-llm:
-    image: ${WORKER_BACKEND_IMAGE:-tbdavid2019/openvman-backend:latest}
+    image: ${WORKER_BACKEND_IMAGE:-ghcr.io/createintelligens/openvman-backend:latest}
     entrypoint: [python, /experiments/fake_llm.py]
     volumes: [".:/experiments:ro"]
     environment:
@@ -64,7 +64,7 @@ services:
     networks: [isolated]
 
   fake-tts:
-    image: ${WORKER_BACKEND_IMAGE:-tbdavid2019/openvman-backend:latest}
+    image: ${WORKER_BACKEND_IMAGE:-ghcr.io/createintelligens/openvman-backend:latest}
     entrypoint: [python, /experiments/fake_tts.py]
     volumes: [".:/experiments:ro"]
     environment:
@@ -76,7 +76,7 @@ services:
     networks: [isolated]
 
   fake-hub:
-    image: ${WORKER_BACKEND_IMAGE:-tbdavid2019/openvman-backend:latest}
+    image: ${WORKER_BACKEND_IMAGE:-ghcr.io/createintelligens/openvman-backend:latest}
     entrypoint: [python, /experiments/fake_hub.py]
     volumes: [".:/experiments:ro"]
     labels:
@@ -106,7 +106,7 @@ services:
         condition: service_healthy
 
   split-backend:
-    image: ${WORKER_BACKEND_IMAGE:-tbdavid2019/openvman-backend:latest}
+    image: ${WORKER_BACKEND_IMAGE:-ghcr.io/createintelligens/openvman-backend:latest}
     user: "0:0"
     labels:
       com.centurylinklabs.watchtower.enable: "false"
@@ -157,7 +157,7 @@ services:
     networks: [isolated]
 
   client:
-    image: ${WORKER_BACKEND_IMAGE:-tbdavid2019/openvman-backend:latest}
+    image: ${WORKER_BACKEND_IMAGE:-ghcr.io/createintelligens/openvman-backend:latest}
     entrypoint: [python, /experiments/load.py]
     volumes:
       - .:/experiments:ro

@@ -73,20 +73,20 @@ def test_default_compose_uses_public_images_and_starts_watchtower():
     assert "/app" not in volume_targets(services["admin"])
 
 
-def test_image_source_switches_only_when_the_host_env_says_so():
-    # 還沒切到 GHCR 的主機 .env 有 DOCKERHUB_USERNAME：拉同一個 main 也不會換來源。
+def test_a_leftover_docker_hub_username_no_longer_changes_the_image_source():
+    # 12/10 前，主機 .env 留著 DOCKERHUB_USERNAME 就會改從那個個人 Docker Hub 拉 image（並由
+    # watchtower 自動換版）；現在只認 OPENVMAN_IMAGE_PREFIX，預設公司 GHCR。
     def backend_image(env: dict[str, str]) -> str:
         base = {"COMPOSE_PROFILES": "", "ENV": "prod",
                 "DOCKERHUB_USERNAME": "", "OPENVMAN_IMAGE_PREFIX": ""}
         return compose_config({**base, **env})["services"]["backend"]["image"]
 
-    assert backend_image({"DOCKERHUB_USERNAME": "tbdavid2019"}) == (
-        "tbdavid2019/openvman-backend:latest"
+    assert backend_image({"DOCKERHUB_USERNAME": "someone-personal"}) == (
+        "ghcr.io/createintelligens/openvman-backend:latest"
     )
-    assert backend_image({
-        "DOCKERHUB_USERNAME": "tbdavid2019",
-        "OPENVMAN_IMAGE_PREFIX": "ghcr.io/createintelligens",
-    }) == "ghcr.io/createintelligens/openvman-backend:latest"
+    assert backend_image({"OPENVMAN_IMAGE_PREFIX": "registry.example/openvman"}) == (
+        "registry.example/openvman/openvman-backend:latest"
+    )
 
 
 def test_dev_compose_restores_worktree_mounts_and_disables_watchtower():
