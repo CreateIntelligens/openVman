@@ -488,7 +488,10 @@ async def test_gemini_live_session_search_tool_runs_in_thread(monkeypatch):
 
 
 def test_gemini_live_declarations_include_2md_and_wiki_tools():
-    module, _ = _load_module()
+    module, fake_config = _load_module()
+    # publish_wiki 預設關閉，要打開開關並給網址才宣告。
+    fake_config.wiki_publish_enabled = True
+    fake_config.wiki_api_base_url = "https://wiki.invalid/api"
 
     declarations = importlib.import_module("live.gemini_tools").build_gemini_tool_declarations()
 
@@ -513,7 +516,9 @@ def test_gemini_live_declarations_respect_external_tool_flags():
 
 @pytest.mark.asyncio
 async def test_gemini_live_session_dispatches_2md_and_wiki_tools(monkeypatch):
-    module, _ = _load_module()
+    module, fake_config = _load_module()
+    fake_config.wiki_publish_enabled = True
+    fake_config.wiki_api_base_url = "https://wiki.invalid/api"
     session = module.GeminiLiveSession(
         relay_session_id="relay-1",
         client_id="client-1",

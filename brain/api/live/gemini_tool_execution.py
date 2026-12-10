@@ -12,6 +12,7 @@ from knowledge.kb_settings import memory_enabled, primary_language
 from memory.embedder import encode_query_with_fallback
 from memory.language_detect import TAIWANESE, detect_language
 from memory.retrieval import search_records
+from tools.builtin.wiki_tools import wiki_publish_available
 from tools.context import (
     MEMORY_TOOLS,
     VENDOR_KNOWLEDGE_TOOLS,
@@ -100,9 +101,7 @@ class GeminiLiveToolExecutor:
         try:
             if name in MEMORY_TOOLS and not memory_enabled(self.project_id):
                 raise ValueError(f"{name} 已停用")
-            if name == "publish_wiki" and not getattr(
-                self.config, "wiki_publish_enabled", True
-            ):
+            if name == "publish_wiki" and not wiki_publish_available(self.config):
                 raise ValueError("publish_wiki 已停用")
             handler = tool_map.get(name)
             if not handler:

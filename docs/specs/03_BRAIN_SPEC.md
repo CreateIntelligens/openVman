@@ -24,7 +24,7 @@
 | 知識庫格式 | Markdown + Raw | 原始檔留在 `raw/`，Markdown 是可編輯的 canonical form |
 | 文件解析 | Gateway（pdf-inspector + Docling + AnyDoc）與 Brain 內建轉換 | 見第 4.1 節 |
 | 路由層 | Fallback chain + Key Pool | 金鑰冷卻、模型與 provider 切換、有界跳轉 |
-| 外部工具 | 2md、David888 Wiki | 網路搜尋與讀網頁、發布報告 |
+| 外部工具 | 2md、Wiki 發布（預設關閉） | 網路搜尋與讀網頁、發布報告 |
 | 決策供應鏈 | Gemini Decisions（預設第一站）、Clef（主／備援）、Jev（TypeSafe）、OpenAI Decisions | 本地規則不確定時執行 typed decision；管理者可調整供應商順序 |
 | Redis | 選用 | 只用於多 worker 共用 2md circuit 狀態 |
 
@@ -409,7 +409,7 @@ LLM_FALLBACK_CHAIN=gemini:gemini-3.5-flash-lite,openai:gpt-4.1-mini,groq:openai/
 | `save_memory` | 寫入長期記憶 | 僅在使用者本輪明確要求記住時執行，由決策供應鏈判斷（失敗時用關鍵字規則） |
 | `search_web` | 透過 2md 搜尋公開網路，結果以 embedding 對原句重排並過濾 | 全站 `URL2MD_SEARCH_ENABLED` 與呼叫者皆允許，且回覆模式支援網路工具 |
 | `read_web_page` | 透過 2md 將網頁、PDF 等轉成 Markdown，參數 `urls` 一次帶多個 | 全站 `URL2MD_READ_ENABLED` 與呼叫者皆允許，且回覆模式支援網路工具。只接受公開位址 |
-| `publish_wiki` | 發布長篇報告到 David888 Wiki，只回傳公開 `shareUrl` | `WIKI_PUBLISH_ENABLED` |
+| `publish_wiki` | 發布長篇報告到設定的 Wiki，只回傳公開 `shareUrl`。預設關閉：`WIKI_PUBLISH_ENABLED=true` 且設定 `WIKI_API_BASE_URL` 才提供 | `WIKI_PUBLISH_ENABLED`、`WIKI_API_BASE_URL` |
 | `graph_query`、`graph_explain`、`graph_status` | 查詢專案知識圖譜 | |
 | `request_action` | 向使用者提議動作卡片（第 9.4 節），工具本身不執行 | |
 | `query_faq`、`query_order` | 示範用工具，讀 `tools/mock_data.py` 的假資料 | |

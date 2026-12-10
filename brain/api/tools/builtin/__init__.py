@@ -8,7 +8,7 @@ def list_builtin_tools():
     from tools.builtin.knowledge_tools import get_document_tool, search_knowledge_tool
     from tools.builtin.memory_tools import save_memory_tool, search_memory_tool
     from tools.builtin.web_tools import read_web_page_tool, search_web_tool
-    from tools.builtin.wiki_tools import publish_wiki_tool
+    from tools.builtin.wiki_tools import publish_wiki_tool, wiki_publish_available
     from tools.builtin.business_tools import query_faq_tool, query_order_tool
     from tools.builtin.graph_tools import graph_explain_tool, graph_query_tool, graph_status_tool
     from tools.builtin.actions_tools import request_action_tool
@@ -33,6 +33,6 @@ def list_builtin_tools():
     cfg = get_settings()
     disabled_web_tools = WEB_TOOLS - enabled_web_tools(cfg)
     tools = [tool for tool in tools if tool.name not in disabled_web_tools]
-    if not getattr(cfg, "wiki_publish_enabled", True):
+    if not wiki_publish_available(cfg):
         tools = [tool for tool in tools if tool.name != "publish_wiki"]
     return tools

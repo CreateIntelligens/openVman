@@ -77,6 +77,7 @@ def test_external_tools_are_enabled_once_an_endpoint_is_configured(monkeypatch: 
         url2md_search_enabled=True,
         url2md_read_enabled=True,
         wiki_publish_enabled=True,
+        wiki_api_base_url="https://wiki.invalid/api",
     )
     monkeypatch.setattr(builtin, "get_settings", lambda: settings)
 
@@ -358,3 +359,25 @@ def test_tool_result_fail_serialize(monkeypatch: pytest.MonkeyPatch):
         "data": {},
         "error": "failed",
     }
+
+
+def test_publish_wiki_is_off_by_default_and_needs_a_target(monkeypatch: pytest.MonkeyPatch):
+    # 預設不能把對話發到任何外部 wiki：要同時打開開關並設定網址才提供工具。
+    import tools.builtin as builtin
+    from config import BrainSettings
+    from core.prompt_templates import chat_tool_instructions
+
+    defaults = BrainSettings(_env_file=None)
+    assert defaults.wiki_publish_enabled is False
+    assert defaults.wiki_api_base_url == ""
+
+    for settings, offered in (
+        (SimpleNamespace(wiki_publish_enabled=False, wiki_api_base_url=""), False),
+        (SimpleNamespace(wiki_publish_enabled=True, wiki_api_base_url=""), False),
+        (SimpleNamespace(wiki_publish_enabled=True, wiki_api_base_url="https://wiki.invalid/api"), True),
+    ):
+        monkeypatch.setattr(builtin, "get_settings", lambda s=settings: s)
+        monkeypatch.setattr("config.get_settings", lambda s=settings: s)
+        assert ("publish_wiki" in {t.name for t in builtin.list_builtin_tools()}) is offered
+        instructions, _ = chat_tool_instructions(set())
+        assert ("- publish_wiki：" in instructions) is offered

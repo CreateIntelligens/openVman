@@ -321,9 +321,11 @@ class BrainSettings(BaseSettings):
     url2md_coordination_namespace: str = "brain:url2md"
     url2md_half_open_lease_s: float = 5.0
 
-    # === David888 Wiki ===
-    wiki_api_base_url: str = "https://wiki.david888.com/api"
-    wiki_publish_enabled: bool = True
+    # === Wiki 發布（publish_wiki）===
+    # 預設關閉且不帶網址：開了模型就能把對話內容發到外部站台，要明確設定
+    # WIKI_PUBLISH_ENABLED=true 與 WIKI_API_BASE_URL 才提供這個工具。
+    wiki_api_base_url: str = ""
+    wiki_publish_enabled: bool = False
     wiki_publish_max_chars: int = 100000
     wiki_publish_timeout_seconds: float = 30.0
 
