@@ -1,4 +1,5 @@
-# Pinned to the versions the parity-verified image was built with.
+# Pinned to the versions the parity-verified image was built with
+# (mediapipe 0.10.15 gives the same landmarks as the original 0.10.14 image).
 # mediapipe itself is installed with --no-deps in the Dockerfile: its wheel
 # metadata also demands jax, jaxlib, sounddevice and the non-headless
 # opencv-contrib-python, none of which the face mesh solution loads.

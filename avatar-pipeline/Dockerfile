@@ -5,7 +5,7 @@ WORKDIR /build
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir --prefix=/install -r requirements.txt \
-    && pip install --no-cache-dir --prefix=/install --no-deps mediapipe==0.10.14
+    && pip install --no-cache-dir --prefix=/install --no-deps mediapipe==0.10.15
 
 FROM python:3.12-slim AS runner
 
