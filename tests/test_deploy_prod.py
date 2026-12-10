@@ -112,8 +112,15 @@ sys.exit(rc)
 '''
 
 FAKE_GH = r'''#!/usr/bin/env python3
-import json, os
-print(json.dumps(json.load(open(os.environ["FAKE_STATE"]))["runs"]))
+import json, os, sys
+state = json.load(open(os.environ["FAKE_STATE"]))
+if sys.argv[1:3] == ["attestation", "verify"]:
+    if "--help" in sys.argv:
+        sys.exit(0 if state.get("gh_supports_attestation", True) else 1)
+    digest = sys.argv[3].split("@")[1]
+    ok = digest not in state.get("unattested_digests", []) and "--cert-identity" in sys.argv
+    sys.exit(0 if ok else 1)
+print(json.dumps(state["runs"]))
 '''
 
 FAKE_CURL = r'''#!/usr/bin/env python3
@@ -281,6 +288,22 @@ class DeployProdTest(unittest.TestCase):
         self.assertIn("payload", result.stderr)
         self.assertEqual(self.state()["recreated"], [])
         self.assertIsNone(self.override())
+
+    def test_unattested_image_is_refused_before_any_recreate(self) -> None:
+        # 其他分支的 workflow 也能推 :<sha> tag；沒有 main 這支 workflow 的簽章就不部署。
+        self.write_state(unattested_digests=[NEW["openvman-admin"]])
+        result = self.run_script("--yes")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("attestation", result.stderr)
+        self.assertEqual(self.state()["recreated"], [])
+        self.assertIsNone(self.override())
+
+    def test_old_gh_without_attestation_is_refused(self) -> None:
+        self.write_state(gh_supports_attestation=False)
+        result = self.run_script("--yes")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("DEPLOY_GH_BIN", result.stderr)
+        self.assertEqual(self.state()["recreated"], [])
 
     def test_unreadable_history_is_refused(self) -> None:
         self.write_state(history_fail=[NEW["openvman-admin"]])

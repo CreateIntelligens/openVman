@@ -25,6 +25,10 @@ That layer is not managed by compose, so it has to be set up once per machine.
 | `openvman.conf` | Render output. Git-ignored — never edit by hand. |
 | `clef-api.conf` | Independent source vhost for `decision-primary.example.com`; deployed to `/etc/nginx/conf.d/clef-api.conf`. |
 
+## Grafana is internal-only
+
+Since the 2026-12-07 intrusion (it started from a Grafana reachable from the internet), `location ^~ /grafana` allows only the office LAN range and localhost and denies everyone else, and `/openvman/grafana` returns 404 so the `/openvman/` prefix is not a second way in. LAN users who open the public URL reach nginx from the office router, which is inside the allowed range. `backend/tests/config/test_https_edge_proxy.py` fails if either rule is removed from the template or the rendered `146-openvman.conf`.
+
 ## Other projects on this domain
 
 The template includes `/etc/nginx/openvman-extra/*.conf` inside the HTTPS
