@@ -142,6 +142,57 @@ test('the middle of the upper lip rises as one piece, so its edge never scallops
   }
 });
 
+test('a clip that grins over bared teeth speaks from a neutral mouth, a shut smile does not', async () => {
+  // Corners raised like a grin; open lips (teeth showing) in one clip, shut in the other.
+  const ring = (a, b, lift) => Array.from({ length: 20 }, (_, i) => {
+    const angle = i * Math.PI / 10, x = -Math.cos(angle) * a;
+    return [90 + x, 85 - Math.sin(angle) * b - lift * (x / 36) ** 2];
+  }).flat();
+  const clip = innerHeight => Array.from({ length: 6 }, () => ({
+    region: [100, 200, 280, 380], outer: ring(36, 12, 8), inner: ring(31, innerHeight, 8),
+  }));
+  const asset = await loadCharacter();
+  const grinning = new CharacterBinding({ ...asset, frames: clip(5) });
+  const smiling = new CharacterBinding({ ...asset, frames: clip(0.3) });
+  assert.ok(grinning.clipGrin().weight > 0.99 && grinning.clipGrin().raise > 0.05, JSON.stringify(grinning.clipGrin()));
+  assert.equal(smiling.clipGrin().weight, 0);
+  const corners = binding => {
+    const g = binding.update(0, SOUNDS.a);
+    const at = v => [g.skin[v * 7], g.skin[v * 7 + 1]];
+    return { left: at(0), right: at(40), g };
+  };
+  const grin = corners(grinning), rest = grinning.restFrame(0);
+  const restLeft = { skin: grinning.update(0, new Float32Array(12)).skin.slice() };
+  const shutLeft = [restLeft.skin[0], restLeft.skin[1]], shutRight = [restLeft.skin[280], restLeft.skin[281]];
+  // Corners come in and down while talking.
+  assert.ok(grin.right[0] - grin.left[0] < (shutRight[0] - shutLeft[0]) - 0.08 * rest.width, 'corners draw in');
+  assert.ok(grin.left[1] > shutLeft[1] + 0.02 * rest.width, 'corners come down');
+  // The skin moves with the lips: no triangle of the lip and its surrounding skin flips.
+  const area = (p, a, b, c) => (p[b*7]-p[a*7])*(p[c*7+1]-p[a*7+1])-(p[c*7]-p[a*7])*(p[b*7+1]-p[a*7+1]);
+  const still = grinning.update(0, LATENT_REST).skin.slice();
+  const open = grinning.update(0, SOUNDS.a).skin.slice();
+  let flipped = 0;
+  for (let t = 0; t < asset.indices.length; t += 3) {
+    const [a, b, c] = [asset.indices[t], asset.indices[t + 1], asset.indices[t + 2]];
+    const before = area(still, a, b, c);
+    if (Math.abs(before) > 2 && area(open, a, b, c) * Math.sign(before) < -2) flipped++;
+  }
+  assert.equal(flipped, 0, 'skin folds over at the corners');
+  // The skin just outside each corner draws in with it rather than staying put, which
+  // is what tore the corner open.
+  const skinOutside = (skin, i) => skin[(2 * 80 + i) * 7];
+  assert.ok(skinOutside(open, 0) - skinOutside(restLeft.skin, 0) > 0.04 * rest.width, 'left cheek follows');
+  assert.ok(skinOutside(restLeft.skin, 40) - skinOutside(open, 40) > 0.04 * rest.width, 'right cheek follows');
+  // Its opening is an almond: much taller in the middle than halfway to the corners.
+  grinning.update(0, SOUNDS.a);
+  const partingAt = i => rest.innerLocal[80 - i][1] + grinning.innerShift[(80 - i) * 2 + 1]
+    - rest.innerLocal[i][1] - grinning.innerShift[i * 2 + 1];
+  assert.ok(partingAt(28) < 0.85 * partingAt(20), `almond ${partingAt(28)} vs ${partingAt(20)}`);
+  // A shut smile keeps its own mouth.
+  const smile = corners(smiling), smileRest = smiling.update(0, new Float32Array(12));
+  assert.ok(Math.abs((smile.right[0] - smile.left[0]) - (smileRest.skin[280] - smileRest.skin[0])) < 0.05 * smiling.restFrame(0).width);
+});
+
 test('zero controls preserve every source texture coordinate and outer boundary', async () => {
   const binding = new CharacterBinding(await rig());
   const geometry = binding.update(0, new Float32Array(12));
@@ -624,10 +675,16 @@ test('a smile-stretched mouth opens less than a neutral one of the same width', 
 });
 
 test('a video already resting open is not opened a second time', async () => {
+  // Measured over the whole opening: a grin's neutral mouth moves height from the
+  // corners to the middle without opening any further.
   const apertureFor = async innerHeight => {
     const binding = new CharacterBinding({ ...await loadCharacter(), frames: [{ ...frame(), inner: loop(31, innerHeight) }] });
-    const g = binding.update(0, SOUNDS.a);
-    return g.gap / g.width;
+    const g = binding.update(0, SOUNDS.a), rest = binding.restFrame(0);
+    let parting = 0;
+    for (let i = 1; i < 40; i++)
+      parting += Math.max(0, rest.innerLocal[80 - i][1] + binding.innerShift[(80 - i) * 2 + 1]
+        - rest.innerLocal[i][1] - binding.innerShift[i * 2 + 1]);
+    return parting / 39 / g.width;
   };
   const closed = await apertureFor(0.7), open = await apertureFor(4);
   assert.ok(open < closed * 1.1, `open rest ${open} vs closed rest ${closed}`);
@@ -663,13 +720,15 @@ test('the lower teeth stay with an open lower lip even when the jaw reads near z
   }
 });
 
-test('the upper row shows only a sliver below the lip however wide the vowel', async () => {
-  // The original keeps the upper teeth almost hidden; the lower row is what shows.
+test('the upper row stays behind the lip on narrow openings and shows on wide ones', async () => {
+  // A sliver under a barely parted lip read as a paler, thicker lip; wide open, people
+  // show their upper teeth, so the row comes down below the lip.
   const binding = new CharacterBinding(await rig());
-  for (const name of ['i', 'palatal', 'ei', 'a', 'ai']) {
-    const { dental } = binding.update(0, SOUNDS[name]);
-    const sliver = dental.upperEdge - dental.upperLip;
-    assert.ok(sliver <= 0.015 + 1e-9, `${name}: ${sliver}`);
+  const showing = name => { const { dental } = binding.update(0, SOUNDS[name]); return dental.upperEdge - dental.upperLip; };
+  assert.ok(showing('e') <= 1e-6, `e: ${showing('e')}`);
+  for (const name of ['a', 'ai']) {
+    const sliver = showing(name);
+    assert.ok(sliver > 0.015 && sliver <= 0.035, `${name}: ${sliver}`);
   }
 });
 

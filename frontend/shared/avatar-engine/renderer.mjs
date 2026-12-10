@@ -66,7 +66,8 @@ vec3 oral(vec2 p){
   // Shallow gaps between crowns; deep ones read as brackets.
   float upperBody=mix(1.,crown.r,.15+.35*upperEdgeNear);
   float upperTeeth=showTeeth*(1.-smoothstep(upperEdge-.009,upperEdge+.009,p.y))*(1.-smoothstep(.54,.9,side));
-  float shadow=mix(.45,1.,smoothstep(0.,.07,p.y-(teeth.w+seam)));
+  // Only a light shadow under the lip: a deep one turned the row lip-coloured.
+  float shadow=mix(.7,1.,smoothstep(0.,.05,p.y-(teeth.w+seam)));
   float upperDepth=1.-smoothstep(.14,.84,side);
   col=mix(col,mix(shaded,enamel*upperBody,(.26+.62*upperDepth)*shadow),upperTeeth*.9);
   float rim=smoothstep(0.,.14,dentalCoverage);
