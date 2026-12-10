@@ -181,3 +181,16 @@ def test_public_https_setup_wraps_initial_certificate_nginx_and_cron(tmp_path):
         'run_root install -m 0644 "$RENDERED_CONFIG"',
     )
     assert "existing jobs were not changed" in source
+
+
+@pytest.mark.parametrize("name", ["146-openvman.conf", "openvman.conf.template"])
+def test_native_proxy_keeps_grafana_on_the_internal_network(name):
+    # 2026-12-07 入侵的入口是公網可達的 Grafana：/grafana 只放內網，/openvman/grafana 關閉。
+    import re
+
+    config = (ROOT / "infra" / "nginx" / "native" / name).read_text(encoding="utf-8")
+    block = re.search(r"location \^~ /grafana \{(.*?)\n    \}", config, re.S)
+    assert block, "/grafana needs its own prefix location ahead of the regex routes"
+    rules = [line.strip() for line in block.group(1).splitlines() if line.strip().startswith(("allow", "deny"))]
+    assert rules == ["allow 10.9.0.0/24;", "allow 127.0.0.1;", "deny all;"]
+    assert re.search(r"location \^~ /openvman/grafana \{\s*return 404;", config)
