@@ -553,35 +553,76 @@ test('implementation does not load extracted rig binaries or template', async ()
     assert.ok(!source.includes(name));
 });
 
-test('FramePlayer neutral path leaves the source pixels untouched by the crop compositor', async () => {
-  const { FramePlayer } = await import('../frame-player.mjs');
-  const player = Object.create(FramePlayer.prototype), draws = [];
-  const context = {
-    save() {}, restore() {},
+function stubPlayer(FramePlayer, binding, video) {
+  const player = Object.create(FramePlayer.prototype), draws = [], reads = [], cleanDraws = [];
+  player.context = {
+    save() {}, restore() {}, clearRect() {}, putImageData() {},
     drawImage(source) { draws.push(source); },
-    getImageData() { return { data: new Uint8ClampedArray(16) }; },
-    putImageData() {},
-    createImageData(width, height) { return { data: new Uint8ClampedArray(width * height * 4) }; },
+    getImageData(x, y, width, height) { reads.push([width, height]); return { data: new Uint8ClampedArray(width * height * 4) }; },
+    createImageData(width, height) { return { width, height, data: new Uint8ClampedArray(width * height * 4) }; },
   };
-  player.context = context;
   player.canvas = { width: 720, height: 1280 };
-  player.video = { readyState: 2, currentTime: 0 };
+  player.video = video;
   player.skin = {};
   player.surface = {};
+  player.clean = { width: 0, height: 0 };
+  player.cleanContext = { drawImage(source, ...args) { cleanDraws.push(args); } };
   player.skinContext = { clearRect() {}, drawImage() {} };
-  player.binding = new CharacterBinding(await rig());
+  player.binding = binding;
   player.controls = new Float32Array(12);
   player.dynamics = new MouthDynamics();
   player.paints = [];
-  let renders = 0;
-  player.renderer = { render() { renders++; } };
+  player.renders = 0;
+  player.renderer = { render() { player.renders++; } };
+  return { player, draws, reads, cleanDraws };
+}
+
+test('FramePlayer neutral path leaves the source pixels untouched by the crop compositor', async () => {
+  const { FramePlayer } = await import('../frame-player.mjs');
+  const video = { readyState: 2, currentTime: 0 };
+  const { player, draws, reads } = stubPlayer(FramePlayer, new CharacterBinding(await rig()), video);
   player.draw();
-  assert.equal(renders, 0);
-  assert.deepEqual(draws, [player.video]);
+  assert.equal(player.renders, 0);
+  assert.deepEqual(draws, [video]);
+  assert.ok(reads.every(([w, h]) => w <= 17 && h <= 17), 'only the marker corner is read back');
   player.holdControls(SOUNDS.a);
   player.draw();
-  assert.equal(renders, 1);
-  assert.deepEqual(draws, [player.video, player.video, player.surface]);
+  assert.equal(player.renders, 1);
+  assert.deepEqual(draws, [video, video, player.surface]);
+});
+
+test('FramePlayer converts each video frame once and skips a resting unchanged frame', async () => {
+  const { FramePlayer } = await import('../frame-player.mjs');
+  let frameCallback;
+  const video = { readyState: 2, currentTime: 0, requestVideoFrameCallback(callback) { frameCallback = callback; return 1; } };
+  const { player, draws, cleanDraws } = stubPlayer(FramePlayer, new CharacterBinding(await rig()), video);
+  const videoDraws = () => draws.filter(source => source === video).length;
+  player.draw(false);
+  frameCallback(0, { presentedFrames: 1 });
+  player.draw(false);
+  assert.equal(videoDraws(), 2, 'the first known frame paints');
+  player.draw(false);
+  player.draw(false);
+  assert.equal(draws.length, 2, 'the same frame with a resting mouth is not repainted');
+  player.holdControls(SOUNDS.a);
+  player.draw(false);
+  player.draw(false);
+  assert.equal(videoDraws(), 2, 'speech on the same frame does not convert the video again');
+  assert.equal(draws.filter(source => source === player.clean).length, 2, 'it restores the clean mouth region');
+  assert.equal(player.renders, 2);
+  frameCallback(0, { presentedFrames: 2 });
+  player.draw(false);
+  assert.equal(videoDraws(), 3, 'a new video frame is converted once');
+  assert.equal(cleanDraws.length, 3, 'and its clean mouth region kept');
+  player.releaseControls();
+  player.dynamics.snap();
+  const before = draws.length;
+  player.draw(false);
+  assert.equal(draws.at(-1), player.clean, 'the first resting paint clears the old mouth');
+  player.draw(false);
+  assert.equal(draws.length, before + 1);
+  player.draw();
+  assert.equal(draws.at(-1), video, 'direct calls always repaint in full');
 });
 
 test('FramePlayer blends between coefficient steps and eases shut after a stop', async () => {

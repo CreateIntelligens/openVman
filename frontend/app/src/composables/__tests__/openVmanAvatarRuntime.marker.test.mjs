@@ -43,6 +43,7 @@ function fixture({ frame = 0, markerSize = 8, estimateOffset = 0 } = {}) {
   const player = Object.assign(Object.create(FramePlayer.prototype), {
     canvas, video, context, controls: new Float32Array(12), videoFrame: -1, paints: [],
     skin: {}, surface: {}, skinContext: { clearRect() {}, drawImage() {} }, dynamics: new MouthDynamics(),
+    clean: { width: 0, height: 0 }, cleanContext: { drawImage() {} },
     binding: { region: () => [4, 10, 12, 18], update: index => ({ index }) },
     renderer: { render() {} },
   })
