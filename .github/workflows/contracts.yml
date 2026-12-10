@@ -22,6 +22,9 @@ on:
       - "tests/test_changelog.py"
       - "tests/test_sdk_docker_inputs.py"
       - "tests/test_document_privacy.py"
+      - "tests/test_shared_embedding_compose.py"
+      - "docker-compose.yml"
+      - "docker-compose.shared-embedding.yml"
       - "contracts/**"
       - "brain/api/protocol/**"
       - "brain/api/tests/contracts/**"
@@ -52,7 +55,7 @@ jobs:
         run: python3 contracts/scripts/generate_protocol_contracts.py --check
 
       - name: Install backend test dependencies
-        run: python3 -m pip install pytest "pydantic>=2.0.0,<3" "pydantic-settings>=2.0.0"
+        run: python3 -m pip install pytest pyyaml "pydantic>=2.0.0,<3" "pydantic-settings>=2.0.0"
 
       - name: Check owned documentation privacy
         run: python3 scripts/check_document_privacy.py
@@ -71,6 +74,9 @@ jobs:
 
       - name: Run backend protocol tests
         run: python3 -m pytest brain/api/tests/contracts/test_protocol_events.py -v
+
+      - name: Check the dev stack can share production's embedding
+        run: python3 -m pytest tests/test_shared_embedding_compose.py -q
 
       - name: Check entrypoint boundaries and owned source sizes
         run: python3 -m pytest tests/test_entry_boundaries.py -q

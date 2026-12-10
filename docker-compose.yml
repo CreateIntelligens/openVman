@@ -118,6 +118,16 @@ services:
     environment:
       - HF_HOME=/home/appuser/.cache/huggingface
       - EMBEDDING_BEARER_TOKEN=${EMBEDDING_SERVICE_TOKEN:-${GATEWAY_INTERNAL_TOKEN:-}}
+      - EMBEDDING_DEV_BEARER_TOKEN=${EMBEDDING_DEV_BEARER_TOKEN:-}
+    # embedding-shared 讓同主機的 dev stack 用 openvman-embedding 這個名稱連進來
+    # （docker-compose.shared-embedding.yml），不必把 dev 接上整個 default 網路，
+    # 那裡的 redis、backend 等名稱會跟 dev 自己的撞在一起。default 一定要留著，
+    # 本 stack 的 api 靠它解析 embedding。
+    networks:
+      default:
+      embedding-shared:
+        aliases:
+          - openvman-embedding
     healthcheck:
       test: ["CMD", "python3", "-c", "import os, urllib.request, sys; token=os.getenv('EMBEDDING_BEARER_TOKEN',''); req=urllib.request.Request('http://localhost:8009/health/ready', headers={'Authorization': f'Bearer {token}'} if token else {}); res=urllib.request.urlopen(req, timeout=8); sys.exit(0 if res.status == 200 else 1)"]
       interval: 15s
@@ -320,6 +330,11 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     # 每 5 分鐘查一次新 image：只用 HEAD 比對摘要，不算 Docker Hub 的拉取限流。
     command: --label-enable --interval 300 --cleanup
+
+networks:
+  # 不寫固定 name：每個 compose 專案各有一份（正式站是 openvman_embedding-shared），
+  # 兩個 stack 同時開著 embedding 也不會搶同一個網路。
+  embedding-shared:
 
 volumes:
   hf-cache:
