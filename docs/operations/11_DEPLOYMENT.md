@@ -275,7 +275,7 @@ migration 前的 session。詳見 [帳號管理手冊](account-administration.md
    最新一筆、自己有 CI run 的 commit，`--sha` 帶空值是用法錯誤，不會變成「最新」。
 3. 用 CI 打的 commit SHA tag 向 GHCR 解析 digest（沒重建的 image 也會補標 SHA，digest 不變），只處理
    `docker compose config --services` 列出的服務：用 profile 關掉的（例如改用外部 embedding）不會被叫起來。
-4. 跟正在跑的容器比對，只列出 digest 不同的服務；拉下新 image，有 `/payload.sh` 或 layer 提到 payload
+4. 跟正在跑的容器比對，只列出 digest 不同的服務。每個要換的 digest 先用 `gh attestation verify` 驗證 GitHub 的建置來源簽章，簽章身分必須是 `main` 分支上的 `.github/workflows/docker-publish.yml`（其他分支的 workflow 也推得了 GHCR tag，但簽不出這個身分），驗不過就不部署。`gh attestation` 要 gh 2.49 以上，系統的 gh 太舊時用 `DEPLOY_GH_BIN` 指到新版。驗過才拉下新 image，有 `/payload.sh` 或 layer 提到 payload
    就拒絕，讀不到檔案或 layer 歷史也當成不通過。這只比對 2026-12-05 入侵時掉包映像的特徵，不是一般的
    安全掃描；真正的保證是「只部署 `main` 上 CI 全綠的 commit」。
 5. 備份並重寫 `docker-compose.override.yml`（整份由腳本產生，不要手改；watchtower 也在這裡放進沒人啟用的
@@ -301,7 +301,7 @@ migration 前的 session。詳見 [帳號管理手冊](account-administration.md
 被掉包的 `:latest` 就是這樣自動上線的。現在 GHCR 的 7 個 package 已取消繼承 repo 權限，
 個人帳號推不上去，只剩組織 owner 與 `openVman` repo 的 Actions 能推。Actions 的權限是整個 repo 共用，
 任何分支上宣告 `packages: write` 的 workflow 都能推 tag，所以部署另外要求該 commit 在 `main` 上的 CI 全綠；
-要改成無人值守的定時部署前，還要把 digest 綁到那次 CI run（例如 artifact attestation）。下面 watchtower 的段落
+所以 CI 會替每個 `main` commit 的 7 個 digest 加上建置來源簽章（artifact attestation，沒重建的 image 也重簽），部署只認這個簽章。下面 watchtower 的段落
 是停用前的作法，保留做參考。
 
 ### 套用 compose 結構變更

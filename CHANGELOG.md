@@ -4,6 +4,8 @@
 
 ### Security
 
+- **[2026-12-10]** **正式站只部署有 main 建置簽章的 image**：Docker Publish 在每個 image 建好或補標 commit SHA 後，用 `actions/attest-build-provenance` 替那個 digest 加上 GitHub 建置來源簽章（每個 `main` commit 的 7 個 digest 都簽）。`scripts/deploy-prod.sh` 換任何服務前先 `gh attestation verify`，簽章身分必須是 `main` 分支的 `docker-publish.yml`，否則拒絕。GHCR 的推送權限是整個 repo 的 Actions 共用，任何分支的 workflow 都能改寫 `:<sha>` tag，這是改成自動部署前要先擋住的路。需要 gh 2.49 以上（`DEPLOY_GH_BIN` 可指定）。這次 workflow 變更會讓所有 image 重建一次。
+
 - **[2026-12-10]** **主機 nginx 的 Grafana 限內網寫進 repo**：12/07 入侵處置時已在主機上把 `/grafana` 限制為只允許公司內網網段與本機、`/openvman/grafana` 回 404，但修改只在正式站那份 checkout、沒有進版控；照 repo 重新產生 nginx 設定就會再對外開放，自動部署 `git pull` 也會被這兩個未 commit 的檔卡住。現在 `infra/nginx/native/openvman.conf.template` 與 `146-openvman.conf` 都帶這兩條規則（主機上的設定已相同，`deploy.sh --check` 顯示一致），`backend/tests/config/test_https_edge_proxy.py` 檢查規則還在。
 
 - **[2026-12-10]** **對外送資料的工具預設關閉，不再寫死個人網域**：`publish_wiki` 原本預設開啟，會不帶金鑰把內容 POST 到 `wiki.david888.com`，正式站模型都拿得到這個工具、system prompt 也叫它用。現在 `WIKI_PUBLISH_ENABLED` 預設 false、`WIKI_API_BASE_URL` 預設空白，兩個都設定才提供工具，沒提供時 prompt 也不再提到它（Gemini Live 同步）。A2A 的 `A2A_HUB_URL` 不再預設 `a2a.david888.com`，啟用 A2A 時沒設定網址會直接報錯。新增 `tests/test_no_personal_service_defaults.py`：程式碼、文件與設定範例出現 `david888` 或 `webtalk-nine.vercel.app` 就失敗。

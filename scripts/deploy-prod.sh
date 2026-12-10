@@ -20,6 +20,11 @@ HEALTH_TIMEOUT="${DEPLOY_HEALTH_TIMEOUT:-600}"
 POLL_SECONDS="${DEPLOY_POLL_SECONDS:-3}"
 SETTLE_SECONDS="${DEPLOY_SETTLE_SECONDS:-15}"
 EDGE_URL="${DEPLOY_EDGE_URL:-https://127.0.0.1:8787}"
+# gh attestation 要 gh 2.49 以上；主機上的系統 gh 太舊時用 DEPLOY_GH_BIN 指到新版。
+GH_BIN="${DEPLOY_GH_BIN:-gh}"
+# 只接受 main 分支上這支 workflow 簽的 attestation：其他分支的 workflow 也推得了 GHCR tag，
+# 但簽不出這個身分。
+SIGNER_IDENTITY="https://github.com/CreateIntelligens/openVman/.github/workflows/docker-publish.yml@refs/heads/main"
 # compose 結構檔：正式站 checkout 的這些檔要跟目標 commit 一樣，新 image 才不會配到舊設定。
 COMPOSE_FILES=(docker-compose.yml)
 
@@ -86,9 +91,11 @@ CMD_LOG="$LOG"
 exec 9>"$(git rev-parse --git-common-dir)/deploy-prod.lock"
 flock -n 9 || die "another deploy is running"
 
-for tool in gh docker python3 curl; do
+for tool in "$GH_BIN" docker python3 curl; do
   command -v "$tool" >/dev/null || die "$tool not found"
 done
+"$GH_BIN" attestation verify --help >/dev/null 2>&1 \
+  || die "$GH_BIN has no 'attestation verify' (needs gh >= 2.49); set DEPLOY_GH_BIN"
 
 if [ -z "$sha" ]; then
   sha="$(git ls-remote origin refs/heads/main | cut -f1)"
@@ -247,6 +254,10 @@ has_payload() {
 }
 for image in $(for s in "${changed[@]}"; do echo "${IMAGE_OF[$s]}"; done | sort -u); do
   ref="$REGISTRY/$image@${TARGET[$image]}"
+  # 先驗 attestation 再拉：證明這個 digest 是 main 上的 Docker Publish 建的或補標的。
+  "$GH_BIN" attestation verify "oci://$ref" --owner CreateIntelligens \
+    --cert-identity "$SIGNER_IDENTITY" --deny-self-hosted-runners >/dev/null 2>&1 \
+    || die "$ref has no build attestation from main's Docker Publish; refusing to deploy"
   docker pull -q "$ref" >/dev/null || die "pull failed: $ref"
   if has_payload "$ref"; then die "$ref contains /payload.sh; refusing to deploy"; fi
   history="$(docker history --no-trunc --format '{{.CreatedBy}}' "$ref")" \
