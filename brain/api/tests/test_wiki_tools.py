@@ -6,6 +6,7 @@ import pytest
 
 def _settings(**overrides):
     values = {
+        "wiki_publish_enabled": True,
         "wiki_api_base_url": "https://wiki.invalid/api",
         "wiki_publish_max_chars": 100000,
         "wiki_publish_timeout_seconds": 30,

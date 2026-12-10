@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-10]
+
+### Security
+
+- **[2026-12-10]** **對外送資料的工具預設關閉，不再寫死個人網域**：`publish_wiki` 原本預設開啟，會不帶金鑰把內容 POST 到 `wiki.david888.com`，正式站模型都拿得到這個工具、system prompt 也叫它用。現在 `WIKI_PUBLISH_ENABLED` 預設 false、`WIKI_API_BASE_URL` 預設空白，兩個都設定才提供工具，沒提供時 prompt 也不再提到它（Gemini Live 同步）。A2A 的 `A2A_HUB_URL` 不再預設 `a2a.david888.com`，啟用 A2A 時沒設定網址會直接報錯。新增 `tests/test_no_personal_service_defaults.py`：程式碼、文件與設定範例出現 `david888` 或 `webtalk-nine.vercel.app` 就失敗。
+
 ## [2026-12-08]
 
 ### Added

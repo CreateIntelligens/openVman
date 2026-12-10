@@ -192,3 +192,15 @@ async def test_a2a_rate_limiter_redis_outage_falls_back_to_local():
     assert await limiter.check(now=10.0) == 0
     assert await limiter.check(now=11.0) == 0
     assert await limiter.check(now=12.0) > 0
+
+
+def test_a2a_has_no_default_hub():
+    # 沒有預設 hub：A2A 打開時一定要明確設定 A2A_HUB_URL，不會默默連到任何人的個人服務。
+    import pytest
+
+    from app.config import TTSRouterConfig
+    from app.gateway.a2a_client import A2AClient
+
+    assert TTSRouterConfig(_env_file=None).a2a_hub_url == ""
+    with pytest.raises(ValueError, match="A2A_HUB_URL"):
+        A2AClient()

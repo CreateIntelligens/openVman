@@ -143,7 +143,7 @@ class A2AClient:
 
     def __init__(
         self,
-        hub_url: str = "https://a2a.david888.com",
+        hub_url: str = "",
         hub_key: str = "",
         credentials: A2ACredentials | None = None,
         timeout: float = 15.0,
@@ -153,6 +153,8 @@ class A2AClient:
         max_payload_bytes: int = MAX_PAYLOAD_BYTES,
         rate_limiter: A2ARateLimiter | None = None,
     ):
+        if not hub_url.strip():
+            raise ValueError("A2A_HUB_URL is required when A2A is enabled")
         self.hub_url = hub_url.rstrip("/")
         self.hub_key = hub_key
         self.credentials = credentials

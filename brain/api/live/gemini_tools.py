@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from tools.builtin.wiki_tools import wiki_publish_available
 from tools.context import VENDOR_KNOWLEDGE_TOOLS, WEB_TOOLS, enabled_web_tools
 
 
@@ -121,7 +122,7 @@ def build_gemini_tool_declarations(
         {
             "name": "publish_wiki",
             "description": (
-                "Publish a long report or user-requested Markdown to David888 Wiki "
+                "Publish a long report or user-requested Markdown to the configured wiki "
                 "and return its public shareUrl."
             ),
             "parameters": {
@@ -140,7 +141,7 @@ def build_gemini_tool_declarations(
     ]
     web_tools = enabled_web_tools(cfg, allowed=web_search_allowed, vendor=vendor)
     disabled = WEB_TOOLS - web_tools
-    if not getattr(cfg, "wiki_publish_enabled", True):
+    if not wiki_publish_available(cfg):
         disabled |= {"publish_wiki"}
     return [
         item for item in declarations

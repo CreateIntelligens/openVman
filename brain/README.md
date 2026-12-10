@@ -13,7 +13,7 @@ Backend (/api/v1/*)
        -> Embedding gateway（compose 服務 embedding，:8009，或外部 EMBEDDING_SERVICE_URL）
        -> LLM providers（Gemini、OpenAI、Groq，依 fallback chain）
        -> 決策供應鏈：Gemini Decisions、Clef 主／備援、Jev、OpenAI Decisions
-       -> 外部工具：2md（搜尋／讀網頁）、David888 Wiki
+       -> 外部工具：2md（搜尋／讀網頁）、Wiki 發布（預設關閉）
        -> Redis（2md circuit 協調，選用）
 ```
 
@@ -308,7 +308,7 @@ Backend 驗證廠商帳號後，以內部權杖和 `X-OpenVMan-Vendor` 標頭轉
 | `save_memory` | 寫入長期記憶 | 僅在使用者本輪明確要求記住時執行 |
 | `search_web` | 透過 2md 搜尋公開網路，結果以 embedding 對原句重排並過濾 | 全站 `URL2MD_SEARCH_ENABLED` 與呼叫者皆允許，且回覆模式支援網路工具 |
 | `read_web_page` | 透過 2md 將網頁、PDF 等轉成 Markdown，參數 `urls` 一次帶多個 | 全站 `URL2MD_READ_ENABLED` 與呼叫者皆允許，且回覆模式支援網路工具 |
-| `publish_wiki` | 發布長篇報告到 David888 Wiki，只回傳公開 `shareUrl` | `WIKI_PUBLISH_ENABLED` |
+| `publish_wiki` | 發布長篇報告到設定的 Wiki，只回傳公開 `shareUrl`。預設關閉：`WIKI_PUBLISH_ENABLED=true` 且設定 `WIKI_API_BASE_URL` 才提供，會把內容送到外部站台 | `WIKI_PUBLISH_ENABLED`、`WIKI_API_BASE_URL` |
 | `graph_query`、`graph_explain`、`graph_status` | 查詢專案知識圖譜；未建圖時提示使用者到後台重建 | |
 | `request_action` | 向使用者提議動作卡片（`rebuild_graph` 需確認、`open_graph_view` 切換頁面），工具本身不執行 | |
 | `query_faq`、`query_order` | 示範用工具，讀 `tools/mock_data.py` 的假資料 | |

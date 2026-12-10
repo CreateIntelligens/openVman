@@ -1,4 +1,4 @@
-"""David888 Wiki publishing tool."""
+"""Wiki publishing tool (off unless WIKI_PUBLISH_ENABLED and WIKI_API_BASE_URL are set)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,13 @@ import httpx
 from config import get_settings
 
 _wiki_client: httpx.Client | None = None
+
+
+def wiki_publish_available(cfg: Any) -> bool:
+    """publish_wiki is offered only when it is switched on and has a target URL."""
+    return bool(getattr(cfg, "wiki_publish_enabled", False)) and bool(
+        str(getattr(cfg, "wiki_api_base_url", "") or "").strip()
+    )
 
 
 def _get_wiki_client() -> httpx.Client:
@@ -67,7 +74,9 @@ def _publish_wiki(args: dict[str, Any]) -> dict[str, Any]:
     if theme:
         payload["theme"] = theme
 
-    api_base = str(getattr(cfg, "wiki_api_base_url", "https://wiki.david888.com/api")).rstrip("/")
+    if not wiki_publish_available(cfg):
+        raise ValueError("publish_wiki 已停用")
+    api_base = str(getattr(cfg, "wiki_api_base_url", "")).rstrip("/")
     encoded_path = "/".join(quote(part, safe="._-~") for part in path.split("/"))
     endpoint = f"{api_base}/{encoded_path}"
     response = _get_wiki_client().post(
@@ -102,7 +111,7 @@ def publish_wiki_tool():
     return Tool(
         name="publish_wiki",
         description=(
-            "將長篇報告、研究整理或使用者要求分享的 Markdown 發布到 David888 Wiki。"
+            "將長篇報告、研究整理或使用者要求分享的 Markdown 發布到設定的 Wiki。"
             "發布成功後一定使用回傳的 shareUrl 回覆使用者；不要透露 Wiki 內部編輯 url。"
             "若只是一般短回答，不要呼叫此工具。"
         ),
