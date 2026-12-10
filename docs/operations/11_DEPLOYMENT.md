@@ -304,6 +304,26 @@ migration 前的 session。詳見 [帳號管理手冊](account-administration.md
 所以 CI 會替每個 `main` commit 的 7 個 digest 加上建置來源簽章（artifact attestation，沒重建的 image 也重簽），部署只認這個簽章。下面 watchtower 的段落
 是停用前的作法，保留做參考。
 
+### 自動部署（systemd timer）
+
+正式站主機用 user 層級的 systemd timer，每 5 分鐘跑一次：`git pull --ff-only origin main`，再 `./scripts/deploy-prod.sh --yes`。
+main 合併後，Docker Publish 全綠、image 帶 main 的建置簽章，下一輪就會換上；CI 還在跑（exit 3）不算失敗，下一輪再試。
+正式站 checkout 有本機修改或跟 main 分岔時 `git pull` 會失敗，這一輪就不部署，要先手動處理。
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp infra/systemd/openvman-deploy-prod.{service,timer} ~/.config/systemd/user/
+sudo loginctl enable-linger "$USER"        # 沒登入也要跑
+systemctl --user daemon-reload
+systemctl --user enable --now openvman-deploy-prod.timer
+
+systemctl --user list-timers openvman-deploy-prod.timer   # 下次執行時間
+journalctl --user -u openvman-deploy-prod.service -n 50    # 最近的部署紀錄（也寫在 logs/deploy-prod.log）
+systemctl --user disable --now openvman-deploy-prod.timer  # 暫停自動部署
+```
+
+需要系統 gh 2.49 以上（`/usr/bin/gh`，主機用 GitHub 官方 apt 套件庫安裝）。
+
 ### 套用 compose 結構變更
 
 ```bash

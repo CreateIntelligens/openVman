@@ -49,6 +49,8 @@ def test_sensitive_formats_are_rejected(value, category):
 
 
 @pytest.mark.parametrize("value", [
+    "systemctl --user daemon-reload",
+    "journalctl --user -u openvman-deploy-prod.service -n 50",
     "https://api.example.com/v1", "https://shop.example", "http://service.test",
     "https://attacker.invalid", "http://machine.localhost",
     "http://127.0.0.1:8000", "http://0.0.0.0:8000", "http://[::1]:8000",

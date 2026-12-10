@@ -63,6 +63,7 @@ IPV4 = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])")
 HOME = re.compile(r"/(?:home|Users)/([^/\s`\"'<>]+)")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})")
 URL = re.compile(r"(?:https?|wss?)://[^\s<>`\"'()\[\]{}]+")
+SYSTEMD_USER_FLAG = re.compile(r"\b(?:systemctl|journalctl)\b[^\n]*$")
 USERNAME = re.compile(
     r"[\"']username[\"']\s*[:=]\s*[\"']([^\"'\s]+)|"
     r"(?:^|\s)--(?:username|user)\s+([A-Za-z0-9_.@-]+|\$\w+|<[^>]+>)",
@@ -114,6 +115,9 @@ def allowed_host(host):
 def line_categories(line):
     found = {name for name, pattern in COMPILED.items() if pattern.search(line)}
     for match in USERNAME.finditer(line):
+        # systemctl／journalctl 的 --user 是開關（user 層級的 systemd），後面接的是子指令不是帳號。
+        if match[2] and SYSTEMD_USER_FLAG.search(line[:match.start() + 1]):
+            continue
         value = match[1] or match[2]
         if not (
             value.startswith(("example-", "<", "$"))
