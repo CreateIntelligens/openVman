@@ -8,6 +8,8 @@
 
 ### Security
 
+- **[2026-12-10]** **CI 與 compose 不再使用前同事的個人 Docker Hub**：Docker Publish 拿掉 Docker Hub 登入、鏡像推送，以及讀那個帳號 `:buildcache` 的 cache-from（他改得到那份快取就能把東西塞進我們的建置）；建置快取改用 GHCR 的 `:buildcache-v2`，不沿用舊 layer。`docker-compose.yml` 的 image 前綴只看 `OPENVMAN_IMAGE_PREFIX`，主機 `.env` 留著 `DOCKERHUB_USERNAME` 也不會再改從那裡拉。實驗用 compose 改指 GHCR；`tests/test_no_personal_service_defaults.py` 也擋那個帳號名稱。repo 的 `DOCKERHUB_*` secrets 不再使用，應該刪除。
+
 - **[2026-12-10]** **正式站只部署有 main 建置簽章的 image**：Docker Publish 在每個 image 建好或補標 commit SHA 後，用 `actions/attest-build-provenance` 替那個 digest 加上 GitHub 建置來源簽章（每個 `main` commit 的 7 個 digest 都簽）。`scripts/deploy-prod.sh` 換任何服務前先 `gh attestation verify`，簽章身分必須是 `main` 分支的 `docker-publish.yml`，否則拒絕。GHCR 的推送權限是整個 repo 的 Actions 共用，任何分支的 workflow 都能改寫 `:<sha>` tag，這是改成自動部署前要先擋住的路。需要 gh 2.49 以上（`DEPLOY_GH_BIN` 可指定）。這次 workflow 變更會讓所有 image 重建一次。
 
 - **[2026-12-10]** **主機 nginx 的 Grafana 限內網寫進 repo**：12/07 入侵處置時已在主機上把 `/grafana` 限制為只允許公司內網網段與本機、`/openvman/grafana` 回 404，但修改只在正式站那份 checkout、沒有進版控；照 repo 重新產生 nginx 設定就會再對外開放，自動部署 `git pull` 也會被這兩個未 commit 的檔卡住。現在 `infra/nginx/native/openvman.conf.template` 與 `146-openvman.conf` 都帶這兩條規則（主機上的設定已相同，`deploy.sh --check` 顯示一致），`backend/tests/config/test_https_edge_proxy.py` 檢查規則還在。

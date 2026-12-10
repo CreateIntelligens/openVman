@@ -105,8 +105,8 @@ jobs:
             ${{ steps.decide.outputs.source_ref }}
             ${{ env.IMAGE_PREFIX }}/openvman-backend-base:latest
             ${{ env.IMAGE_PREFIX }}/openvman-backend-base:${{ github.sha }}
-          cache-from: type=gha,scope=backend-base
-          cache-to: type=gha,mode=max,scope=backend-base,ignore-error=true
+          cache-from: type=gha,scope=backend-base-v2
+          cache-to: type=gha,mode=max,scope=backend-base-v2,ignore-error=true
 
       - name: Resolve the exact published base digest
         id: resolve
@@ -136,8 +136,6 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    env:
-      DOCKERHUB_MIRROR: ${{ secrets.DOCKERHUB_USERNAME }}
     strategy:
       fail-fast: false
       matrix:
@@ -187,18 +185,6 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      # 過渡期：DOCKERHUB_* secrets 還在時，同一份 image 也推一份到舊的 Docker Hub，
-      # 還沒切到 GHCR 的主機照樣自動換版。刪掉 secrets 就不再推；登入失敗（token 被收回）
-      # 也只略過同步，不讓 GHCR 這邊失敗。
-      - name: Log in to Docker Hub (transition mirror)
-        id: hub
-        if: env.DOCKERHUB_MIRROR != ''
-        continue-on-error: true
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Decide whether this image needs rebuilding
         id: decide
@@ -269,16 +255,16 @@ jobs:
             ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:latest
             ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          # build cache 存在 registry 的 :buildcache tag，不用 GitHub Actions 快取：api（CUDA＋
+          # build cache 存在 registry 的 :buildcache-v2 tag，不用 GitHub Actions 快取：api（CUDA＋
           # PyTorch）好幾 GB，GHA 快取上限 10 GB 又跟其他 image 共用，一直被擠掉，11/25 那次 38 分鐘
-          # 裡有 31 分鐘在重傳快取。registry 上已有的 layer 不必再傳。舊 Docker Hub 的快取是公開的，
-          # 搬到 GHCR 的頭幾次也讀它，免得第一次全部重編。
+          # 裡有 31 分鐘在重傳快取。registry 上已有的 layer 不必再傳。
+          # 只讀公司 GHCR 的快取：12/10 前還會讀前同事個人 Docker Hub 的 :buildcache，他改得到那份快取
+          # 就能把東西塞進我們的建置；換成 -v2 也是為了不沿用當時可能混進來的 layer。
           cache-from: |
-            type=registry,ref=${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:buildcache
-            ${{ env.DOCKERHUB_MIRROR && format('type=registry,ref={0}/openvman-{1}:buildcache', env.DOCKERHUB_MIRROR, matrix.image) || '' }}
-            type=gha,scope=${{ matrix.image }}
+            type=registry,ref=${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:buildcache-v2
+            type=gha,scope=${{ matrix.image }}-v2
           # 快取匯出失敗不該讓已建好的映像推送失敗。
-          cache-to: type=registry,ref=${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+          cache-to: type=registry,ref=${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}:buildcache-v2,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
 
       # 部署腳本只接受帶 attestation 的 digest：證明這個映像是 main 上這支 workflow 建的或補標的。
       # 沒重建的映像也在這裡重新簽一次，每個 main commit 的 7 個 digest 都有這次 run 的簽章。
@@ -302,11 +288,3 @@ jobs:
           subject-name: ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}
           subject-digest: ${{ steps.published.outputs.digest }}
           push-to-registry: true
-
-      - name: Mirror to Docker Hub (transition)
-        if: steps.hub.outcome == 'success'
-        continue-on-error: true
-        env:
-          IMAGE: ${{ env.IMAGE_PREFIX }}/openvman-${{ matrix.image }}
-          MIRROR: ${{ env.DOCKERHUB_MIRROR }}/openvman-${{ matrix.image }}
-        run: docker buildx imagetools create -t "$MIRROR:${GITHUB_SHA}" -t "$MIRROR:latest" "$IMAGE:${GITHUB_SHA}"

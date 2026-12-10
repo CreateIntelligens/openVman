@@ -1,6 +1,6 @@
 services:
   gateway:
-    image: tbdavid2019/openvman-embedding:latest
+    image: ghcr.io/createintelligens/openvman-embedding:latest
     environment:
       EMBEDDING_BEARER_TOKEN: synthetic-concurrency-probe
       EMBEDDING_MAX_CONCURRENCY: ${EMBEDDING_TEST_CONCURRENCY:-1}
