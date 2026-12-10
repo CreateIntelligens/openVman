@@ -1,0 +1,19 @@
+# 自動部署：把 origin/main 拉到正式站 checkout，再用 scripts/deploy-prod.sh 依 digest 換版。
+# 只會換上 main 上 CI 全綠、且有 main 建置簽章（attestation）的 image；失敗會自動退回。
+# 安裝方式見 docs/operations/11_DEPLOYMENT.md「自動部署」。
+[Unit]
+Description=Deploy openVman main to production by digest
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/openVman
+# 系統 gh 要 2.49 以上（gh attestation verify）；PATH 用 /usr/bin，不經使用者自己的 gh 包裝。
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=DEPLOY_GH_BIN=/usr/bin/gh
+# 正式站 checkout 只跟 main 快轉；有本機修改或分岔時 git 會失敗，這一輪就不部署。
+ExecStart=/usr/bin/git pull -q --ff-only origin main
+ExecStart=%h/openVman/scripts/deploy-prod.sh --yes
+# exit 3：CI 還沒跑完，下一輪再試，不算失敗。
+SuccessExitStatus=3
+TimeoutStartSec=3600

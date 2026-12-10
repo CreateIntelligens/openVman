@@ -304,6 +304,26 @@ migration 前的 session。詳見 [帳號管理手冊](account-administration.md
 所以 CI 會替每個 `main` commit 的 7 個 digest 加上建置來源簽章（artifact attestation，沒重建的 image 也重簽），部署只認這個簽章。下面 watchtower 的段落
 是停用前的作法，保留做參考。
 
+### 自動部署（systemd timer）
+
+正式站主機用 user 層級的 systemd timer，每 5 分鐘跑一次：`git pull --ff-only origin main`，再 `./scripts/deploy-prod.sh --yes`。
+main 合併後，Docker Publish 全綠、image 帶 main 的建置簽章，下一輪就會換上；CI 還在跑（exit 3）不算失敗，下一輪再試。
+正式站 checkout 有本機修改或跟 main 分岔時 `git pull` 會失敗，這一輪就不部署，要先手動處理。
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp infra/systemd/openvman-deploy-prod.{service,timer} ~/.config/systemd/user/
+sudo loginctl enable-linger "$USER"        # 沒登入也要跑
+systemctl --user daemon-reload
+systemctl --user enable --now openvman-deploy-prod.timer
+
+systemctl --user list-timers openvman-deploy-prod.timer   # 下次執行時間
+journalctl --user -u openvman-deploy-prod.service -n 50    # 最近的部署紀錄（也寫在 logs/deploy-prod.log）
+systemctl --user disable --now openvman-deploy-prod.timer  # 暫停自動部署
+```
+
+需要系統 gh 2.49 以上（`/usr/bin/gh`，主機用 GitHub 官方 apt 套件庫安裝）。
+
 ### 套用 compose 結構變更
 
 ```bash
@@ -475,7 +495,7 @@ Buildx + QEMU 建立並推送：
 | `openvman-api` | `linux/amd64` | CUDA Brain API |
 | `openvman-embedding` | `linux/amd64` | CUDA/PyTorch Embedding |
 
-推 GHCR 不需要任何 Repository Secret。`DOCKERHUB_USERNAME`／`DOCKERHUB_TOKEN` 只在過渡期用來同步一份到舊 Docker Hub（見「image 來源」一節），刪掉就不再同步。
+推 GHCR 不需要任何 Repository Secret，也不再同步到任何 Docker Hub（見「image 來源」一節）。
 
 **只有相同建置輸入已發布，才略過建置。** `scripts/image_fingerprint.py` 從各
 Dockerfile 的 `COPY`／`ADD` 自動收集來源，對 Git 中的檔案內容與執行權限產生
@@ -533,35 +553,21 @@ docker build --target base -t ghcr.io/createintelligens/openvman-backend-base:la
 
 ---
 
-### image 來源：從 Docker Hub 切到公司 GHCR
+### image 來源：只用公司 GHCR
 
-CI 推到 `ghcr.io/createintelligens/openvman-*`。`docker-compose.yml` 的 image 前綴依序看
-`.env` 的 `OPENVMAN_IMAGE_PREFIX`、舊的 `DOCKERHUB_USERNAME`，都沒有才用 GHCR。所以舊主機
-`.env` 還有 `DOCKERHUB_USERNAME=tbdavid2019` 時，拉新版 repo 也不會換來源；過渡期 CI 仍同步
-一份到 Docker Hub（`DOCKERHUB_*` secrets 還在才同步，登入失敗只略過同步），那些主機照樣自動換版。
+CI 只推到 `ghcr.io/createintelligens/openvman-*`，`docker-compose.yml` 的 image 前綴只看 `.env` 的
+`OPENVMAN_IMAGE_PREFIX`，沒設就用 GHCR。
 
-**GHCR 第一次發布後（組織 owner 做一次）：** 7 個 package（`openvman-backend-base`、`backend`、
-`api`、`embedding`、`avatar`、`admin`、`avatar-pipeline`）設成 public，並確認都連到
-`CreateIntelligens/openVman`。還沒設 public 前，主機要先 `docker login ghcr.io`
-（帳號＋有 `read:packages` 的 token）才拉得到。
+2026-12-10 前還有一段過渡設定，現在全部拿掉了：CI 會把同一份 image 鏡像到前同事的個人 Docker Hub、
+建置時也讀那個帳號下的 `:buildcache`（他能改那份快取，就能把東西塞進我們的建置），compose 在 `.env`
+留著 `DOCKERHUB_USERNAME` 時改從那裡拉 image。現在 `DOCKERHUB_USERNAME` 已不作用，舊主機 `.env` 的那行可以刪掉；
+repo 的 `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` 兩個 secrets 不再被讀取，應該刪除。建置快取同時改用
+GHCR 的 `:buildcache-v2`，不沿用當時可能混進外部快取的舊 layer。`tests/test_no_personal_service_defaults.py`
+在程式、文件或設定範例又出現那個帳號名稱時失敗。
 
-**每台主機切換：**
-
-1. 確認 GHCR 上已有這次 `main` 的 image（Actions 的 Docker Publish 綠了）。
-2. `docker compose stop watchtower`，免得切到一半被換版。
-3. `.env` 刪掉 `DOCKERHUB_USERNAME` 那行（或寫 `OPENVMAN_IMAGE_PREFIX=ghcr.io/createintelligens`）。
-4. `docker compose pull`，再 `./scripts/up.sh`。**Watchtower 不會自己換來源**：它只比對同一個
-   image 名稱的新版，一定要用 compose 重建容器才會改用 GHCR 的 image。
-5. `docker ps` 確認每個容器的 image 都是 `ghcr.io/createintelligens/...`、健康檢查通過，再
-   `docker compose start watchtower`。
-6. 要退回：`.env` 寫 `OPENVMAN_IMAGE_PREFIX=tbdavid2019` 再跑一次 `./scripts/up.sh`（Docker Hub
-   還在同步時才有新版可退）。
-
-全部主機都切完、新流程跑順後，才刪掉 repo 的 `DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN`
-兩個 secrets；刪了 CI 就不再同步 Docker Hub。
-
-原來源（Docker Hub）的 image 被拿掉時，正在跑的容器照常跑，Watchtower 只會在 log 報錯；
-`docker compose pull` 與新主機會失敗，本機重建 backend 要整個自己建（見下）。
+GHCR 的 7 個 package（`openvman-backend-base`、`backend`、`api`、`embedding`、`avatar`、`admin`、
+`avatar-pipeline`）是 public、連到 `CreateIntelligens/openVman`，主機拉 image 不用登入；
+推送只開放給 repo 的 Actions（已取消繼承 repo 權限，見「日常更新」）。
 
 **救急：registry 上拉不到、本機 image 也不見了。**
 
@@ -569,7 +575,7 @@ CI 推到 `ghcr.io/createintelligens/openvman-*`。`docker-compose.yml` 的 imag
   再 `./scripts/up.sh`。備份檔是 `docker save` 正式站正在用的 7 個 image（backend、backend-base、
   api、embedding、admin、avatar、avatar-pipeline），2026-12-01 做第一份。
 - 沒有備份就在主機上自己建：`docker compose build <服務>`。backend 在 compose 裡沒有 `build`，要另外
-  `docker build --build-arg BASE_IMAGE=base -t <帳號>/openvman-backend:latest backend`，會從 base 整個建
+  `docker build --build-arg BASE_IMAGE=base -t ghcr.io/createintelligens/openvman-backend:latest backend`，會從 base 整個建
   （要編譯套件，十幾分鐘且很吃磁碟 I/O；一次只建一個，見全域 Docker 規則）。
 
 ## 八、指令速查
