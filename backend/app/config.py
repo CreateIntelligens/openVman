@@ -583,8 +583,9 @@ class TTSRouterConfig(BaseSettings):
         default=False,
         validation_alias="A2A_ENABLED",
     )
+    # 不給預設 hub：A2A_ENABLED 打開時一定要明確設定 A2A_HUB_URL。
     a2a_hub_url: str = Field(
-        default="https://a2a.david888.com",
+        default="",
         validation_alias="A2A_HUB_URL",
     )
     a2a_hub_key: str = Field(
