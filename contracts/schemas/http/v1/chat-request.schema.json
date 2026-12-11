@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/chat-request",
+  "x-contract-version": "1.0.0",
+  "title": "ChatRequest",
+  "type": "object",
+  "description": "一般與串流對話共用的 JSON 請求。可合併回合必須同時提供 turn_id、turn_revision 與非空 session_id，且 metadata.ephemeral_user_message 不可為真。",
+  "properties": {
+    "message": {
+      "type": "string",
+      "description": "使用者訊息。"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "專案 ID。",
+      "default": "default"
+    },
+    "persona_id": {
+      "type": "string",
+      "description": "人設 ID。",
+      "default": "default"
+    },
+    "session_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "續接的對話 ID。省略或 null 時由伺服器決定對話。",
+      "default": null
+    },
+    "metadata": {
+      "type": "object",
+      "description": "附加脈絡，例如 speech_language。",
+      "additionalProperties": true,
+      "default": {}
+    },
+    "decision_debug": {
+      "type": "boolean",
+      "description": "要求帶回暫時性的決策診斷，仍須有相應權限。",
+      "default": false
+    },
+    "mode": {
+      "type": "string",
+      "description": "回覆深度。fast、standard 或 deep，空字串及未識別的值走預設模式。",
+      "default": ""
+    },
+    "turn_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "可合併回合的 ID。",
+      "minLength": 1,
+      "maxLength": 128,
+      "default": null
+    },
+    "turn_revision": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "description": "可合併回合的修訂序號。",
+      "minimum": 1,
+      "maximum": 1000000,
+      "default": null
+    },
+    "preferred_language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "遇到無法從訊息判定的語言時使用的參考值。",
+      "enum": [
+        "zh",
+        "en",
+        "es",
+        "nan",
+        "ja",
+        "ko",
+        null
+      ],
+      "default": null
+    },
+    "language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "鎖定當輪的回答及知識檢索語言，優先於 preferred_language。",
+      "enum": [
+        "zh",
+        "en",
+        "es",
+        "ja",
+        "ko",
+        null
+      ],
+      "default": null
+    }
+  },
+  "required": [
+    "message"
+  ],
+  "additionalProperties": true,
+  "anyOf": [
+    {
+      "properties": {
+        "turn_id": {
+          "type": "null",
+          "description": "一般回合可省略或傳 null。"
+        },
+        "turn_revision": {
+          "type": "null",
+          "description": "一般回合可省略或傳 null。"
+        }
+      }
+    },
+    {
+      "required": [
+        "session_id",
+        "turn_id",
+        "turn_revision"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "description": "可合併回合須有非空的對話 ID。",
+          "minLength": 1
+        },
+        "turn_id": {
+          "type": "string",
+          "description": "可合併回合的 ID。"
+        },
+        "turn_revision": {
+          "type": "integer",
+          "description": "可合併回合的修訂序號。"
+        }
+      }
+    }
+  ]
+}

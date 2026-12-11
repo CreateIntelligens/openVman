@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "backend/app/**"
+      - "backend/tests/contracts/**"
+      - "backend/requirements.txt"
       - "brain/api/**"
       - "brain/embedding/**"
       - "brain/skills/**"
@@ -45,6 +47,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v7
@@ -52,10 +56,20 @@ jobs:
           python-version: "3.12"
 
       - name: Check generated contracts are up to date
-        run: python3 contracts/scripts/generate_protocol_contracts.py --check
+        run: |
+          python3 contracts/scripts/generate_protocol_contracts.py --check
+          python3 contracts/scripts/generate_http_contracts.py --check
+
+      - name: Check HTTP schema compatibility
+        env:
+          HTTP_CONTRACT_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+        run: python3 contracts/scripts/check_http_compat.py --base "$HTTP_CONTRACT_BASE"
 
       - name: Install backend test dependencies
         run: python3 -m pip install pytest pyyaml "pydantic>=2.0.0,<3" "pydantic-settings>=2.0.0"
+
+      - name: Run HTTP schema tooling tests
+        run: python3 -m pytest contracts/scripts/test_*http*.py -q
 
       - name: Check owned documentation privacy
         run: python3 scripts/check_document_privacy.py

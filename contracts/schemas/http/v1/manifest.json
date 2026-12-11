@@ -1,0 +1,44 @@
+{
+  "protocol": "openvman-http",
+  "version": "1.0.0",
+  "endpoints": {
+    "chat": {
+      "method": "POST",
+      "path": "/api/v1/chat",
+      "request": "chat-request.schema.json",
+      "response": "chat-response.schema.json",
+      "error_response": "http-error.schema.json"
+    },
+    "chat_stream": {
+      "method": "POST",
+      "path": "/api/v1/chat/stream",
+      "request": "chat-request.schema.json",
+      "sse_events": {
+        "sentence": "chat-sentence.schema.json",
+        "done": "chat-response.schema.json",
+        "error": "chat-stream-error.schema.json"
+      },
+      "error_response": "http-error.schema.json"
+    },
+    "tts_stream": {
+      "method": "POST",
+      "path": "/api/v1/tts/stream",
+      "request": "tts-stream-request.schema.json",
+      "response": "tts-stream-response.schema.json",
+      "error_response": "http-error.schema.json"
+    },
+    "audio_speech": {
+      "method": "POST",
+      "path": "/v1/audio/speech",
+      "request": "audio-speech-request.schema.json",
+      "error_response": "http-error.schema.json"
+    },
+    "asr_transcribe": {
+      "method": "POST",
+      "path": "/api/v1/asr/transcribe",
+      "request": "asr-transcribe-request.schema.json",
+      "response": "asr-transcribe-response.schema.json",
+      "error_response": "http-error.schema.json"
+    }
+  }
+}

@@ -49,7 +49,7 @@ Clef-Flash 決策 API 使用獨立網域 `https://decision-primary.example.com`�
 - 前台設定（專案、人設、聲音、模式、背景）存在帳號裡，換裝置登入沿用。
 - 全螢幕：按「全螢幕」進入，上方工具列幾秒後自動收起，點畫面上緣叫出（有錯誤訊息時不收）；期間長按、右鍵、拖曳與雙指縮放都不會作用，輸入框照常。iOS 上瀏覽器沒有開放網頁全螢幕時，舞台仍會鋪滿，也可用「分享 › 加入主畫面」後從主畫面開啟，就沒有瀏覽器列，並回到加入時的網址（含 `?kiosk=` 等參數）。
 - 訪客模式／展示機台：隱藏設定與登出、以「點一下開始對話」解鎖音訊、閒置 2 分鐘自動清空對話換下一位來賓。三種啟用方式擇一即可：
-  - 前台設定的「進階設定」裡的「切換成展示機台」（記在這台裝置）
+  - 前台設定的「進階設定」裡的「切換成展示機台」（記在這台裝置；按鈕上方寫明切回來的方法，要再按「確定切換」才生效）
   - 後台帳號頁勾選「展示機台」（該帳號登入一律為訪客模式）
   - 網址加 `?kiosk=1`（`?kiosk=0` 取消），供自動化部署使用
 
@@ -250,7 +250,7 @@ python contracts/scripts/generate_protocol_contracts.py --check  # CI 檢查
 | 各層規格 | [Backend](docs/specs/01_BACKEND_SPEC.md)、[Frontend](docs/specs/02_FRONTEND_SPEC.md)、[Brain](docs/specs/03_BRAIN_SPEC.md)、[Gateway](docs/specs/04_GATEWAY_SPEC.md) |
 | 部署與維運 | [部署手冊](docs/operations/11_DEPLOYMENT.md)、[帳號管理](docs/operations/account-administration.md)、[GPU 服務共用](docs/operations/gpu-service-sharing.md) |
 | 文件匯入與 QA | [文件解析手冊](docs/operations/05_DOCLING_RUNBOOK.md)、[型錄 PDF 轉 QA SOP](docs/guides/PDF_CATALOG_TO_QA_SOP.md) |
-| 外部整合 | [帳號 API key](docs/guides/account-api-keys.md)、[能力探索與語音串接](docs/guides/integration-quickstart.md)、[Avatar JavaScript SDK](docs/guides/avatar-embed/README.md) |
+| 外部整合 | [帳號 API key](docs/guides/account-api-keys.md)、[能力探索與語音串接](docs/guides/integration-quickstart.md)、[對外 HTTP 格式契約](contracts/schemas/http/v1/README.md)、[Avatar JavaScript SDK](docs/guides/avatar-embed/README.md) |
 | Brain | [brain/README.md](brain/README.md) |
 | 版本變更 | [CHANGELOG.md](CHANGELOG.md) |
 
