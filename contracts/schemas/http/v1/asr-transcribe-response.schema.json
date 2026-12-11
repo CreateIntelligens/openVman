@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/asr-transcribe-response",
+  "x-contract-version": "1.0.0",
+  "title": "AsrTranscribeResponse",
+  "type": "object",
+  "description": "批次語音辨識成功的回應。客戶端必須忽略不認識的欄位。",
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "辨識文字，疑似辨識不可信時為空字串。"
+    },
+    "provider": {
+      "type": "string",
+      "description": "實際執行的引擎，沒有可用引擎時可能為空字串。"
+    },
+    "elapsed_seconds": {
+      "type": "number",
+      "description": "辨識階段的耗時，以秒計。",
+      "minimum": 0
+    },
+    "language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "台語分流辨識為台語時回 nan，其餘情況目前回 null。"
+    },
+    "language_check": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "台語與其他語言一起分流時的判斷結果，未判斷時為 null。",
+      "properties": {
+        "result": {
+          "type": "string",
+          "description": "判斷得到的語言代碼，或 timeout、failed。"
+        },
+        "ms": {
+          "type": "integer",
+          "description": "判斷耗時，以毫秒計。",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "result",
+        "ms"
+      ],
+      "additionalProperties": true
+    },
+    "language_routes": {
+      "type": "array",
+      "description": "本次生效的語言分流。",
+      "items": {
+        "type": "string",
+        "description": "語言代碼。"
+      }
+    },
+    "glossary": {
+      "type": "string",
+      "description": "本次送給引擎的詞表，未套用時為空字串。"
+    },
+    "suspect": {
+      "type": "boolean",
+      "description": "辨識結果不可信且 text 已清空時為 true。"
+    },
+    "suspect_reasons": {
+      "type": "array",
+      "description": "不可信的原因。",
+      "items": {
+        "type": "string",
+        "description": "原因代碼，例如 replacement_char。"
+      }
+    }
+  },
+  "required": [
+    "text",
+    "provider",
+    "elapsed_seconds",
+    "language",
+    "language_check",
+    "language_routes",
+    "glossary",
+    "suspect",
+    "suspect_reasons"
+  ],
+  "additionalProperties": true
+}

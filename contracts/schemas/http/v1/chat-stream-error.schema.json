@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/chat-stream-error",
+  "x-contract-version": "1.0.0",
+  "title": "ChatStreamError",
+  "type": "object",
+  "description": "SSE error 的 data。客戶端必須忽略不認識的欄位。",
+  "properties": {
+    "status": {
+      "type": "integer",
+      "description": "若此次錯誤用 HTTP 回應表示，對應的狀態碼。"
+    },
+    "detail": {
+      "type": [
+        "string",
+        "object"
+      ],
+      "description": "錯誤訊息或結構化錯誤。廠商收到字串，一般呼叫者須支援兩種格式。",
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "status",
+    "detail"
+  ],
+  "additionalProperties": true
+}

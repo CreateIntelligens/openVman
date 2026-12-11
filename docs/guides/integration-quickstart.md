@@ -115,6 +115,14 @@
 
 驗收 TTS 時不能僅因 HTTP 200 或聲音在清單上便視為成功，需檢查回傳的音訊非空且可解碼。
 
+### 格式契約
+
+Chat、Chat SSE、TTS 串流、`/v1/audio/speech` 請求及批次 ASR 的格式見 [JSON Schema 與端點清單](../../contracts/schemas/http/v1/README.md)。TypeScript 用戶端可引用 [http-contracts.d.ts](../../contracts/generated/typescript/http-contracts.d.ts)。
+
+Chat 與 SSE `done` 保證一般與廠商帳號共有的欄位。引用圖片、來源網址及可合併回合欄位依情境提供。客戶端必須忽略不認識的欄位。v1 的欄位與事件只增不減，可加入選填的請求欄位或回應欄位。新增必填請求欄位、移除欄位或事件、變更型別或縮小列舉值需升主版號。
+
+HTTP 的 `detail` 可能是字串、結構化物件或驗證錯誤清單。部分代理、TTS 與 ASR 失敗會回傳含 `error` 的 JSON（ASR 另帶 `error_code` 與 `message`），`HttpError` 型別兩種都涵蓋。SSE `error` 自帶 `status`，`detail` 可為字串或物件。不認識的 SSE 事件與列舉值也要忽略。
+
 ### 對話的語言提示與回答來源
 
 `preferred_language` 是使用者在你的介面選的語言（`zh` 華語、`nan` 台語、`en`、`es`、`ja`、`ko`；其他值回 422）。它是參考，不會鎖定回答語言：使用者這句話看得出是哪種語言（英文句、中文句），或明講「請用英文回答」時，照使用者；只有「ok」、型號這類看不出語言的輸入，才用選的語言回答（原本是用專案主要語言）。選 `nan` 時，中文字的句子會優先查台語文件、回答用繁體中文，跟 ASR 聽出台語（`metadata.speech_language: "nan"`）一樣。Brain 不記住這個值，整段對話每次請求都要帶。

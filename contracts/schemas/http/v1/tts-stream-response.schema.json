@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/tts-stream-response",
+  "x-contract-version": "1.0.0",
+  "description": "成功時回傳音訊 bytes。format 為 pcm16k 時，Content-Type 為 audio/l16;rate=16000;channels=1，實際位元組為 16 kHz、單聲道、s16le raw PCM，無檔頭。省略 format 或傳空字串時依實際引擎的 Content-Type 解碼，例如 audio/wav、audio/mpeg 或 audio/l16;rate=24000;channels=1。引擎備援可改變音訊格式，部分引擎會先整段合成再回傳。"
+}

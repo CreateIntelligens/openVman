@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/audio-speech-request",
+  "x-contract-version": "1.0.0",
+  "title": "AudioSpeechRequest",
+  "type": "object",
+  "description": "整段語音合成的 JSON 請求。",
+  "properties": {
+    "input": {
+      "type": "string",
+      "description": "要朗讀的文字。",
+      "maxLength": 4096
+    },
+    "voice": {
+      "type": "string",
+      "description": "聲音 ID，受帳號與專案授權限制。",
+      "default": ""
+    },
+    "provider": {
+      "type": "string",
+      "description": "TTS 引擎 ID，省略時由聲音或預設設定決定。",
+      "default": ""
+    },
+    "project_id": {
+      "type": "string",
+      "description": "用於聲音限制及語言分流的專案 ID。",
+      "default": ""
+    },
+    "speech_language": {
+      "type": "string",
+      "description": "ASR 回傳的語言，優先於 language。",
+      "default": ""
+    },
+    "language": {
+      "type": "string",
+      "description": "使用者選的語言。",
+      "default": ""
+    },
+    "language_routes": {
+      "type": [
+        "array",
+        "string",
+        "null"
+      ],
+      "description": "專案語言分流的子集，以逗號分隔字串或字串陣列傳入。",
+      "items": {
+        "type": "string",
+        "description": "語言代碼。"
+      },
+      "default": null
+    },
+    "response_format": {
+      "type": "string",
+      "description": "相容欄位，目前回傳格式由實際引擎決定。",
+      "default": "wav"
+    },
+    "speed": {
+      "type": "number",
+      "description": "相容欄位，目前不調整合成速度。",
+      "default": 1.0
+    },
+    "model_id": {
+      "type": "string",
+      "description": "管理員試聽時指定的 VoxCPM 模型 ID。",
+      "default": ""
+    }
+  },
+  "required": [
+    "input"
+  ],
+  "additionalProperties": true
+}

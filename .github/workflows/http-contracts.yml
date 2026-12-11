@@ -1,0 +1,42 @@
+name: HTTP route contracts
+
+# 對外 HTTP 契約的路由測試要裝 backend 與 Brain 的完整依賴，只在會影響實際
+# 格式的檔案改動時跑；schema 本身的檢查在 contracts.yml。
+on:
+  pull_request:
+    paths:
+      - "backend/app/**"
+      - "backend/tests/contracts/**"
+      - "backend/tests/api/test_main.py"
+      - "backend/tests/api/test_brain_proxy_wire.py"
+      - "backend/requirements.txt"
+      - "brain/api/**"
+      - "contracts/schemas/http/**"
+      - "contracts/scripts/http_schema.py"
+      - ".github/workflows/http-contracts.yml"
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  http-route-contracts:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        runtime: [brain/api, backend]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ${{ matrix.runtime }}/requirements.txt
+      - name: Install runtime dependencies
+        working-directory: ${{ matrix.runtime }}
+        run: python3 -m pip install -r requirements.txt
+      - name: Test HTTP route contracts
+        working-directory: ${{ matrix.runtime }}
+        run: python3 -m pytest tests/contracts -q

@@ -250,7 +250,7 @@ python contracts/scripts/generate_protocol_contracts.py --check  # CI 檢查
 | 各層規格 | [Backend](docs/specs/01_BACKEND_SPEC.md)、[Frontend](docs/specs/02_FRONTEND_SPEC.md)、[Brain](docs/specs/03_BRAIN_SPEC.md)、[Gateway](docs/specs/04_GATEWAY_SPEC.md) |
 | 部署與維運 | [部署手冊](docs/operations/11_DEPLOYMENT.md)、[帳號管理](docs/operations/account-administration.md)、[GPU 服務共用](docs/operations/gpu-service-sharing.md) |
 | 文件匯入與 QA | [文件解析手冊](docs/operations/05_DOCLING_RUNBOOK.md)、[型錄 PDF 轉 QA SOP](docs/guides/PDF_CATALOG_TO_QA_SOP.md) |
-| 外部整合 | [帳號 API key](docs/guides/account-api-keys.md)、[能力探索與語音串接](docs/guides/integration-quickstart.md)、[Avatar JavaScript SDK](docs/guides/avatar-embed/README.md) |
+| 外部整合 | [帳號 API key](docs/guides/account-api-keys.md)、[能力探索與語音串接](docs/guides/integration-quickstart.md)、[對外 HTTP 格式契約](contracts/schemas/http/v1/README.md)、[Avatar JavaScript SDK](docs/guides/avatar-embed/README.md) |
 | Brain | [brain/README.md](brain/README.md) |
 | 版本變更 | [CHANGELOG.md](CHANGELOG.md) |
 
