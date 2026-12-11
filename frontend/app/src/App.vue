@@ -175,6 +175,15 @@
       @enter-kiosk="handleEnterKiosk"
     />
 
+    <StartOverlay
+      v-if="!started"
+      :title="stageTitle"
+      :can-speak="activeAsr.isSupported.value"
+      @start="handleVisitorStart"
+      @unlock-request="!visitor.loadtest.value && (showUnlock = true)"
+    />
+
+    <!-- 排在開始畫面後面：兩者同一層，後出現的才會蓋在上面。 -->
     <UnlockDialog
       v-if="!visitor.loadtest.value"
       :open="showUnlock"
@@ -182,13 +191,6 @@
       :ends-kiosk="visitor.kioskSource.value !== 'account'"
       @close="showUnlock = false"
       @unlocked="visitor.unlock"
-    />
-
-    <StartOverlay
-      v-if="!started"
-      :title="stageTitle"
-      :can-speak="activeAsr.isSupported.value"
-      @start="handleVisitorStart"
     />
 
     <!-- Fatal error overlay -->
