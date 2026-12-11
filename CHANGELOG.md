@@ -6,6 +6,10 @@
 
 - **[2026-12-11]** **對外 HTTP 格式契約**：Chat、逐句 SSE、TTS 串流、`/v1/audio/speech` 與批次 ASR 新增 JSON Schema（`contracts/schemas/http/v1/`）與 TypeScript 型別（`contracts/generated/typescript/http-contracts.d.ts`）。路由測試核對實際格式：Brain 的 chat／SSE 回應與請求欄位（含型別、長度上下限與語言清單），Backend 經代理回給用戶端的 chat 與 SSE（含 `tts_text`），以及 ASR、TTS 的請求格式；TTS 音訊回應只有文字說明。CI 檢查產生檔是否最新，並跟 base 分支比對，擋下沒升主版號的不相容變更（含收緊請求上下限、比對基準找不到時直接失敗）；路由測試在 `.github/workflows/http-contracts.yml`，只在相關檔案改動時跑。串接說明見整合指南「格式契約」。
 
+### Changed
+
+- **[2026-12-11]** **「切換成展示機台」先說明怎麼回來再切換**：原本按下就立刻藏起設定與登出，畫面上沒寫怎麼切回來。現在按鈕上方寫明「按住左上角標題 3 秒、輸入帳號密碼，或網址加 `?kiosk=0`」，按一次只出現「確定切換／先不要」，再按確定才切換；帳號固定的展示機台也說明怎麼暫時叫出設定。
+
 ## [2026-12-10]
 
 ### Added

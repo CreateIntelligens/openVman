@@ -194,6 +194,17 @@ function pickPersonaId(preferred: string): string {
     ?? 'default'
 }
 
+const confirmingKiosk = ref(false)
+
+function confirmEnterKiosk(): void {
+  confirmingKiosk.value = false
+  emit('enterKiosk')
+}
+
+watch(() => props.open, () => {
+  confirmingKiosk.value = false
+})
+
 watch(() => props.open, async (open) => {
   if (open) {
     forget(...(Object.keys(edits) as (keyof DraftFields)[]))
@@ -639,16 +650,28 @@ function handleDialogClick(event: MouseEvent): void {
                 </label>
               </div>
             </div>
-            <!-- 展示機台開關：整台裝置切換，不必等「套用」。帳號固定的關不掉，只說明。 -->
-            <p v-if="kioskSource === 'account'" class="kiosk-note">這個帳號固定是展示機台</p>
-            <button
-              v-else
-              type="button"
-              class="btn-cancel"
-              @click="emit('enterKiosk')"
-            >
-              切換成展示機台
-            </button>
+            <!-- 展示機台開關：整台裝置切換，不必等「套用」。帳號固定的關不掉，只說明。
+                 切換後設定鈕就不見了，所以先講清楚怎麼回來，再要求按第二次確認。 -->
+            <p v-if="kioskSource === 'account'" class="kiosk-note">
+              這個帳號固定是展示機台。現場人員按住左上角的標題 3 秒、輸入密碼，可以暫時叫出設定。
+            </p>
+            <div v-else class="kiosk-switch">
+              <p class="kiosk-note">
+                切換後這台會藏起設定與登出，給來賓使用。要切回來：按住左上角的標題 3 秒，輸入這個帳號的密碼；或在網址加上 ?kiosk=0。
+              </p>
+              <button
+                v-if="!confirmingKiosk"
+                type="button"
+                class="btn-cancel"
+                @click="confirmingKiosk = true"
+              >
+                切換成展示機台
+              </button>
+              <div v-else class="kiosk-switch__confirm">
+                <button type="button" class="btn-apply" @click="confirmEnterKiosk">確定切換</button>
+                <button type="button" class="btn-cancel" @click="confirmingKiosk = false">先不要</button>
+              </div>
+            </div>
               </div>
             </details>
           </div>
