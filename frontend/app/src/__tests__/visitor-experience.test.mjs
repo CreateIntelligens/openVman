@@ -224,3 +224,14 @@ test("the unlock dialog says what unlocking will do", () => {
   assert.match(dialog, /暫時顯示設定與登出/);
   assert.match(app, /:ends-kiosk="visitor\.kioskSource\.value !== 'account'"/);
 });
+
+test("switching to kiosk explains the way back and asks twice", () => {
+  const modal = read("../components/controls/SettingsModal.vue");
+  // 切換後設定鈕會不見，說明要在按下去之前就看得到。
+  assert.match(modal, /按住左上角的標題 3 秒/);
+  assert.match(modal, /\?kiosk=0/);
+  // 第一次按只叫出確認，第二次才真的切換。
+  assert.match(modal, /@click="confirmingKiosk = true"/);
+  assert.match(modal, /function confirmEnterKiosk\(\): void \{\s*confirmingKiosk\.value = false\s*emit\('enterKiosk'\)/);
+  assert.doesNotMatch(modal, /@click="emit\('enterKiosk'\)"/);
+});

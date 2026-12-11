@@ -485,3 +485,15 @@
   color: var(--text-soft);
   font-size: 0.85rem;
 }
+
+.kiosk-switch {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.kiosk-switch__confirm {
+  display: flex;
+  gap: 0.5rem;
+}
