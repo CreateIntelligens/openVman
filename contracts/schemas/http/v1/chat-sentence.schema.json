@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/chat-sentence",
+  "x-contract-version": "1.0.0",
+  "title": "ChatSentence",
+  "type": "object",
+  "description": "SSE sentence 的 data。客戶端必須忽略不認識的欄位。",
+  "properties": {
+    "index": {
+      "type": "integer",
+      "description": "句子序號，從 0 起逐句遞增。",
+      "minimum": 0
+    },
+    "text": {
+      "type": "string",
+      "description": "這一句的文字。",
+      "minLength": 1
+    },
+    "tts_text": {
+      "type": "string",
+      "description": "Backend 代理可加上的朗讀文字。"
+    }
+  },
+  "required": [
+    "index",
+    "text"
+  ],
+  "additionalProperties": true
+}

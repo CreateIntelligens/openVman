@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/chat-response",
+  "x-contract-version": "1.0.0",
+  "title": "ChatResponse",
+  "type": "object",
+  "description": "一般與廠商回應共有的成功欄位。亦為 SSE done 的 data。客戶端必須忽略不認識的欄位。",
+  "properties": {
+    "status": {
+      "type": "string",
+      "description": "成功狀態。",
+      "const": "ok"
+    },
+    "reply": {
+      "type": "string",
+      "description": "回答文字。",
+      "minLength": 1
+    },
+    "session_id": {
+      "type": "string",
+      "description": "本輪對話的 ID，可於下一輪帶回。"
+    },
+    "persona_id": {
+      "type": "string",
+      "description": "若有提供，為本輪使用的人設 ID。"
+    },
+    "answer_source": {
+      "type": "string",
+      "description": "回答依據。qa 為問答節點，knowledge 為知識文件，none 為無知識庫引用。",
+      "enum": [
+        "qa",
+        "knowledge",
+        "none"
+      ]
+    },
+    "knowledge_searched": {
+      "type": "boolean",
+      "description": "本輪是否查過知識庫。"
+    },
+    "no_answer": {
+      "type": "boolean",
+      "description": "查過知識庫卻沒有可用答案，或回覆本身表示查不到。"
+    },
+    "pii_pending": {
+      "type": "boolean",
+      "description": "本輪的使用者訊息是否仍待個資確認。"
+    },
+    "history": {
+      "type": "array",
+      "description": "本輪回傳的對話紀錄。",
+      "items": {
+        "type": "object",
+        "description": "一則對話訊息。",
+        "properties": {
+          "role": {
+            "type": "string",
+            "description": "訊息角色，例如 user 或 assistant。"
+          },
+          "content": {
+            "type": "string",
+            "description": "訊息文字。"
+          },
+          "created_at": {
+            "type": "string",
+            "description": "若有提供，為訊息建立時間。"
+          },
+          "image_id": {
+            "type": "string",
+            "description": "這則訊息附帶的引用圖片 ID。"
+          },
+          "image_kind": {
+            "type": "string",
+            "description": "引用圖片類型，例如 image 或 qr。"
+          },
+          "url": {
+            "type": "string",
+            "description": "這則訊息附帶的來源網址。"
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "additionalProperties": true
+      }
+    },
+    "image_id": {
+      "type": "string",
+      "description": "這則訊息附帶的引用圖片 ID。"
+    },
+    "image_kind": {
+      "type": "string",
+      "description": "引用圖片類型，例如 image 或 qr。"
+    },
+    "url": {
+      "type": "string",
+      "description": "這則訊息附帶的來源網址。"
+    },
+    "tts_text": {
+      "type": "string",
+      "description": "Backend 代理可加上的朗讀文字。"
+    },
+    "turn_id": {
+      "type": "string",
+      "description": "只有可合併回合才回傳識別碼。"
+    },
+    "turn_revision": {
+      "type": "integer",
+      "description": "只有可合併回合才回傳修訂序號。",
+      "minimum": 1
+    },
+    "requires_accept": {
+      "type": "boolean",
+      "description": "可合併回合待確認時為 true。",
+      "const": true
+    }
+  },
+  "required": [
+    "status",
+    "reply",
+    "session_id",
+    "answer_source",
+    "knowledge_searched",
+    "no_answer",
+    "pii_pending",
+    "history"
+  ],
+  "additionalProperties": true
+}

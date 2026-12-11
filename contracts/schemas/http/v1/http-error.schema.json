@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/http-error",
+  "x-contract-version": "1.0.0",
+  "title": "HttpError",
+  "type": "object",
+  "description": "錯誤回應。FastAPI 驗證與路由拒絕用 detail；部分代理、TTS 與 ASR 失敗用 error（ASR 另帶 error_code 與 message）。兩種至少有一個。客戶端必須忽略不認識的欄位。",
+  "properties": {
+    "detail": {
+      "type": [
+        "string",
+        "object",
+        "array"
+      ],
+      "description": "錯誤訊息、結構化錯誤或請求驗證錯誤清單。",
+      "additionalProperties": true,
+      "items": {
+        "type": "object",
+        "description": "單項驗證錯誤。",
+        "additionalProperties": true
+      }
+    },
+    "error": {
+      "type": "string",
+      "description": "代理、TTS 或 ASR 失敗的錯誤訊息，例如 brain request timeout、empty text。"
+    },
+    "error_code": {
+      "type": "string",
+      "description": "ASR 失敗時的錯誤代碼。"
+    },
+    "message": {
+      "type": "string",
+      "description": "ASR 失敗時給人看的說明。"
+    }
+  },
+  "additionalProperties": true,
+  "anyOf": [
+    {
+      "type": "object",
+      "required": [
+        "detail"
+      ],
+      "properties": {
+        "detail": {
+          "type": [
+            "string",
+            "object",
+            "array"
+          ],
+          "description": "錯誤訊息、結構化錯誤或請求驗證錯誤清單。",
+          "additionalProperties": true,
+          "items": {
+            "type": "object",
+            "description": "單項驗證錯誤。",
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "error"
+      ],
+      "properties": {
+        "error": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}

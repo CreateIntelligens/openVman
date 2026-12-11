@@ -71,6 +71,8 @@ python contracts/scripts/generate_protocol_contracts.py --check  # CI check
 
 Schemas live in `contracts/schemas/v1/`. Generated output goes to `contracts/generated/`. When modifying protocol events, update schemas first, then regenerate.
 
+HTTP schemas live in `contracts/schemas/http/v1/`. Run `python3 contracts/scripts/generate_http_contracts.py` (use `--check` in CI) and `python3 contracts/scripts/check_http_compat.py --base origin/main`. Route tests that check the real responses against those schemas run with `python -m pytest tests/contracts -q` in `backend/` and in `brain/api/` (CI: `.github/workflows/http-contracts.yml`).
+
 ## Type Checking
 
 Pyright configured for `backend/` and `brain/api/` (see `pyrightconfig.json`). Both have separate `pythonPath` roots — do not cross-import between them.

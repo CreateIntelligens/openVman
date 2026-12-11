@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/asr-transcribe-request",
+  "x-contract-version": "1.0.0",
+  "title": "AsrTranscribeRequest",
+  "type": "object",
+  "description": "批次語音辨識的 multipart 欄位。",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "待辨識的音檔，例如 WAV、WebM 或 MP3。",
+      "format": "binary"
+    },
+    "project_id": {
+      "type": "string",
+      "description": "用於詞表及語言分流的專案 ID，須有讀取權限才會套用。",
+      "default": ""
+    },
+    "language_routes": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "逗號分隔的語言代碼，只能縮小專案已啟用的分流。",
+      "default": null
+    },
+    "provider": {
+      "type": "string",
+      "description": "選用的批次引擎。指定時須有授權，且不執行備援。",
+      "default": ""
+    }
+  },
+  "required": [
+    "file"
+  ],
+  "additionalProperties": true,
+  "x-encoding": "multipart/form-data"
+}
