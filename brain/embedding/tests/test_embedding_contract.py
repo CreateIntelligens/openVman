@@ -189,3 +189,29 @@ def test_max_request_texts_limit():
     oversized = [f"text_{i}" for i in range(embedding_app.MAX_REQUEST_TEXTS + 1)]
     response = client.post("/embed", json={"texts": oversized})
     assert response.status_code == 413
+
+
+def _models_status(token: str) -> int:
+    client = TestClient(embedding_app.app, headers={"Authorization": f"Bearer {token}"})
+    return client.get("/v1/models").status_code
+
+
+def test_dev_token_is_accepted_alongside_the_main_token(monkeypatch):
+    monkeypatch.setattr(embedding_app, "DEV_BEARER_TOKEN", "embedding-dev-token")
+    assert _models_status("embedding-test-token") == 200
+    assert _models_status("embedding-dev-token") == 200
+    assert _models_status("embedding-other-token") == 401
+
+
+def test_without_a_dev_token_only_the_main_token_works(monkeypatch):
+    monkeypatch.setattr(embedding_app, "DEV_BEARER_TOKEN", "")
+    assert _models_status("embedding-test-token") == 200
+    # 空字串不能變成萬用鑰匙。
+    assert _models_status("") == 401
+    assert _models_status("embedding-dev-token") == 401
+
+
+def test_a_dev_token_alone_does_not_open_an_unconfigured_service(monkeypatch):
+    monkeypatch.setattr(embedding_app, "BEARER_TOKEN", "")
+    monkeypatch.setattr(embedding_app, "DEV_BEARER_TOKEN", "embedding-dev-token")
+    assert _models_status("embedding-dev-token") == 503

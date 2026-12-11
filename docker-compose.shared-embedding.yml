@@ -1,0 +1,29 @@
+# 讓這個 stack 的 Brain 改用同一台主機上正式站的 embedding，不另起一份。
+#
+# 正式站（compose 專案 openvman）要先跑著 embedding，openvman_embedding-shared
+# 網路才會存在；不存在時 up 會直接失敗，不會默默連不到。
+#
+# 在這個 stack 的 .env 設定：
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml:docker-compose.shared-embedding.yml
+#   EMBEDDING_SERVICE_URL=http://openvman-embedding:8009
+#   EMBEDDING_SERVICE_TOKEN=<跟正式站 .env 的 EMBEDDING_DEV_BEARER_TOKEN 同一把>
+#   COMPOSE_PROFILES 不要含 embedding（自己的那份不用起）
+#
+# 用另一個網路名稱（prod-embedding）接過去，本 stack 自己的 embedding-shared
+# 保持獨立，就算有人起了自己的 embedding 也不會掛進正式站的網路。
+
+services:
+  api:
+    networks:
+      default:
+      prod-embedding:
+
+  api-chat:
+    networks:
+      default:
+      prod-embedding:
+
+networks:
+  prod-embedding:
+    external: true
+    name: openvman_embedding-shared

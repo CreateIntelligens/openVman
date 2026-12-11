@@ -45,6 +45,9 @@ logging.getLogger("uvicorn.access").addFilter(_SilentHealthAccessFilter())
 
 # --- Service Environment Configuration ---
 BEARER_TOKEN = (os.getenv("EMBEDDING_BEARER_TOKEN") or os.getenv("GATEWAY_INTERNAL_TOKEN") or "").strip()
+# 同一台主機的 dev stack 共用這個服務時用的第二把 token。跟正式站那把分開，
+# 正式站輪替時 dev 不會跟著失效，要切斷 dev 只要清空這個值。
+DEV_BEARER_TOKEN = os.getenv("EMBEDDING_DEV_BEARER_TOKEN", "").strip()
 SERVICE_REVISION = "1.0.0"
 
 DEVICE = os.getenv("EMBEDDING_DEVICE", "cuda")
@@ -117,6 +120,16 @@ app.add_middleware(
 
 
 # --- Authentication Dependency ---
+def _matches_a_token(presented: str) -> bool:
+    # 兩把都比對，不提早結束，回應時間不會透露是哪一把對上。
+    matches = [
+        hmac.compare_digest(presented, token)
+        for token in (BEARER_TOKEN, DEV_BEARER_TOKEN)
+        if token
+    ]
+    return any(matches)
+
+
 def verify_bearer_token(authorization: str | None = Header(None)) -> None:
     if not BEARER_TOKEN:
         raise HTTPException(
@@ -132,7 +145,7 @@ def verify_bearer_token(authorization: str | None = Header(None)) -> None:
     if (
         len(parts) != 2
         or parts[0].lower() != "bearer"
-        or not hmac.compare_digest(parts[1], BEARER_TOKEN)
+        or not _matches_a_token(parts[1])
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

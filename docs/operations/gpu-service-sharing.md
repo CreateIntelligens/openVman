@@ -16,6 +16,24 @@ Embedding 使用 `EMBEDDING_SERVICE_TOKEN`，未設定時沿用 `GATEWAY_INTERNA
 
 共用服務應由 provider stack 管理生命週期。Consumer 必須能解析 provider 位址；若跨 Compose 專案使用服務名稱，需另外配置雙方共用網路，不能只修改 URL。
 
+## 同主機的 dev stack 共用正式站 embedding
+
+正式站（compose 專案 `openvman`）的 embedding 除了自己的 default 網路，也加入 `openvman_embedding-shared` 網路，別名 `openvman-embedding`。dev stack 只把 Brain（`api`、`api-chat`）接上這個網路，不接正式站的 default 網路：那裡的 `redis`、`backend` 等名稱會跟 dev 自己的撞在一起。
+
+1. 正式站 `.env` 設 `EMBEDDING_DEV_BEARER_TOKEN`（例如 `openssl rand -hex 32`），部署後 embedding 會同時接受它和 `EMBEDDING_SERVICE_TOKEN`。這把跟正式站那把分開：正式站輪替不會讓 dev 失效，要切斷 dev 時清空它再重建 embedding。
+2. dev `.env`：
+   ```env
+   COMPOSE_FILE=docker-compose.yml:docker-compose.dev.yml:docker-compose.shared-embedding.yml
+   EMBEDDING_SERVICE_URL=http://openvman-embedding:8009
+   EMBEDDING_SERVICE_TOKEN=<同正式站的 EMBEDDING_DEV_BEARER_TOKEN>
+   ```
+   `COMPOSE_PROFILES` 不要含 `embedding`。
+3. `docker compose up -d api api-chat` 重建 dev Brain。
+
+正式站的 embedding 沒在跑、`openvman_embedding-shared` 不存在時，dev 的 `up` 會直接報錯，不會默默連不到。dev admin 的 `/api/embedding` 路徑仍指向 dev 自己的 `embedding`，共用時在 dev 不通。正式站 `docker compose down` 時，dev 還掛著的話這個網路刪不掉，其餘照常移除。
+
+只改網路不會換 image，`deploy-prod.sh` 依 digest 判斷時不會重建 embedding；改了這段設定要手動 `docker compose up -d --no-deps embedding`（重載模型約 60 秒，期間查詢向量會失敗）。
+
 ## 經由 Nginx 存取
 
 [現有 edge 設定](../../frontend/admin/nginx/http.d/default.conf)將 embedding 與 VLM 路徑轉發至內部服務，並轉送 Authorization。不要為共用功能另開推論服務的 host port。

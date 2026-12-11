@@ -6,6 +6,10 @@
 
 - **[2026-12-10]** **正式站恢復自動部署（改用 deploy-prod.sh，不再用 watchtower）**：新增 `infra/systemd/openvman-deploy-prod.{service,timer}`，正式站主機每 5 分鐘 `git pull --ff-only origin main` 後執行 `scripts/deploy-prod.sh --yes`：只換上 main 上 CI 全綠、帶 main 建置簽章的 image，健康檢查沒過就退回。安裝與暫停方式寫在部署手冊「自動部署」。
 
+### Changed
+
+- **[2026-12-10]** **dev stack 改用正式站的 embedding，並寫進設定**：11/11 起 dev 共用正式站 embedding 是手動接的網路，12/08 dev 容器重建後就斷了，dev 的知識庫檢索一直解析不到 `embedding`。現在正式站的 embedding 另外加入 `embedding-shared` 網路（別名 `openvman-embedding`，原本的 default 網路保留），新增 `docker-compose.shared-embedding.yml` 讓 dev 只把 Brain 接上去；embedding 多接受一把 `EMBEDDING_DEV_BEARER_TOKEN`，dev 不必拿正式站的 token。設定步驟見 `docs/operations/gpu-service-sharing.md`；`tests/test_shared_embedding_compose.py`（CI）擋住 embedding 漏掉 default 網路或 dev 自己的 embedding 掛進正式站網路。
+
 ### Security
 
 - **[2026-12-10]** **CI 與 compose 不再使用前同事的個人 Docker Hub**：Docker Publish 拿掉 Docker Hub 登入、鏡像推送，以及讀那個帳號 `:buildcache` 的 cache-from（他改得到那份快取就能把東西塞進我們的建置）；建置快取改用 GHCR 的 `:buildcache-v2`，不沿用舊 layer。`docker-compose.yml` 的 image 前綴只看 `OPENVMAN_IMAGE_PREFIX`，主機 `.env` 留著 `DOCKERHUB_USERNAME` 也不會再改從那裡拉。實驗用 compose 改指 GHCR；`tests/test_no_personal_service_defaults.py` 也擋那個帳號名稱。repo 的 `DOCKERHUB_*` secrets 不再使用，應該刪除。
