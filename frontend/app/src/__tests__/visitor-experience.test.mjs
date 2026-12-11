@@ -228,10 +228,49 @@ test("the unlock dialog says what unlocking will do", () => {
 test("switching to kiosk explains the way back and asks twice", () => {
   const modal = read("../components/controls/SettingsModal.vue");
   // 切換後設定鈕會不見，說明要在按下去之前就看得到。
-  assert.match(modal, /按住左上角的標題 3 秒/);
+  assert.match(modal, /按住畫面上的標題 3 秒/);
   assert.match(modal, /\?kiosk=0/);
   // 第一次按只叫出確認，第二次才真的切換。
   assert.match(modal, /@click="confirmingKiosk = true"/);
   assert.match(modal, /function confirmEnterKiosk\(\): void \{\s*confirmingKiosk\.value = false\s*emit\('enterKiosk'\)/);
   assert.doesNotMatch(modal, /@click="emit\('enterKiosk'\)"/);
+});
+
+test("a hold fires once after the full time, and a short tap or early release never does", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { createHold } = await load("../composables/holdToUnlock.ts", [
+    [/import \{ UNLOCK_HOLD_MS \} from "\.\/useVisitorMode";/, "const UNLOCK_HOLD_MS = 3000;"],
+  ]);
+  let holds = 0;
+  const hold = createHold(() => { holds += 1; });
+
+  hold.start();
+  t.mock.timers.tick(2999);
+  hold.cancel();
+  t.mock.timers.tick(5000);
+  assert.equal(holds, 0);
+  assert.equal(hold.consumeFired(), false);
+
+  hold.start();
+  t.mock.timers.tick(3000);
+  assert.equal(holds, 1);
+  // 放開時的 click 只吞一次，下一次點擊照常。
+  assert.equal(hold.consumeFired(), true);
+  assert.equal(hold.consumeFired(), false);
+});
+
+test("staff can unlock from the kiosk start screen, which covers the control bar title", () => {
+  const overlay = read("../components/StartOverlay.vue");
+  // 開始畫面是全螢幕按鈕，壓在控制列上面；標題要能在這裡直接長按。
+  assert.match(overlay, /class="start-overlay__title"\s+@pointerdown="hold\.start"/);
+  assert.match(overlay, /const hold = createHold\(\(\) => emit\("unlockRequest"\)\)/);
+  // 長按放開後的 click 不能變成「開始對話」。
+  assert.match(overlay, /function handleClick\(\): void \{\s*\/\/[^\n]*\n\s*if \(hold\.consumeFired\(\)\) return\s*emit\("start"\)/);
+  assert.match(overlay, /@click="handleClick"/);
+  assert.match(app, /<StartOverlay[^>]*@unlock-request="!visitor\.loadtest\.value && \(showUnlock = true\)"/);
+  // 兩者同一層：解鎖視窗要排在開始畫面後面，才會蓋在上面。
+  assert.ok(app.indexOf("<UnlockDialog") > app.indexOf("<StartOverlay"));
+  for (const source of [overlay, read("../components/controls/ControlBar.vue")]) {
+    assert.match(source, /-webkit-touch-callout: none;/);
+  }
 });
