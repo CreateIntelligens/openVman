@@ -2,6 +2,22 @@
 
 權限規則以 [account policy](../../backend/app/auth/policy.py) 與 [管理 API](../../backend/app/auth/routes.py) 為準。本文件保留日常操作及升級注意事項，不記錄臨時驗證映像或特定主機狀態。
 
+## 登入失敗上鎖
+
+前台與後台共用 300 秒滑動視窗。登入帳號名稱上限為 150 字元，正式及臨時登入的密碼欄位上限為 1024 字元。超長請求回 422。來源以 IPv4 位址或 IPv6 /64 網段計算。
+
+- 同一來源與正式帳號或臨時密碼識別碼（locator）組合最多失敗 5 次。格式無效的臨時密碼共用該來源的一組額度。
+- 同一來源所有登入合計最多失敗 30 次。
+- 同一正式帳號跨來源合計最多失敗 20 次。持續攻擊可讓帳號持續上鎖。每個視窗內累積 20 次失敗即鎖住剩餘額度，直到最早一筆移出視窗。若額度一釋出就再次耗盡，整個下一視窗仍可能無法登入。
+
+驗密碼前先預留額度，超量回 HTTP 429。請等 `Retry-After` 指定的秒數再試。成功登入會清除本次適用的帳號與組合計數，保留來源累積的失敗次數。多 worker 共用 Redis，Redis 出錯後 30 秒內各 worker 各自計數，恢復後仍遵守本機未到期的等待期。
+
+**持續上鎖時的處理**。只刪 Redis 鍵無法阻止持續攻擊。正式站可在 `.env` 設定 `LOGIN_ACCOUNT_LIMIT_EXEMPT_CIDRS`（逗號分隔，預設空白），重建 Backend，讓辦公室人員在帳號遭外部鎖定時仍可登入。只跳過跨來源帳號層，其餘兩層仍有效。內網經公網網址回連若由辦公室路由器做來源轉換，看到的是辦公室網段內的路由器位址。請先確認實際來源與代理鏈可信，再設定最小豁免範圍。若無法確認來源，請保留空白。
+
+緊急時可將 `LOGIN_MAX_FAILURES_PER_ACCOUNT=0` 後重建 Backend，暫停跨來源帳號層，事後恢復並重建。`LOGIN_MAX_FAILURES_PER_ACCOUNT_IP` 與 `LOGIN_MAX_FAILURES_PER_IP` 各設 0 可停用對應層，`LOGIN_FAILURE_WINDOW_SECONDS=0` 會停用全部登入限流。
+
+Compose 的 `FORWARDED_ALLOW_IPS` 預設只信任本機回環與 172.16 起的 /12 網段。若 Docker 使用 192.168 網段，請依 [環境變數範例](../../.env.example) 在 `.env` 明列實際 Docker 子網（例如 dev 使用的 /20），不要信任整個 192.168 /16 或涵蓋用戶端的網段。對外只開主機 nginx。若能直接連到 admin 的 8786／8787，來源可能遭偽造，此時不可啟用來源豁免。
+
 ## 帳號管理頁操作
 
 帳號管理位於「專案與權限」頁的「帳號」分頁（`/admin/access/accounts`，admin／ROOT 可見）。分頁內以分段控制切換兩個主功能，網址分別為 `/admin/access/accounts`（建立正式帳號）、`/admin/access/accounts/temporary`（建立臨時帳號）與 `/admin/access/accounts/manage`（編輯／管理）：
