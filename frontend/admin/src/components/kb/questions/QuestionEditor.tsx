@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
-import type { QaQuestionRow } from "../../../api/knowledge";
+import type { KnowledgeLanguage, QaQuestionRow } from "../../../api/knowledge";
 import { useUnsavedChanges } from "../../../context/NavigationGuardContext";
 import type { MergedQaItem, QaImageKind } from "../../../hooks/useQaNodes";
+import { KNOWLEDGE_LANGUAGE_LABELS } from "../helpers";
 import QaImagePreview from "../QaImagePreview";
 import { findMergedRow, type QuestionApi, type QuestionDraft } from "./questionMutations";
 
@@ -19,12 +20,16 @@ const KEEPS_QUESTION_EDITOR = "data-keeps-question-editor";
 export interface CategoryOption {
   id: string;
   label: string;
+  /** 放在語言分類（中文／English…）底下才有；沒有的分類不分語言，任何語言都能選。 */
+  language?: KnowledgeLanguage;
 }
 
 interface Props {
   row: QaQuestionRow | null;
   category: string;
   categories: CategoryOption[];
+  /** 新增題目時預先帶入的語言（例如頁首已選語言）；沒有就讓使用者自己選。 */
+  defaultLanguage?: KnowledgeLanguage;
   api: QuestionApi;
   categoryClosure: (id: string) => CategoryClosure | undefined;
   locked: boolean;
@@ -38,7 +43,7 @@ interface Props {
 }
 
 export default function QuestionEditor({
-  row, category, categories, api, categoryClosure, locked,
+  row, category, categories, defaultLanguage, api, categoryClosure, locked,
   onClose, onSave, onTest, onDelete, onDetach, onMount, onOpenDocument,
 }: Props) {
   const [draft, setDraft] = useState<QuestionDraft>(() => ({
@@ -61,6 +66,16 @@ export default function QuestionEditor({
   const panel = useRef<HTMLElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const isOffMenu = Boolean(row && !category);
+  // VH-449：新增題目要先選語言。題目的語言由它放的語言分類決定，所以選了語言，分類只列該語言的；
+  // 編輯既有題目不顯示這個欄位，沿用原本的分類範圍。
+  const needsLanguage = !row;
+  const [language, setLanguage] = useState<KnowledgeLanguage | "">(
+    () => categories.find((option) => option.id === category)?.language ?? defaultLanguage ?? "",
+  );
+  const missingLanguage = needsLanguage && !language;
+  const categoryChoices = needsLanguage
+    ? categories.filter((option) => !option.language || option.language === language)
+    : categories;
   const dirty = JSON.stringify(draft) !== JSON.stringify(original);
   useUnsavedChanges("knowledge-question-editor", dirty, "題目", saving || uploading);
 
@@ -131,6 +146,10 @@ export default function QuestionEditor({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (missingLanguage) {
+      setError("請先選擇語言。");
+      return;
+    }
     const q = draft.q.trim();
     if (!q || (!isOffMenu && !draft.category) || saving || locked || uploading || loading || loadFailed) return;
     setError("");
@@ -145,6 +164,12 @@ export default function QuestionEditor({
   };
 
   const disabled = saving || locked || loading || loadFailed;
+  const chooseLanguage = (next: KnowledgeLanguage | "") => {
+    setLanguage(next);
+    setError("");
+    const kept = categories.find((option) => option.id === draft.category);
+    if (kept?.language && kept.language !== next) update("category", "");
+  };
   const closure = categoryClosure(draft.category);
   const fieldClass = "grid gap-1 text-sm font-medium text-content";
 
@@ -163,7 +188,22 @@ export default function QuestionEditor({
         {loading && <p role="status" className="text-sm text-content-muted">正在讀取題目…</p>}
         {loadFailed && <p role="alert" className="text-sm text-danger">讀不到題目，請關閉後再開一次。</p>}
         {isOffMenu && <p className="text-sm text-content-muted">這題還沒放進分類。可直接修改內容，或選擇分類放進選單。</p>}
-        <fieldset disabled={disabled} className="space-y-4">
+        {needsLanguage && (
+          <div className="grid gap-1">
+            <label className={fieldClass}>語言
+              <select className="input w-full" aria-required="true" value={language} disabled={disabled}
+                aria-describedby="question-language-hint"
+                onChange={(event) => chooseLanguage(event.target.value as KnowledgeLanguage | "")}>
+                <option value="">選擇語言</option>
+                {Object.entries(KNOWLEDGE_LANGUAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <p id="question-language-hint" className="text-xs text-content-muted">
+              {missingLanguage ? "先選語言，才能填寫題目。" : "分類只列出這個語言的分類。"}
+            </p>
+          </div>
+        )}
+        <fieldset disabled={disabled || missingLanguage} className="space-y-4">
           <label className={fieldClass}>問題
             <textarea className="input w-full resize-y" rows={2} required value={draft.q} onChange={(event) => update("q", event.target.value)} />
           </label>
@@ -212,7 +252,7 @@ export default function QuestionEditor({
           <label className={fieldClass}>分類
             <select className="input w-full" required={!isOffMenu} value={draft.category} onChange={(event) => update("category", event.target.value)}>
               {(!draft.category || isOffMenu) && <option value="">選擇分類</option>}
-              {categories.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              {categoryChoices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
             </select>
           </label>
           <label className="flex items-center gap-2 text-sm font-medium text-content">
@@ -226,7 +266,7 @@ export default function QuestionEditor({
         </fieldset>
         {error && <p role="alert" className="text-sm text-danger">{error}</p>}
         <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-          <button type="submit" className="btn btn-primary" disabled={disabled || uploading || !draft.q.trim() || (!isOffMenu && !draft.category)}>
+          <button type="submit" className="btn btn-primary" disabled={disabled || uploading || (!missingLanguage && (!draft.q.trim() || (!isOffMenu && !draft.category)))}>
             {saving ? "儲存中…" : "儲存"}
           </button>
           {row && <button type="button" className="btn btn-ghost" onClick={onTest} disabled={saving || locked}>▶ 測試</button>}

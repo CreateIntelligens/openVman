@@ -675,6 +675,7 @@ describe("編輯面板收起（VH-448）", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "新增一題" }));
     const panel = await screen.findByRole("complementary", { name: "新增題目" });
+    fireEvent.change(within(panel).getByLabelText("語言"), { target: { value: "zh" } });
     fireEvent.change(within(panel).getByRole("textbox", { name: "問題" }), { target: { value: "新的問題" } });
     clickOutside();
     await chooseInDialog("捨棄並離開");
@@ -986,6 +987,7 @@ describe("知識庫新版型審查回歸", () => {
     fireEvent.click(inTree("分類甲"));
     fireEvent.click(screen.getByRole("button", { name: "新增一題" }));
     const panel = within(screen.getByRole("complementary", { name: "新增題目" }));
+    fireEvent.change(panel.getByLabelText("語言"), { target: { value: "zh" } });
     fireEvent.change(panel.getByLabelText("問題"), { target: { value: "新問題" } });
     fireEvent.change(panel.getByLabelText("答案"), { target: { value: "新答案" } });
     fireEvent.change(panel.getByLabelText("分類"), { target: { value: "b" } });

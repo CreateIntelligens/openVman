@@ -10,6 +10,7 @@ import { fileNameOf } from "../helpers";
 import MountQaEntryModal from "../qa/MountQaEntryModal";
 import { categoryScopes, EMPTY_FILTERS, facetOptions, filterQuestions, languageKey, languageLabel, rowStates, STATE_LABELS } from "./allQuestions";
 import { categoryLanguage } from "../qa/languageCategories";
+import { KNOWLEDGE_LANGUAGE_LABELS } from "../helpers";
 import QuestionEditor, { IMAGE_KIND_LABELS, type CategoryClosure, type CategoryOption } from "./QuestionEditor";
 import {
   deleteQuestion, detachQuestion, questionErrorMessage, reorderQuestions, saveQuestion, setQuestionVisibility,
@@ -153,7 +154,7 @@ export default function QuestionBank({
   };
 
   const allOptions: CategoryOption[] = categories.map((item) => ({
-    id: item.node_id, label: item.path.join(" › "),
+    id: item.node_id, label: item.path.join(" › "), language: categoryLanguage(item.path[0] ?? ""),
   }));
   const currentOptions = allOptions.filter((option) => availableCategories.has(option.id) || option.id === open?.category);
   const editorLanguage = open?.row?.language;
@@ -607,6 +608,7 @@ export default function QuestionBank({
       {open && <QuestionEditor
         key={`${open.row?.id ?? "new"}:${open.category}`}
         row={open.row} category={open.category} categories={editorOptions} api={api}
+        defaultLanguage={language && language in KNOWLEDGE_LANGUAGE_LABELS ? language as KnowledgeLanguage : undefined}
         categoryClosure={categoryClosure}
         locked={busy} onClose={onClose} onSave={save}
         onTest={() => { if (open.row) onTest(open.row.question, open.row.language ?? undefined); }}
