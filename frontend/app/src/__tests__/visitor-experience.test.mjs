@@ -17,14 +17,14 @@ async function load(path, replacements = []) {
 // vue 在 data: URL 裡解析不到，換成最小的 ref／computed 就能測純邏輯。
 const fakeVue = `const ref = (value) => ({ value });
 const computed = (get) => ({ get value() { return get(); } });`;
-const { readKioskFlag } = await load("../composables/useVisitorMode.ts", [
+const { readKioskFlag, urlWithoutKiosk } = await load("../composables/useVisitorMode.ts", [
   [/import \{ computed, ref \} from "vue";/, fakeVue],
   [/import \{ useAuth \} from "\.\/useAuth";/, "const useAuth = () => ({ account: { value: null } });"],
 ]);
 const { suggestedQuestions } = await load("../components/controls/quickQaText.ts");
 const app = read("../App.vue");
 
-test("visitor mode is turned on and off from the URL and remembered for the device", () => {
+test("the URL decides kiosk mode when it carries the parameter, otherwise the device flag does", () => {
   assert.equal(readKioskFlag("?kiosk=1", null), true);
   assert.equal(readKioskFlag("?project=a&kiosk=true", null), true);
   assert.equal(readKioskFlag("?kiosk=0", "1"), false);
@@ -145,13 +145,16 @@ test("kiosk mode comes from the account flag, the device setting, or the URL", (
   assert.match(read("../api/auth.ts"), /kiosk\?: boolean/);
 });
 
-test("settings can switch this device into kiosk mode, and staff unlock with the account password", () => {
+test("the control bar switches this device into kiosk mode; settings no longer do", () => {
   const modal = read("../components/controls/SettingsModal.vue");
-  assert.match(modal, /切換成展示機台/);
-  // 解鎖就直接結束，設定裡不再需要另一顆結束按鈕。
-  assert.doesNotMatch(modal, /結束展示機台模式/);
+  assert.doesNotMatch(modal, /切換成展示機台/);
+  assert.doesNotMatch(modal, /enterKiosk/);
   assert.match(modal, /這個帳號固定是展示機台/);
-  assert.match(app, /@enter-kiosk="handleEnterKiosk"/);
+  const bar = read("../components/controls/ControlBar.vue");
+  assert.match(bar, /v-if="kioskSwitchable"/);
+  assert.match(bar, />展示模式</);
+  assert.match(app, /:kiosk-switchable="visitor\.kioskSource\.value === 'off' && !visitor\.loadtest\.value"/);
+  assert.match(app, /<ControlBar[\s\S]*?@enter-kiosk="handleEnterKiosk"/);
   assert.match(app, /visitor\.enterDeviceKiosk\(\);\s*started\.value = false;/);
   assert.match(app, /@unlock-request="!visitor\.loadtest\.value && \(showUnlock = true\)"/);
   assert.match(app, /<UnlockDialog\s+v-if="!visitor\.loadtest\.value"/);
@@ -164,19 +167,71 @@ test("settings can switch this device into kiosk mode, and staff unlock with the
 
 
 async function visitorMode({ account = null, stored = "1", search = "" } = {}) {
+  const href = `https://example.test/openvman/${search}`;
+  const replaced = [];
   const storage = new Map(stored ? [["openvman.kiosk", stored]] : []);
   globalThis.localStorage = {
     getItem: (key) => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
     removeItem: (key) => storage.delete(key),
   };
-  globalThis.window = { location: { search } };
+  globalThis.window = {
+    location: { search, href },
+    history: { state: null, replaceState: (_state, _title, url) => replaced.push(url) },
+  };
   const { useVisitorMode } = await load("../composables/useVisitorMode.ts", [
     [/import \{ computed, ref \} from "vue";/, `${fakeVue}\n// ${Math.random()}`],
     [/import \{ useAuth \} from "\.\/useAuth";/, `const useAuth = () => ({ account: { value: ${JSON.stringify(account)} } });`],
   ]);
-  return { visitor: useVisitorMode(), storage };
+  return { visitor: useVisitorMode(), storage, replaced };
 }
+
+test("?kiosk=1 turns kiosk on only while it is in the URL, and is not remembered", async () => {
+  const { visitor, storage } = await visitorMode({ stored: null, search: "?kiosk=1" });
+  assert.equal(visitor.kiosk.value, true);
+  assert.equal(storage.has("openvman.kiosk"), false);
+
+  const later = await visitorMode({ stored: null, search: "" });
+  assert.equal(later.visitor.kiosk.value, false);
+});
+
+test("a flag remembered before this change still keeps a device in kiosk mode", async () => {
+  const { visitor, storage } = await visitorMode({ stored: "1", search: "" });
+  assert.equal(visitor.kiosk.value, true);
+  assert.equal(storage.get("openvman.kiosk"), "1");
+});
+
+test("?kiosk=0 clears a remembered flag", async () => {
+  const { visitor, storage } = await visitorMode({ stored: "1", search: "?kiosk=0" });
+  assert.equal(visitor.kiosk.value, false);
+  assert.equal(storage.has("openvman.kiosk"), false);
+});
+
+test("the control bar button remembers kiosk mode for the device", async () => {
+  const { visitor, storage } = await visitorMode({ stored: null });
+  assert.equal(visitor.kioskSource.value, "off");
+  visitor.enterDeviceKiosk();
+  assert.equal(visitor.kiosk.value, true);
+  assert.equal(storage.get("openvman.kiosk"), "1");
+});
+
+test("unlocking a URL kiosk drops ?kiosk=1 so the URL matches the screen", async () => {
+  const { visitor, replaced } = await visitorMode({ stored: null, search: "?project=a&kiosk=1" });
+  visitor.unlock();
+  assert.equal(visitor.kiosk.value, false);
+  assert.deepEqual(replaced, ["https://example.test/openvman/?project=a"]);
+});
+
+test("urlWithoutKiosk leaves URLs without the parameter alone", () => {
+  assert.equal(urlWithoutKiosk("https://example.test/openvman/"), null);
+  assert.equal(urlWithoutKiosk("https://example.test/openvman/?kiosk=1"), "https://example.test/openvman/");
+});
+
+test("a locked kiosk shows a lock beside the title on both screens", () => {
+  assert.match(app, /:locked="visitor\.kiosk\.value && !visitor\.settingsVisible\.value && !visitor\.loadtest\.value"/);
+  assert.match(read("../components/controls/ControlBar.vue"), /v-if="locked"[\s\S]*?按住標題 3 秒解鎖/);
+  assert.match(read("../components/StartOverlay.vue"), /start-overlay__lock[\s\S]*?按住標題 3 秒解鎖/);
+});
 
 test("unlocking a device kiosk ends kiosk mode for good", async () => {
   const { visitor, storage } = await visitorMode();
@@ -226,14 +281,13 @@ test("the unlock dialog says what unlocking will do", () => {
 });
 
 test("switching to kiosk explains the way back and asks twice", () => {
-  const modal = read("../components/controls/SettingsModal.vue");
+  const bar = read("../components/controls/ControlBar.vue");
   // 切換後設定鈕會不見，說明要在按下去之前就看得到。
-  assert.match(modal, /按住畫面上的標題 3 秒/);
-  assert.match(modal, /\?kiosk=0/);
+  assert.match(bar, /按住畫面上的標題 3 秒/);
   // 第一次按只叫出確認，第二次才真的切換。
-  assert.match(modal, /@click="confirmingKiosk = true"/);
-  assert.match(modal, /function confirmEnterKiosk\(\): void \{\s*confirmingKiosk\.value = false\s*emit\('enterKiosk'\)/);
-  assert.doesNotMatch(modal, /@click="emit\('enterKiosk'\)"/);
+  assert.match(bar, /@click="confirmingKiosk = !confirmingKiosk"/);
+  assert.match(bar, /function confirmEnterKiosk\(\): void \{\s*confirmingKiosk\.value = false\s*emit\("enterKiosk"\)/);
+  assert.doesNotMatch(bar, /@click="emit\("enterKiosk"\)"/);
 });
 
 test("a hold fires once after the full time, and a short tap or early release never does", async (t) => {

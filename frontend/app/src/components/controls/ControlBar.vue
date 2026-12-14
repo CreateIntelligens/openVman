@@ -10,6 +10,19 @@
           @pointercancel="cancelHold"
           @contextmenu.prevent
         >{{ title || "openVman" }}</h2>
+        <!-- 展示模式的記號：來賓看來只是小圖示，現場人員知道這台鎖著、按住標題可以解鎖。 -->
+        <span
+          v-if="locked"
+          class="kiosk-lock"
+          role="img"
+          aria-label="展示模式：按住標題 3 秒解鎖"
+          title="展示模式：按住標題 3 秒解鎖"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="11" width="16" height="10" rx="2"/>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+          </svg>
+        </span>
         <span class="status-pill" :class="`status-pill--${status.tone}`" role="status">
           <span class="status-pill__dot" aria-hidden="true" />
           {{ status.label }}
@@ -99,6 +112,22 @@
         </span>
       </button>
 
+      <!-- 一般模式才有：看得到這顆就知道不是展示模式，按了先說明怎麼回來再確認。 -->
+      <button
+        v-if="kioskSwitchable"
+        class="control-btn"
+        :class="{ 'control-btn--active': confirmingKiosk }"
+        type="button"
+        :aria-expanded="confirmingKiosk"
+        @click="confirmingKiosk = !confirmingKiosk"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="11" width="16" height="10" rx="2"/>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+        </svg>
+        <span class="control-button__label">展示模式</span>
+      </button>
+
       <button
         v-if="settingsVisible !== false"
         class="control-btn control-btn--logout"
@@ -110,12 +139,22 @@
       </button>
     </div>
 
+    <div v-if="kioskSwitchable && confirmingKiosk" class="kiosk-confirm" role="group" aria-label="切換成展示模式">
+      <p>
+        展示模式會藏起設定與登出，給來賓使用。要回來：按住畫面上的標題 3 秒（開始畫面在正中間，對話畫面在左上角），輸入這個帳號的密碼。
+      </p>
+      <div class="kiosk-confirm__actions">
+        <button type="button" class="control-btn control-btn--active" @click="confirmEnterKiosk">確定切換</button>
+        <button type="button" class="control-btn" @click="confirmingKiosk = false">先不要</button>
+      </div>
+    </div>
+
     <p v-if="errorMessage" class="error-banner">{{ errorMessage }}</p>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { useSessionLogout } from "../../composables/useSessionLogout";
 import { createHold } from "../../composables/holdToUnlock";
 import SessionLabel from "../auth/SessionLabel.vue";
@@ -142,6 +181,10 @@ const props = defineProps<{
   listening?: boolean
   immersive?: boolean
   cameraPreviewScale?: number
+  /** 一般模式且能切換時顯示「展示模式」鈕（帳號固定或壓測時不給）。 */
+  kioskSwitchable?: boolean
+  /** 展示模式鎖著時在標題旁顯示鎖頭。 */
+  locked?: boolean
 }>()
 
 const { loggingOut, handleLogout } = useSessionLogout();
@@ -152,7 +195,18 @@ const emit = defineEmits<{
   toggleCamera: []
   toggleImmersive: []
   cameraPreviewScaleChange: [scale: number]
+  enterKiosk: []
 }>()
+
+const confirmingKiosk = ref(false)
+watch(() => props.kioskSwitchable, (switchable) => {
+  if (!switchable) confirmingKiosk.value = false
+})
+
+function confirmEnterKiosk(): void {
+  confirmingKiosk.value = false
+  emit("enterKiosk")
+}
 
 const hold = createHold(() => emit("unlockRequest"))
 const cancelHold = hold.cancel
@@ -220,6 +274,35 @@ function handleCameraPreviewScaleInput(event: Event): void {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.kiosk-lock {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-soft);
+}
+
+.kiosk-confirm {
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.875rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 0.85rem;
+}
+.kiosk-confirm p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+.kiosk-confirm__actions {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .status-pill {
@@ -386,7 +469,8 @@ function handleCameraPreviewScaleInput(event: Event): void {
     order: 2;
   }
 
-  .error-banner {
+  .error-banner,
+  .kiosk-confirm {
     order: 3;
     flex-basis: 100%;
   }
