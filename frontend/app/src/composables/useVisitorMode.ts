@@ -6,10 +6,10 @@ import { useAuth } from "./useAuth";
  *
  * 三種進入方式，任一成立就是訪客模式：
  * - 帳號在後台被勾成「展示機台」：用這個帳號登入一律是訪客模式，關不掉。
- * - 這台裝置在控制列按「展示模式」：記在 localStorage，關掉瀏覽器重開還在，
- *   展示機台常整台重開，只記在分頁裡會掉。
- * - 網址帶 ?kiosk=1，給固定開同一個網址的機台用：只在網址還帶著時生效，不記住，
- *   看網址就知道是不是展示模式。2026-12-14 以前 ?kiosk=1 會寫進 localStorage，
+ * - 網址帶 ?kiosk=1：只在網址還帶著時生效，不記住，看網址就知道是不是展示模式。
+ *   控制列的「展示模式」鈕也是把目前網址換成帶 ?kiosk=1 的（不重新載入），
+ *   固定機台則直接開帶參數的網址。
+ * - 2026-12-14 以前 ?kiosk=1 與設定裡的「切換成展示機台」會寫進 localStorage，
  *   那些舊紀錄照樣生效（現場機台可能靠它），解鎖一次才清掉。?kiosk=0 清掉紀錄。
  *
  * 現場人員長按標題 3 秒、輸入這個帳號的密碼：裝置上開的訪客模式直接結束，
@@ -37,6 +37,22 @@ export function urlWithoutKiosk(href: string): string | null {
   if (!url.searchParams.has("kiosk")) return null;
   url.searchParams.delete("kiosk");
   return url.toString();
+}
+
+/** 切成展示模式時在網址加上 kiosk=1。 */
+export function urlWithKiosk(href: string): string {
+  const url = new URL(href);
+  url.searchParams.set("kiosk", "1");
+  return url.toString();
+}
+
+/** 把網址換成帶 ?kiosk=1 的；換不了（極少見）就改記在 localStorage，重新整理才不會掉。 */
+function putKioskInUrl(): void {
+  try {
+    window.history.replaceState(window.history.state, "", urlWithKiosk(window.location.href));
+  } catch {
+    rememberFlag(true);
+  }
 }
 
 function dropKioskFromUrl(): void {
@@ -93,7 +109,7 @@ function createVisitorMode() {
 
   function enterDeviceKiosk(): void {
     deviceKiosk.value = true;
-    rememberFlag(true);
+    putKioskInUrl();
     unlocked.value = false;
   }
 
