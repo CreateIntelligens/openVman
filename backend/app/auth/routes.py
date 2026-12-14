@@ -7,14 +7,18 @@ from datetime import datetime, timezone
 from math import ceil
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import Field
 
+from ._account_records import normalize_username
 from .account_schemas import AccountProfile, _StrictModel
+from .client_ip import client_ip
 from .dependencies import (
     AuthTransport,
     CurrentAccount,
     get_current_account,
     require_admin_portal_access,
 )
+from .login_throttle import TOO_MANY_ATTEMPTS, account_key
 from .models import AccountType, has_admin_portal_access
 from .passwords import PasswordValidationError, hash_password, verify_password
 from .policy import AccountPolicyError
@@ -26,6 +30,17 @@ from .temporary_accounts_repository import (
 
 _SESSION_COOKIE_NAME = "openvman_session"
 _INVALID_CREDENTIALS = "Invalid credentials"
+_LOGIN_RATE_LIMIT_RESPONSES = {
+    429: {
+        "description": TOO_MANY_ATTEMPTS,
+        "headers": {
+            "Retry-After": {
+                "description": "距離可再次登入的秒數",
+                "schema": {"type": "integer", "minimum": 1},
+            },
+        },
+    },
+}
 _DUMMY_PASSWORD_HASH = "$2b$12$RHUg9KKg90SMUGjfwS3QxeboW/TeCDDpAZQBOcOOnOfYB64TsIfGO"
 _TEMPORARY_PASSWORD_PATTERN = re.compile(
     r"\A(?:(?P<locator>[A-Za-z0-9]{12})[A-Za-z0-9]{8}"
@@ -36,12 +51,12 @@ auth_router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
 
 
 class LoginRequest(_StrictModel):
-    username: str
-    password: str
+    username: str = Field(max_length=150)
+    password: str = Field(max_length=1024)
 
 
 class TemporaryLoginRequest(_StrictModel):
-    password: str
+    password: str = Field(max_length=1024)
 
 
 class VerifyPasswordRequest(_StrictModel):
@@ -93,58 +108,86 @@ def _clear_session_cookie(response: Response, runtime: AuthRuntime) -> None:
 def _formal_login(
     body: LoginRequest,
     response: Response,
+    request: Request,
     runtime: AuthRuntime,
     *,
     require_portal_access: bool,
 ) -> LoginResponse:
-    user = runtime.users.get_by_username(body.username)
-    password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
-    password_matches = verify_password(body.password, password_hash)
-    if (
-        user is None
-        or user.account_type is not AccountType.FORMAL
-        or user.disabled
-        or not password_matches
-    ):
-        raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
-    if require_portal_access and not has_admin_portal_access(user):
-        raise HTTPException(
-            status_code=403,
-            detail="此帳號沒有進入管理後台的權限",
-        )
-
-    runtime.users.record_login(user.id, now=datetime.now(timezone.utc))
-    token = runtime.tokens.issue(user)
-    set_session_cookie(response, token, runtime)
-    return LoginResponse(
-        account=AccountProfile.from_record(user, runtime=runtime),
-        token=token,
+    # 與帳號查詢共用正規化，避免同一帳號分散到不同計數鍵。
+    try:
+        username = normalize_username(body.username)
+    except ValueError:
+        username = ""
+    attempt = runtime.login_throttle.begin(
+        account_key("formal", username), client_ip(request), limit_account=True,
     )
+    try:
+        user = runtime.users.get_by_username(body.username)
+        password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+        password_matches = verify_password(body.password, password_hash)
+        if (
+            user is None
+            or user.account_type is not AccountType.FORMAL
+            or user.disabled
+            or not password_matches
+        ):
+            attempt.failed()
+            raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
+        if require_portal_access and not has_admin_portal_access(user):
+            raise HTTPException(
+                status_code=403,
+                detail="此帳號沒有進入管理後台的權限",
+            )
+
+        runtime.users.record_login(user.id, now=datetime.now(timezone.utc))
+        token = runtime.tokens.issue(user)
+        set_session_cookie(response, token, runtime)
+        result = LoginResponse(
+            account=AccountProfile.from_record(user, runtime=runtime),
+            token=token,
+        )
+    except Exception:
+        attempt.abandon()
+        raise
+    attempt.succeeded()
+    return result
 
 
-@auth_router.post("/login", response_model=LoginResponse)
+@auth_router.post(
+    "/login",
+    response_model=LoginResponse,
+    responses=_LOGIN_RATE_LIMIT_RESPONSES,
+)
 def login(
     body: LoginRequest,
     response: Response,
+    request: Request,
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ) -> LoginResponse:
     return _formal_login(
         body,
         response,
+        request,
         runtime,
         require_portal_access=False,
     )
 
 
-@auth_router.post("/admin-login", response_model=LoginResponse)
+@auth_router.post(
+    "/admin-login",
+    response_model=LoginResponse,
+    responses=_LOGIN_RATE_LIMIT_RESPONSES,
+)
 def admin_login(
     body: LoginRequest,
     response: Response,
+    request: Request,
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ) -> LoginResponse:
     return _formal_login(
         body,
         response,
+        request,
         runtime,
         require_portal_access=True,
     )
@@ -153,88 +196,114 @@ def admin_login(
 def _temporary_login(
     body: TemporaryLoginRequest,
     response: Response,
+    request: Request,
     runtime: AuthRuntime,
     *,
     require_portal_access: bool,
 ) -> LoginResponse:
     match = _TEMPORARY_PASSWORD_PATTERN.fullmatch(body.password)
+    locator = (match.group("locator") or match.group("legacy_locator")) if match else None
     located = (
-        runtime.temporary_accounts.get_credential_by_locator(
-            match.group("locator") or match.group("legacy_locator")
-        )
-        if match is not None
-        else None
+        runtime.temporary_accounts.get_credential_by_locator(locator)
+        if locator else None
     )
     user = located[0] if located is not None else None
-    password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
-    password_matches = verify_password(body.password, password_hash)
-    # 壓測帳號只能經 /api/v1/loadtest/join 拿工作階段；就算密碼外流也不能從這裡登入。
-    if user is None or not password_matches or user.loadtest:
-        raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
-    if require_portal_access and not has_admin_portal_access(user):
-        raise HTTPException(
-            status_code=403,
-            detail="此帳號沒有進入管理後台的權限",
-        )
-
-    now = datetime.now(timezone.utc)
+    # 計數鍵用查到的帳號 id，不從密碼字串推導：locator 是密碼的一段，拿它做
+    # 雜湊會讓密碼內容進入限流鍵。查不到的全部歸到同一個 invalid 鍵。
+    attempt = runtime.login_throttle.begin(
+        account_key("temporary", user.id if user is not None else "invalid"),
+        client_ip(request), limit_account=False,
+    )
     try:
-        user, credential = runtime.temporary_accounts.activate(
-            user_id=user.id,
-            now=now,
+        password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
+        password_matches = verify_password(body.password, password_hash)
+        # 壓測帳號只能經 /api/v1/loadtest/join 拿工作階段；就算密碼外流也不能從這裡登入。
+        if user is None or not password_matches or user.loadtest:
+            attempt.failed()
+            raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS)
+        if require_portal_access and not has_admin_portal_access(user):
+            raise HTTPException(
+                status_code=403,
+                detail="此帳號沒有進入管理後台的權限",
+            )
+
+        now = datetime.now(timezone.utc)
+        try:
+            user, credential = runtime.temporary_accounts.activate(
+                user_id=user.id,
+                now=now,
+            )
+        except TemporaryCredentialExpiredError as exc:
+            attempt.failed()
+            raise HTTPException(
+                status_code=401,
+                detail="此批次已過期或被撤銷",
+            ) from exc
+        except TemporaryCredentialNotFoundError as exc:
+            attempt.failed()
+            raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS) from exc
+
+        runtime.users.record_login(user.id, now=now)
+        expires_at = datetime.fromisoformat(credential.expires_at or "")
+        remaining_seconds = max(1, ceil((expires_at - now).total_seconds()))
+        token = runtime.tokens.issue(user, now=now, expires_at=expires_at)
+        set_session_cookie(
+            response,
+            token,
+            runtime,
+            max_age=min(runtime.tokens.lifetime_seconds, remaining_seconds),
         )
-    except TemporaryCredentialExpiredError as exc:
-        raise HTTPException(
-            status_code=401,
-            detail="此批次已過期或被撤銷",
-        ) from exc
-    except TemporaryCredentialNotFoundError as exc:
-        raise HTTPException(status_code=401, detail=_INVALID_CREDENTIALS) from exc
-
-    runtime.users.record_login(user.id, now=now)
-    expires_at = datetime.fromisoformat(credential.expires_at or "")
-    remaining_seconds = max(1, ceil((expires_at - now).total_seconds()))
-    token = runtime.tokens.issue(user, now=now, expires_at=expires_at)
-    set_session_cookie(
-        response,
-        token,
-        runtime,
-        max_age=min(runtime.tokens.lifetime_seconds, remaining_seconds),
-    )
-    return LoginResponse(
-        account=AccountProfile.from_record(
-            user,
-            runtime=runtime,
-            credential=credential,
-            now=now,
-        ),
-        token=token,
-    )
+        result = LoginResponse(
+            account=AccountProfile.from_record(
+                user,
+                runtime=runtime,
+                credential=credential,
+                now=now,
+            ),
+            token=token,
+        )
+    except Exception:
+        attempt.abandon()
+        raise
+    attempt.succeeded()
+    return result
 
 
-@auth_router.post("/temporary-login", response_model=LoginResponse)
+@auth_router.post(
+    "/temporary-login",
+    response_model=LoginResponse,
+    responses=_LOGIN_RATE_LIMIT_RESPONSES,
+)
 def temporary_login(
     body: TemporaryLoginRequest,
     response: Response,
+    request: Request,
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ) -> LoginResponse:
     return _temporary_login(
         body,
         response,
+        request,
         runtime,
         require_portal_access=False,
     )
 
 
-@auth_router.post("/admin-temporary-login", response_model=LoginResponse)
+@auth_router.post(
+    "/admin-temporary-login",
+    response_model=LoginResponse,
+    responses=_LOGIN_RATE_LIMIT_RESPONSES,
+)
 def admin_temporary_login(
     body: TemporaryLoginRequest,
     response: Response,
+    request: Request,
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ) -> LoginResponse:
     return _temporary_login(
         body,
         response,
+        request,
         runtime,
         require_portal_access=True,
     )
@@ -300,7 +369,6 @@ def admin_me(
 
 
 _PASSWORD_MISMATCH = "密碼不正確"
-_TOO_MANY_PASSWORD_ATTEMPTS = "嘗試太多次，請稍後再試"
 
 
 @auth_router.post(
@@ -327,7 +395,7 @@ def verify_current_password(
     if retry_after is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail=_TOO_MANY_PASSWORD_ATTEMPTS,
+            detail=TOO_MANY_ATTEMPTS,
             headers={"Retry-After": str(retry_after)},
         )
     if not verify_password(body.password, current.user.password_hash):

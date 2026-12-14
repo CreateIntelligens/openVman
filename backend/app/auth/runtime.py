@@ -16,11 +16,12 @@ from app.loadtest.repository import LoadtestRepository
 from .account_access_repository import AccountAccessRepository
 from .admin_scopes_repository import AdminScopeRepository
 from .api_keys_repository import ApiKeyRepository
-from .attempt_limiter import FailedAttemptLimiter, RedisAttemptLimiter
+from .attempt_limiter import FailedAttemptLimiter, RedisAttemptLimiter, RedisCircuit
 from .auth_audit_repository import AuthAuditRepository
 from .database import AuthDatabase
-from .model_provider_repository import ModelProviderRepository
 from .embed_keys_repository import EmbedKeyRepository
+from .login_throttle import LoginThrottle
+from .model_provider_repository import ModelProviderRepository
 from .project_policy_repository import ProjectPolicyRepository
 from .project_resource_assignment_repository import (
     ProjectResourceAssignmentRepository,
@@ -54,6 +55,7 @@ class AuthRuntime:
     request_origins: RequestOriginRepository
     temporary_passwords: TemporaryPasswordCipher
     loadtest: LoadtestRepository
+    login_throttle: LoginThrottle
     # 每個 runtime 各自一份，測試與重建 runtime 時不會共用失敗次數。
     password_verify_attempts: FailedAttemptLimiter | RedisAttemptLimiter = field(
         default_factory=FailedAttemptLimiter,
@@ -61,21 +63,28 @@ class AuthRuntime:
     # 開放 CORS 後 key 可能被放進瀏覽器，限流擋住失控的迴圈或被拿去濫用。
     # 單一 process 放記憶體；BACKEND_WORKERS 大於 1 時放 Redis。
     api_key_requests: FailedAttemptLimiter | RedisAttemptLimiter | None = None
+    login_attempts_by_account: FailedAttemptLimiter | RedisAttemptLimiter | None = None
+    login_attempts_by_account_ip: FailedAttemptLimiter | RedisAttemptLimiter | None = None
+    login_attempts_by_ip: FailedAttemptLimiter | RedisAttemptLimiter | None = None
     # 壓測進場次數；跟限流一樣，多個 worker 時放 Redis 才算同一份。
     loadtest_joins: JoinCounter = field(default_factory=MemoryJoinCounter)
 
 
 def _limiter(
-    config: TTSRouterConfig, namespace: str, **limits: float,
+    config: TTSRouterConfig, namespace: str, *, circuit: RedisCircuit | None = None,
+    max_failures: int = 5, window_seconds: float = 300,
 ) -> FailedAttemptLimiter | RedisAttemptLimiter:
     if getattr(config, "backend_workers", 1) <= 1:
-        return FailedAttemptLimiter(**limits)
+        return FailedAttemptLimiter(max_failures=max_failures, window_seconds=window_seconds)
     import redis
 
     client = redis.Redis.from_url(
         config.redis_url, socket_timeout=0.5, socket_connect_timeout=0.5,
     )
-    return RedisAttemptLimiter(client, namespace, **limits)
+    return RedisAttemptLimiter(
+        client, namespace, circuit=circuit, max_failures=max_failures,
+        window_seconds=window_seconds,
+    )
 
 
 def _join_counter(config: TTSRouterConfig) -> JoinCounter:
@@ -98,6 +107,20 @@ def build_auth_runtime(config: TTSRouterConfig) -> AuthRuntime:
         lifetime_seconds=config.auth_session_lifetime_seconds,
     )
     database = AuthDatabase(config.auth_database_path)
+    circuit = RedisCircuit()
+
+    def login_layer(namespace: str, limit: int):
+        window = config.login_failure_window_seconds
+        if not limit or not window:
+            return None
+        return _limiter(
+            config, namespace, circuit=circuit,
+            max_failures=limit, window_seconds=window,
+        )
+
+    account = login_layer("login-account", config.login_max_failures_per_account)
+    pair = login_layer("login-account-ip", config.login_max_failures_per_account_ip)
+    source = login_layer("login-ip", config.login_max_failures_per_ip)
     database.initialize()
     return AuthRuntime(
         config=config,
@@ -129,6 +152,12 @@ def build_auth_runtime(config: TTSRouterConfig) -> AuthRuntime:
             )
             if config.api_key_rate_limit_per_minute > 0
             else None
+        ),
+        login_attempts_by_account=account,
+        login_attempts_by_account_ip=pair,
+        login_attempts_by_ip=source,
+        login_throttle=LoginThrottle(
+            account, pair, source, config.login_account_limit_exempt_cidrs,
         ),
         tokens=tokens,
         temporary_passwords=TemporaryPasswordCipher(

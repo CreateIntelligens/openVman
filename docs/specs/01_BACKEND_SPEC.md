@@ -51,6 +51,14 @@ Proxy 以完整路徑與 HTTP method 配對，不以 `chat` 前綴分流；外�
 
 前台與後台透過既有 TTS 入口生效，不新增 UI；Brain 與 chat JSON／SSE 的 `tts_text` 仍提供引擎中立的華語念法（當時尚未確定實際合成／備援引擎），整合方應將它送 Backend TTS 並附 `speech_language=nan`。本地部署需一併更新 backend 與共用映像的 gateway-worker。
 
+### 登入失敗限流（2026-12-14）
+
+`POST /api/v1/auth/login`、`/admin-login`、`/temporary-login`、`/admin-temporary-login` 在驗密碼前逐層原子預留。正式登入使用正規化帳號，臨時登入使用以 locator 查到的臨時帳號 id（查不到取 `invalid`，不從密碼字串推導），識別值使用 SHA-256 前 32 個十六進位字元。帳號名稱超過 150 字元或密碼超過 1024 字元回 422。
+
+預設 300 秒內每個帳號識別與來源的組合上限為 5，來源總上限為 30，正式帳號跨來源上限為 20。持續攻擊可能維持鎖定。`LOGIN_ACCOUNT_LIMIT_EXEMPT_CIDRS` 預設空白，只豁免正式帳號跨來源層。無效憑證保留預留紀錄，成功重設本次適用的帳號及組合計數並釋放來源預留，其他錯誤釋放本次預留。任一層已滿時撤回本次預留，回 429，`detail` 為「嘗試太多次，請稍後再試」，`Retry-After` 取最長等待秒數。
+
+Uvicorn 依 `FORWARDED_ALLOW_IPS` 判定來源，預設只信任本機回環與 172.16 起的 /12 網段。IPv6 依 /64 計數。單一 worker 在記憶體計數，多 worker 共用 Redis，故障時各 worker 降級 30 秒。部署與解鎖方式見[帳號管理手冊](../operations/account-administration.md#登入失敗上鎖)。
+
 ### 帳號 API key（2026-10-12）
 
 Backend 支援 `Authorization: Bearer ovk_<key_id>.<secret>`，與 JWT／登入 Cookie 共存，HTTP 與 WebSocket 使用同一帳號驗證。key 對應正式帳號並繼承當下資源授權；保存發行角色與 token version，角色或版本改變、帳號停用時拒絕。資料庫只存 SHA-256，明文只在建立時回傳；期限與撤銷在每次新驗證檢查。

@@ -117,7 +117,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted } from "vue";
 import { useSessionLogout } from "../../composables/useSessionLogout";
-import { UNLOCK_HOLD_MS } from "../../composables/useVisitorMode";
+import { createHold } from "../../composables/holdToUnlock";
 import SessionLabel from "../auth/SessionLabel.vue";
 
 import type { AvatarState } from "../../composables/useAvatarChat";
@@ -154,21 +154,13 @@ const emit = defineEmits<{
   cameraPreviewScaleChange: [scale: number]
 }>()
 
-let holdTimer: ReturnType<typeof setTimeout> | null = null
-
-function cancelHold(): void {
-  if (holdTimer !== null) clearTimeout(holdTimer)
-  holdTimer = null
-}
+const hold = createHold(() => emit("unlockRequest"))
+const cancelHold = hold.cancel
 
 // 長按而不是連點：來賓隨手點幾下不會誤觸，現場人員知道要按住。
 function startHold(): void {
   if (props.settingsVisible !== false) return
-  cancelHold()
-  holdTimer = setTimeout(() => {
-    holdTimer = null
-    emit("unlockRequest")
-  }, UNLOCK_HOLD_MS)
+  hold.start()
 }
 
 onUnmounted(cancelHold)
@@ -221,6 +213,13 @@ function handleCameraPreviewScaleInput(event: Event): void {
   align-items: center;
   gap: 0.75rem;
   min-width: 0;
+}
+
+/* 長按標題叫出解鎖：不要選字或跳出系統選單，那會取消按住。 */
+.control-bar__title h2 {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .status-pill {

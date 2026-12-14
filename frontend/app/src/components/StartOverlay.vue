@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { onUnmounted } from "vue"
+import { createHold } from "../composables/holdToUnlock"
+
 defineProps<{
   title: string
   /** 能收音才提示「直接說話」，不然只說可以打字。 */
@@ -7,13 +10,32 @@ defineProps<{
 
 const emit = defineEmits<{
   (e: "start"): void
+  (e: "unlockRequest"): void
 }>()
+
+// 展示機台一開始就是這個全螢幕畫面，蓋住了控制列的標題；現場人員要能直接在
+// 這裡按住標題叫出解鎖，不必先替來賓開始一段對話。
+const hold = createHold(() => emit("unlockRequest"))
+onUnmounted(hold.cancel)
+
+function handleClick(): void {
+  // 長按放開時瀏覽器還會送一次 click，那次不能變成「開始對話」。
+  if (hold.consumeFired()) return
+  emit("start")
+}
 </script>
 
 <template>
-  <button type="button" class="start-overlay" autofocus @click="emit('start')">
+  <button type="button" class="start-overlay" autofocus @click="handleClick">
     <span class="start-overlay__card">
-      <span class="start-overlay__title">{{ title || "歡迎" }}</span>
+      <span
+        class="start-overlay__title"
+        @pointerdown="hold.start"
+        @pointerup="hold.cancel"
+        @pointerleave="hold.cancel"
+        @pointercancel="hold.cancel"
+        @contextmenu.prevent
+      >{{ title || "歡迎" }}</span>
       <span class="start-overlay__cta">點一下開始對話</span>
       <span class="start-overlay__hint">
         {{ canSpeak ? "點完就可以直接說話，也可以打字問我" : "點完就可以打字問我" }}
@@ -58,6 +80,10 @@ const emit = defineEmits<{
   font-family: var(--ov-font-display);
   font-size: clamp(1.5rem, 4vw, 2.25rem);
   font-weight: 700;
+  /* 長按時不要選字或跳出系統選單，那會取消按住。 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .start-overlay__cta {

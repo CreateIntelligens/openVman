@@ -90,6 +90,7 @@ Pyright configured for `backend/` and `brain/api/` (see `pyrightconfig.json`). B
 
 ## Key Gotchas
 
+- 限流以 client 為單位（API key 或帳號，匿名入口用真實來源 IP），多 worker 時計數放 Redis，超量回 429 與 `Retry-After`。前端節流不算防護。沒有驗證依賴的對外路由要寫進 `backend/tests/contracts/test_unauthenticated_routes.py` 的 `PUBLIC_ROUTES` 附理由；匿名可打又會花資源的要掛依 client 的限流。
 - **Two Python runtimes**: `backend/` and `brain/api/` have separate `requirements.txt`, configs, and venvs. Never assume shared dependencies.
 - **GPU services**: `vlm` and `embedding` require NVIDIA GPU. `vlm` is opt-in via `docker compose --profile vlm up`.
 - **Brain skills**: Modular tools in `brain/skills/`. Each skill has its own directory. Skills are loaded dynamically at runtime.

@@ -653,11 +653,11 @@ function handleDialogClick(event: MouseEvent): void {
             <!-- 展示機台開關：整台裝置切換，不必等「套用」。帳號固定的關不掉，只說明。
                  切換後設定鈕就不見了，所以先講清楚怎麼回來，再要求按第二次確認。 -->
             <p v-if="kioskSource === 'account'" class="kiosk-note">
-              這個帳號固定是展示機台。現場人員按住左上角的標題 3 秒、輸入密碼，可以暫時叫出設定。
+              這個帳號固定是展示機台。現場人員按住畫面上的標題 3 秒、輸入密碼，可以暫時叫出設定。
             </p>
             <div v-else class="kiosk-switch">
               <p class="kiosk-note">
-                切換後這台會藏起設定與登出，給來賓使用。要切回來：按住左上角的標題 3 秒，輸入這個帳號的密碼；或在網址加上 ?kiosk=0。
+                切換後這台會藏起設定與登出，給來賓使用。要切回來：按住畫面上的標題 3 秒（開始畫面在正中間，對話畫面在左上角），輸入這個帳號的密碼；或在網址加上 ?kiosk=0。
               </p>
               <button
                 v-if="!confirmingKiosk"
