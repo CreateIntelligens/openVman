@@ -578,6 +578,25 @@ class TTSRouterConfig(BaseSettings):
         default=300, ge=0, validation_alias="API_KEY_RATE_LIMIT_PER_MINUTE",
     )
 
+    # 正式帳號另計跨 IP 的失敗次數，其他兩層按來源 IP 計數。0 停用對應上限。
+    # 只豁免跨來源帳號層，其餘兩層仍依來源計數。
+    login_account_limit_exempt_cidrs: str = Field(
+        default="", validation_alias="LOGIN_ACCOUNT_LIMIT_EXEMPT_CIDRS",
+    )
+    login_max_failures_per_account: int = Field(
+        default=20, ge=0, validation_alias="LOGIN_MAX_FAILURES_PER_ACCOUNT",
+    )
+    login_max_failures_per_account_ip: int = Field(
+        default=5, ge=0, validation_alias="LOGIN_MAX_FAILURES_PER_ACCOUNT_IP",
+    )
+    login_max_failures_per_ip: int = Field(
+        default=30, ge=0, validation_alias="LOGIN_MAX_FAILURES_PER_IP",
+    )
+    # 各層共用滑動視窗，0 表示停用登入限流。
+    login_failure_window_seconds: int = Field(
+        default=300, ge=0, validation_alias="LOGIN_FAILURE_WINDOW_SECONDS",
+    )
+
     # --- 888a2a Agent-to-Agent Network ---
     a2a_enabled: bool = Field(
         default=False,
