@@ -243,6 +243,16 @@
   color: var(--text-soft);
 }
 
+/* 直式大螢幕（見 global.css）：對話框照鶴記設計稿的卡片寬 980px（左右各留 50px），
+ * 離底部約 80px，不貼著螢幕下緣。 */
+@media (orientation: portrait) and (min-width: 62.5rem) and (min-height: 106.25rem) {
+  .app-shell.immersive .chat-area {
+    bottom: max(7.41vw, env(safe-area-inset-bottom));
+    width: calc(100% - 9.26vw);
+    max-height: 45dvh;
+  }
+}
+
 @media (max-width: 68.75rem) {
   .app-shell {
     height: 100dvh;
