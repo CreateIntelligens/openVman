@@ -203,16 +203,18 @@ def _temporary_login(
 ) -> LoginResponse:
     match = _TEMPORARY_PASSWORD_PATTERN.fullmatch(body.password)
     locator = (match.group("locator") or match.group("legacy_locator")) if match else None
+    located = (
+        runtime.temporary_accounts.get_credential_by_locator(locator)
+        if locator else None
+    )
+    user = located[0] if located is not None else None
+    # 計數鍵用查到的帳號 id，不從密碼字串推導：locator 是密碼的一段，拿它做
+    # 雜湊會讓密碼內容進入限流鍵。查不到的全部歸到同一個 invalid 鍵。
     attempt = runtime.login_throttle.begin(
-        account_key("temporary", locator or "invalid"),
+        account_key("temporary", user.id if user is not None else "invalid"),
         client_ip(request), limit_account=False,
     )
     try:
-        located = (
-            runtime.temporary_accounts.get_credential_by_locator(locator)
-            if locator else None
-        )
-        user = located[0] if located is not None else None
         password_hash = user.password_hash if user is not None else _DUMMY_PASSWORD_HASH
         password_matches = verify_password(body.password, password_hash)
         # 壓測帳號只能經 /api/v1/loadtest/join 拿工作階段；就算密碼外流也不能從這裡登入。

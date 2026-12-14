@@ -53,7 +53,7 @@ Proxy 以完整路徑與 HTTP method 配對，不以 `chat` 前綴分流；外�
 
 ### 登入失敗限流（2026-12-14）
 
-`POST /api/v1/auth/login`、`/admin-login`、`/temporary-login`、`/admin-temporary-login` 在驗密碼前逐層原子預留。正式登入使用正規化帳號，臨時登入使用 locator（格式不符取 `invalid`），識別值使用 SHA-256 前 32 個十六進位字元。帳號名稱超過 150 字元或密碼超過 1024 字元回 422。
+`POST /api/v1/auth/login`、`/admin-login`、`/temporary-login`、`/admin-temporary-login` 在驗密碼前逐層原子預留。正式登入使用正規化帳號，臨時登入使用以 locator 查到的臨時帳號 id（查不到取 `invalid`，不從密碼字串推導），識別值使用 SHA-256 前 32 個十六進位字元。帳號名稱超過 150 字元或密碼超過 1024 字元回 422。
 
 預設 300 秒內每個帳號識別與來源的組合上限為 5，來源總上限為 30，正式帳號跨來源上限為 20。持續攻擊可能維持鎖定。`LOGIN_ACCOUNT_LIMIT_EXEMPT_CIDRS` 預設空白，只豁免正式帳號跨來源層。無效憑證保留預留紀錄，成功重設本次適用的帳號及組合計數並釋放來源預留，其他錯誤釋放本次預留。任一層已滿時撤回本次預留，回 429，`detail` 為「嘗試太多次，請稍後再試」，`Retry-After` 取最長等待秒數。
 
