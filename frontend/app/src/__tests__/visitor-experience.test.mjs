@@ -17,7 +17,7 @@ async function load(path, replacements = []) {
 // vue 在 data: URL 裡解析不到，換成最小的 ref／computed 就能測純邏輯。
 const fakeVue = `const ref = (value) => ({ value });
 const computed = (get) => ({ get value() { return get(); } });`;
-const { readKioskFlag, urlWithoutKiosk } = await load("../composables/useVisitorMode.ts", [
+const { readKioskFlag, urlWithoutKiosk, urlWithKiosk } = await load("../composables/useVisitorMode.ts", [
   [/import \{ computed, ref \} from "vue";/, fakeVue],
   [/import \{ useAuth \} from "\.\/useAuth";/, "const useAuth = () => ({ account: { value: null } });"],
 ]);
@@ -141,7 +141,7 @@ test("typing on a phone shrinks the regular stage while immersive retains its vi
 test("kiosk mode comes from the account flag, the device setting, or the URL", () => {
   const mode = read("../composables/useVisitorMode.ts");
   assert.match(mode, /const kiosk = computed\(\(\) => accountKiosk\.value \|\| deviceKiosk\.value\)/);
-  assert.match(mode, /localStorage\.setItem\(STORAGE_KEY, "1"\)/);
+  assert.match(mode, /window\.history\.replaceState\(window\.history\.state, "", urlWithKiosk\(window\.location\.href\)\)/);
   assert.match(read("../api/auth.ts"), /kiosk\?: boolean/);
 });
 
@@ -207,12 +207,18 @@ test("?kiosk=0 clears a remembered flag", async () => {
   assert.equal(storage.has("openvman.kiosk"), false);
 });
 
-test("the control bar button remembers kiosk mode for the device", async () => {
-  const { visitor, storage } = await visitorMode({ stored: null });
+test("the control bar button puts ?kiosk=1 in the URL instead of remembering it", async () => {
+  const { visitor, storage, replaced } = await visitorMode({ stored: null, search: "?project=a" });
   assert.equal(visitor.kioskSource.value, "off");
   visitor.enterDeviceKiosk();
   assert.equal(visitor.kiosk.value, true);
-  assert.equal(storage.get("openvman.kiosk"), "1");
+  assert.deepEqual(replaced, ["https://example.test/openvman/?project=a&kiosk=1"]);
+  assert.equal(storage.has("openvman.kiosk"), false);
+});
+
+test("urlWithKiosk sets the parameter once", () => {
+  assert.equal(urlWithKiosk("https://example.test/openvman/"), "https://example.test/openvman/?kiosk=1");
+  assert.equal(urlWithKiosk("https://example.test/openvman/?kiosk=0"), "https://example.test/openvman/?kiosk=1");
 });
 
 test("unlocking a URL kiosk drops ?kiosk=1 so the URL matches the screen", async () => {
