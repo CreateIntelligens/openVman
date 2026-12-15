@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import csv
 from dataclasses import dataclass
+import json
 import math
 from pathlib import Path
 import re
@@ -19,7 +20,7 @@ from typing import Any
 
 from config import get_settings
 from knowledge.fingerprint import fingerprint_document
-from knowledge.qa_csv import extract_image_id, normalize_row_language
+from knowledge.qa_csv import _QA_METADATA_RE, extract_image_id, normalize_row_language
 from knowledge.workspace import ALLOWED_CODE_SUFFIXES, ensure_workspace_scaffold
 from memory.embedder import get_embedder
 from personas.personas import extract_persona_id_from_relative_path
@@ -53,6 +54,24 @@ _ANSWER_RE = re.compile(
 )
 _MIN_QA_PAIRS_FOR_DETECTION = 1
 _KNOWLEDGE_INDEX_FORMAT_VERSION = "2"
+
+
+def _extract_qa_metadata(text: str) -> tuple[str, str, str]:
+    """Extract ``(cleaned_text, image_id, url)`` from ``<!-- qa_metadata: ... -->`` comments."""
+    match = _QA_METADATA_RE.search(text)
+    if not match:
+        return text, "", ""
+    image_id = ""
+    url = ""
+    try:
+        meta = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        meta = None
+    if isinstance(meta, dict):
+        image_id = extract_image_id(str(meta.get("img") or ""))
+        url = str(meta.get("url") or "").strip()
+    cleaned = _QA_METADATA_RE.sub("", text).strip()
+    return cleaned, image_id, url
 
 
 def _extract_text_chunks(path: Path, workspace_root: Path | None = None) -> list[ChunkSpec]:
@@ -162,22 +181,28 @@ def _extract_markdown_qa_chunks(
     def _flush_qa() -> None:
         nonlocal chunk_index
         if question and answer_lines:
-            text = _format_qa_chunk(title, question, answer_lines)
+            cleaned_answer, image_id, url = _extract_qa_metadata("\n".join(answer_lines))
+            text = _format_qa_chunk(title, question, cleaned_answer.splitlines())
+            metadata: dict[str, Any] = {
+                "path": relative_path,
+                "title": title,
+                "heading_path": [],
+                "chunk_index": chunk_index,
+                "kind": "qa_markdown",
+                "question": question,
+                "persona_id": persona_id,
+                "fingerprint": fingerprint,
+                "chunk_id": f"{relative_path}::{chunk_index}",
+                "char_count": len(text),
+            }
+            if image_id:
+                metadata["image_id"] = image_id
+            if url:
+                metadata["url"] = url
             chunks.append(
                 ChunkSpec(
                     text=text,
-                    metadata={
-                        "path": relative_path,
-                        "title": title,
-                        "heading_path": [],
-                        "chunk_index": chunk_index,
-                        "kind": "qa_markdown",
-                        "question": question,
-                        "persona_id": persona_id,
-                        "fingerprint": fingerprint,
-                        "chunk_id": f"{relative_path}::{chunk_index}",
-                        "char_count": len(text),
-                    },
+                    metadata=metadata,
                     embed_text=_format_qa_embed_text(title, question),
                 )
             )
@@ -504,8 +529,9 @@ def _chunk_by_headings(
 
     chunks: list[ChunkSpec] = []
     for block in blocks:
+        body, image_id, url = _extract_qa_metadata("\n\n".join(block.paragraphs))
         block_chunks = _chunk_paragraphs(
-            "\n\n".join(block.paragraphs),
+            body,
             title,
             relative_path,
             fingerprint,
@@ -513,6 +539,11 @@ def _chunk_by_headings(
             heading_path=block.heading_path,
             chunk_index_start=len(chunks),
         )
+        for chunk in block_chunks:
+            if image_id:
+                chunk.metadata["image_id"] = image_id
+            if url:
+                chunk.metadata["url"] = url
         chunks.extend(block_chunks)
     return chunks
 
