@@ -29,8 +29,7 @@ export interface OpenLoadtestBody {
   project_id: string
   voice_provider: string
   voice_id: string
-  character_id?: string
-  mascot_id?: string
+  character_id: string
   background_id?: string
   duration_minutes?: number
 }
@@ -85,8 +84,7 @@ export function formatRemaining(seconds: number): string {
 
 export function buildOpenBody(form: LoadtestOpenForm): OpenLoadtestBody {
   const characterId = form.character_id.trim()
-  const mascotId = form.mascot_id.trim()
-  if (!characterId && !mascotId) throw new Error("人物或小助理至少選一個")
+  if (!characterId) throw new Error("請選擇人物")
 
   const minutes = Number(form.duration_minutes)
   return {
@@ -94,7 +92,6 @@ export function buildOpenBody(form: LoadtestOpenForm): OpenLoadtestBody {
     voice_provider: form.voice_provider.trim(),
     voice_id: form.voice_id.trim(),
     character_id: characterId,
-    mascot_id: mascotId,
     background_id: form.background_id.trim(),
     duration_minutes: Math.min(720, Math.max(10, Math.trunc(Number.isNaN(minutes) ? 120 : minutes))),
   }

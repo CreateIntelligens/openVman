@@ -201,7 +201,6 @@ def test_temporary_login_stamps_the_same_users_column(
                 "projects": ["project-a"],
                 "avatar_characters": ["character-a"],
                 "custom_voices": ["voice-a"],
-                "avatar_mascots": [],
                 "avatar_backgrounds": [],
             },
             "defaults": {
@@ -209,7 +208,6 @@ def test_temporary_login_stamps_the_same_users_column(
                 "character_id": "character-a",
                 "voice_provider": "indextts",
                 "voice_id": "voice-a",
-                "mascot_id": "",
                 "background_id": "",
             },
         },

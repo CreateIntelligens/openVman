@@ -145,8 +145,7 @@ export default function QaDocEditor({ vendor = false, content, onChange, format 
         )}
       </div>
 
-      {/* 底部留白：小助理固定在右下角，最後一列要捲得出來。 */}
-      <div className="min-h-0 flex-1 overflow-auto px-4 pb-24 pt-2">
+      <div className="min-h-0 flex-1 overflow-auto px-4 pb-4 pt-2">
         {rows.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-12 text-center">
             <p className="text-sm font-medium text-content">這份文件還沒有問題</p>

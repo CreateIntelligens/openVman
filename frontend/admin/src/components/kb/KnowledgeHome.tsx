@@ -167,8 +167,7 @@ export default function KnowledgeHome({
 
   return (
     <main className="min-w-0 flex-1 overflow-y-auto">
-      {/* 底部多留空間：捲到最後，最下面的內容才不會被小助理蓋住。 */}
-      <div className="mx-auto w-full max-w-[48rem] space-y-6 p-4 pb-24 md:p-6 md:pb-24">
+      <div className="mx-auto w-full max-w-[48rem] space-y-6 p-4 md:p-6">
         <div>
           <h2 className="page-section-title">新增資料</h2>
           {isEmpty && (

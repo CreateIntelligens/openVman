@@ -47,8 +47,6 @@ const UNRESTRICTED = {
   default_character_id: null,
   allowed_backgrounds: [],
   default_background_id: null,
-  allowed_mascots: [],
-  default_mascot_id: null,
   updated_by: null,
   updated_at: null,
 };
@@ -77,7 +75,6 @@ describe("ProjectPolicyDialog", () => {
       project_id: "proj-a",
       avatar_character: [],
       avatar_background: [],
-      avatar_mascot: [],
       custom_voice: [],
       asr_engine: [],
     });
@@ -91,9 +88,6 @@ describe("ProjectPolicyDialog", () => {
       ],
       avatar_backgrounds: [
         { id: "bg-office", label: "辦公室" },
-      ],
-      avatar_mascots: [
-        { id: "qqman", label: "QQMan" },
       ],
       custom_voices: [
         { id: "hayley", label: "Hayley", provider: "indextts" },
@@ -110,7 +104,7 @@ describe("ProjectPolicyDialog", () => {
   it("shows empty lists as unrestricted", async () => {
     renderDialog();
     expect(await screen.findByText("允許的語音辨識引擎")).toBeTruthy();
-    expect(screen.getAllByText("不限制")).toHaveLength(5);
+    expect(screen.getAllByText("不限制")).toHaveLength(4);
   });
 
   it("saves allowlists and defaults, keeping defaults inside the list", async () => {
@@ -146,8 +140,6 @@ describe("ProjectPolicyDialog", () => {
       default_character_id: "0713",
       allowed_backgrounds: [],
       default_background_id: null,
-      allowed_mascots: [],
-      default_mascot_id: null,
     }));
     expect(onSaved).toHaveBeenCalledWith("專案「示例專案」的設定已更新");
   });
@@ -316,7 +308,6 @@ describe("ProjectPolicyDialog", () => {
         { resource_id: "c-assigned-1", label: "特派角色 1", source: "assigned", in_project_scope: true },
       ],
       avatar_background: [],
-      avatar_mascot: [],
       custom_voice: [],
       asr_engine: [],
     });
@@ -340,7 +331,6 @@ describe("ProjectPolicyDialog", () => {
         { resource_id: "0713", label: "角色 0713", source: "assigned", in_project_scope: true },
       ],
       avatar_background: [],
-      avatar_mascot: [],
       custom_voice: [],
       asr_engine: [],
     });
@@ -354,7 +344,6 @@ describe("ProjectPolicyDialog", () => {
     expect(Array.from(typeSelect.options).map((o) => o.value)).toEqual([
       "avatar_character",
       "avatar_background",
-      "avatar_mascot",
       "custom_voice",
       "asr_engine",
     ]);
@@ -400,15 +389,6 @@ describe("ProjectPolicyDialog", () => {
     await waitFor(() => {
       expect(api.assignProjectResource).toHaveBeenCalledWith("proj-a", "avatar_background", "bg-office");
     });
-
-    // 指派小助理 (avatar_mascot)
-    fireEvent.change(typeSelect, { target: { value: "avatar_mascot" } });
-    const mascotResourceSelect = screen.getByLabelText("指派資源");
-    fireEvent.change(mascotResourceSelect, { target: { value: "qqman" } });
-    fireEvent.click(screen.getByRole("button", { name: "指派至專案" }));
-    await waitFor(() => {
-      expect(api.assignProjectResource).toHaveBeenCalledWith("proj-a", "avatar_mascot", "qqman");
-    });
   });
 
   it("includes /projects/{id}/resources in options so non-ROOT admins can set project's own resources as project defaults", async () => {
@@ -420,9 +400,6 @@ describe("ProjectPolicyDialog", () => {
       ],
       avatar_background: [
         { resource_id: "proj-bg-local", label: "專案自訂背景", source: "project", in_project_scope: true },
-      ],
-      avatar_mascot: [
-        { resource_id: "proj-mascot-local", label: "專案自訂小助理", source: "project", in_project_scope: true },
       ],
       custom_voice: [
         { resource_id: "proj-voice-assigned", label: "專案指派聲音", source: "assigned", in_project_scope: true },
@@ -447,11 +424,6 @@ describe("ProjectPolicyDialog", () => {
     expect(Array.from(bgSelect.options).map((o) => o.value)).toContain("proj-bg-local");
     fireEvent.change(bgSelect, { target: { value: "proj-bg-local" } });
 
-    // 檢查預設小助理下拉選單包含專案小助理
-    const mascotSelect = screen.getByLabelText("預設小助理") as HTMLSelectElement;
-    expect(Array.from(mascotSelect.options).map((o) => o.value)).toContain("proj-mascot-local");
-    fireEvent.change(mascotSelect, { target: { value: "proj-mascot-local" } });
-
     // 檢查預設聲音包含指派聲音
     const voiceSelect = screen.getByLabelText("預設聲音") as HTMLSelectElement;
     expect(Array.from(voiceSelect.options).map((o) => o.value)).toContain("proj-voice-assigned");
@@ -463,7 +435,6 @@ describe("ProjectPolicyDialog", () => {
       expect(api.saveProjectPolicy).toHaveBeenCalledWith("proj-a", expect.objectContaining({
         default_character_id: "proj-char-local",
         default_background_id: "proj-bg-local",
-        default_mascot_id: "proj-mascot-local",
         default_tts_voice: "proj-voice-assigned",
         allowed_characters: ["0713"],
       }));
@@ -479,7 +450,6 @@ describe("ProjectPolicyDialog", () => {
         { id: "0714", label: "角色 0714", in_project_scope: true },
       ],
       avatar_backgrounds: [],
-      avatar_mascots: [],
       custom_voices: [],
       asr_engines: [],
     });

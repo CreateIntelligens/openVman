@@ -54,8 +54,6 @@ const EMPTY_POLICY: ProjectPolicyInput = {
   default_character_id: null,
   allowed_backgrounds: [],
   default_background_id: null,
-  allowed_mascots: [],
-  default_mascot_id: null,
 };
 
 interface ProjectPolicyDialogProps {
@@ -283,7 +281,7 @@ function EngineOrderEditor({
   );
 }
 
-/** 專案的資源與語音設定：限制可用人物、背景、小助理、辨識引擎與聲音。 */
+/** 專案的資源與語音設定：限制可用人物、背景、辨識引擎與聲音。 */
 export default function ProjectPolicyDialog({
   projectId,
   projectLabel,
@@ -295,7 +293,6 @@ export default function ProjectPolicyDialog({
   const [voices, setVoices] = useState<AccountAccessOption[]>([]);
   const [characters, setCharacters] = useState<AccountAccessOption[]>([]);
   const [backgrounds, setBackgrounds] = useState<AccountAccessOption[]>([]);
-  const [mascots, setMascots] = useState<AccountAccessOption[]>([]);
   const [isRoot, setIsRoot] = useState(false);
   const [assignedResources, setAssignedResources] = useState<ProjectResourcesResponse | null>(null);
   const [assignType, setAssignType] = useState<string>("avatar_character");
@@ -337,14 +334,11 @@ export default function ProjectPolicyDialog({
           default_character_id: loaded.default_character_id ?? null,
           allowed_backgrounds: loaded.allowed_backgrounds ?? [],
           default_background_id: loaded.default_background_id ?? null,
-          allowed_mascots: loaded.allowed_mascots ?? [],
-          default_mascot_id: loaded.default_mascot_id ?? null,
         });
         setEngines(mergeProjectResources(options.asr_engines ?? [], res?.asr_engine));
         setVoices(mergeProjectResources(options.custom_voices ?? [], res?.custom_voice));
         setCharacters(mergeProjectResources(options.avatar_characters ?? [], res?.avatar_character));
         setBackgrounds(mergeProjectResources(options.avatar_backgrounds ?? [], res?.avatar_background));
-        setMascots(mergeProjectResources(options.avatar_mascots ?? [], res?.avatar_mascot));
         setIsRoot(currentAccount?.role === "root");
         if (res) {
           setAssignedResources(res);
@@ -366,7 +360,6 @@ export default function ProjectPolicyDialog({
   const voiceOptions = withMissing(voices, policy.allowed_tts_voices);
   const characterOptions = withMissing(characters, policy.allowed_characters ?? []);
   const backgroundOptions = withMissing(backgrounds, policy.allowed_backgrounds ?? []);
-  const mascotOptions = withMissing(mascots, policy.allowed_mascots ?? []);
 
   const isSpecial = (opt: AccountAccessOption) => opt.source === "project" || opt.source === "assigned";
 
@@ -382,9 +375,6 @@ export default function ProjectPolicyDialog({
   const backgroundChoices = (policy.allowed_backgrounds?.length ?? 0) > 0
     ? backgroundOptions.filter((option) => policy.allowed_backgrounds?.includes(option.id) || isSpecial(option))
     : backgrounds;
-  const mascotChoices = (policy.allowed_mascots?.length ?? 0) > 0
-    ? mascotOptions.filter((option) => policy.allowed_mascots?.includes(option.id) || isSpecial(option))
-    : mascots;
   const taiwaneseChoices = engineChoices.filter((option) => BATCH_ASR_ENGINES.has(option.id));
   const busy = loading || saving || assigning || !loaded;
 
@@ -392,7 +382,6 @@ export default function ProjectPolicyDialog({
   const specialVoices = new Set(voices.filter(isSpecial).map((o) => o.id));
   const specialCharacters = new Set(characters.filter(isSpecial).map((o) => o.id));
   const specialBackgrounds = new Set(backgrounds.filter(isSpecial).map((o) => o.id));
-  const specialMascots = new Set(mascots.filter(isSpecial).map((o) => o.id));
 
   function toggleEngine(id: string) {
     setPolicy((current) => {
@@ -442,17 +431,6 @@ export default function ProjectPolicyDialog({
     });
   }
 
-  function toggleMascot(id: string) {
-    setPolicy((current) => {
-      const allowed = toggled(current.allowed_mascots ?? [], id);
-      return {
-        ...current,
-        allowed_mascots: allowed,
-        default_mascot_id: keepInside(current.default_mascot_id ?? null, allowed, specialMascots),
-      };
-    });
-  }
-
   async function handleAssign() {
     if (!assignId) return;
     setAssigning(true);
@@ -463,7 +441,6 @@ export default function ProjectPolicyDialog({
       setAssignedResources(updated);
       setCharacters((prev) => mergeProjectResources(prev, updated.avatar_character));
       setBackgrounds((prev) => mergeProjectResources(prev, updated.avatar_background));
-      setMascots((prev) => mergeProjectResources(prev, updated.avatar_mascot));
       setVoices((prev) => mergeProjectResources(prev, updated.custom_voice));
       setEngines((prev) => mergeProjectResources(prev, updated.asr_engine));
       setAssignId("");
@@ -483,7 +460,6 @@ export default function ProjectPolicyDialog({
       setAssignedResources(updated);
       setCharacters((prev) => mergeProjectResources(prev, updated.avatar_character));
       setBackgrounds((prev) => mergeProjectResources(prev, updated.avatar_background));
-      setMascots((prev) => mergeProjectResources(prev, updated.avatar_mascot));
       setVoices((prev) => mergeProjectResources(prev, updated.custom_voice));
       setEngines((prev) => mergeProjectResources(prev, updated.asr_engine));
     } catch (reason) {
@@ -515,9 +491,6 @@ export default function ProjectPolicyDialog({
     (assignedResources.avatar_background ?? []).filter((b) => b.source === "assigned").forEach((b) => {
       assignedItems.push({ type: "avatar_background", typeLabel: "背景", id: b.resource_id, label: b.label || b.resource_id });
     });
-    (assignedResources.avatar_mascot ?? []).filter((m) => m.source === "assigned").forEach((m) => {
-      assignedItems.push({ type: "avatar_mascot", typeLabel: "小助理", id: m.resource_id, label: m.label || m.resource_id });
-    });
     (assignedResources.custom_voice ?? []).filter((v) => v.source === "assigned").forEach((v) => {
       assignedItems.push({ type: "custom_voice", typeLabel: "聲音", id: v.resource_id, label: v.label || v.resource_id });
     });
@@ -543,7 +516,7 @@ export default function ProjectPolicyDialog({
             專案資源與語音設定：{projectLabel}
           </h2>
           <p className="mt-2 text-sm leading-6 text-content-muted">
-            限制這個專案能用的人物、背景、小助理、語音辨識引擎與聲音。實際能用的是帳號授權與這裡的交集；
+            限制這個專案能用的人物、背景、語音辨識引擎與聲音。實際能用的是帳號授權與這裡的交集；
             清單留空代表不限制。專案專屬資源與最高管理員指派的資源不受帳號授權限制。
           </p>
         </header>
@@ -612,28 +585,6 @@ export default function ProjectPolicyDialog({
                   emptyLabel="不指定（帳號預設背景）"
                   onChange={(value) => setPolicy((current) => ({
                     ...current, default_background_id: value,
-                  }))}
-                />
-              </div>
-
-              {/* 小助理設定 */}
-              <div className="space-y-4 border-b border-border px-6 py-5">
-                <Checklist
-                  legend="允許的小助理"
-                  grantType="avatar_mascots"
-                  options={mascotOptions}
-                  selected={policy.allowed_mascots ?? []}
-                  disabled={busy}
-                  onToggle={toggleMascot}
-                />
-                <DefaultSelect
-                  label="預設小助理"
-                  value={policy.default_mascot_id ?? null}
-                  options={mascotChoices}
-                  disabled={busy}
-                  emptyLabel="不指定（帳號預設小助理）"
-                  onChange={(value) => setPolicy((current) => ({
-                    ...current, default_mascot_id: value,
                   }))}
                 />
               </div>
@@ -784,7 +735,6 @@ export default function ProjectPolicyDialog({
                     >
                       <option value="avatar_character">人物</option>
                       <option value="avatar_background">背景</option>
-                      <option value="avatar_mascot">小助理</option>
                       <option value="custom_voice">聲音</option>
                       <option value="asr_engine">ASR</option>
                     </select>
@@ -804,10 +754,6 @@ export default function ProjectPolicyDialog({
                       {assignType === "avatar_background" &&
                         backgroundOptions.map((b) => (
                           <option key={b.id} value={b.id}>{b.label}</option>
-                        ))}
-                      {assignType === "avatar_mascot" &&
-                        mascotOptions.map((m) => (
-                          <option key={m.id} value={m.id}>{m.label}</option>
                         ))}
                       {assignType === "custom_voice" &&
                         voiceOptions.map((v) => (

@@ -1,6 +1,6 @@
 """Register the system-provided resources that accounts can be granted.
 
-Voices, ASR engines, mascots and backgrounds become ``system_public``
+Voices, ASR engines, and backgrounds become ``system_public``
 resources at startup so the admin pages can grant them one by one.
 """
 
@@ -128,7 +128,7 @@ def drop_excluded_voices(runtime: AuthRuntime, cfg: Any) -> None:
 
 
 async def sync_system_resources(runtime: AuthRuntime, cfg: Any) -> None:
-    """Register voices from enabled providers, mascots and backgrounds."""
+    """Register voices from enabled providers, and backgrounds."""
     if cfg.edge_tts_enabled:
         edge_voices = list(EDGE_TTS_VOICES)
         if cfg.edge_tts_voice and cfg.edge_tts_voice not in edge_voices:
@@ -246,20 +246,6 @@ async def sync_system_resources(runtime: AuthRuntime, cfg: Any) -> None:
             )
         except Exception as exc:
             logger.warning("failed to register aws voice: %s", exc)
-
-    try:
-        from app.avatar.mascot_store import builtin_mascots
-        for mascot in builtin_mascots():
-            mid = mascot.get("mascot_id")
-            mlabel = mascot.get("label") or mid
-            if mid:
-                runtime.resources.upsert_system_resource(
-                    resource_type=ResourceType.AVATAR_MASCOT,
-                    resource_id=mid,
-                    metadata={"label": mlabel},
-                )
-    except Exception as exc:
-        logger.warning("failed to sync mascots: %s", exc)
 
     try:
         from app.routes.backgrounds import get_store as get_background_store

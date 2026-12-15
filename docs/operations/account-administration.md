@@ -141,7 +141,7 @@ ROOT 與管理員可在「專案與權限 → API 金鑰」建立自己的串接
 
 ### 管理員資源範圍
 
-帳號頁的「資源上限」是指定給 admin 的資源白名單，不是數量配額，涵蓋知識庫專案、虛擬人物、小助理、自訂聲音、舞台背景與語音辨識引擎（`PUT /api/v1/users/{id}/scope` 的 `resources.asr_engines`）。`scoped=false` 表示不限制；`scoped=true` 且清單為空表示沒有可用範圍。ROOT 本身不受此範圍限制。
+帳號頁的「資源上限」是指定給 admin 的資源白名單，不是數量配額，涵蓋知識庫專案、虛擬人物、自訂聲音、舞台背景與語音辨識引擎（`PUT /api/v1/users/{id}/scope` 的 `resources.asr_engines`）。`scoped=false` 表示不限制；`scoped=true` 且清單為空表示沒有可用範圍。ROOT 本身不受此範圍限制。
 
 ROOT 可以設定任何 admin 的上限；受限 admin 只能設定自己建立的 admin，且只能給出自己範圍的子集，也不得給出「不設限」——否則他可以開一個無限制的下屬再取回全部資源。
 
@@ -161,7 +161,7 @@ ROOT 可以設定任何 admin 的上限；受限 admin 只能設定自己建立�
 
 ### 專案資源範圍與 ROOT 指派
 
-在 Migration 23 之後，虛擬人角色（Character）、背景（Background）與小助理（Mascot）支援設定所屬專案（`owner_project_id`）：
+在 Migration 23 之後，虛擬人角色（Character）與背景（Background）支援設定所屬專案（`owner_project_id`）：
 - **全域資源**（`owner_project_id` 為 NULL）：維持既有行為，依帳號授權清單與專案政策（`allowed_*`）決定是否可用。
 - **專案專屬資源**（`owner_project_id` 不為 NULL）：只有能存取該專案的帳號能看見與使用，專案成員無需額外在個人 grants 內獲取授權，亦不受專案白名單限制。
 - **ROOT 指派資源**：ROOT 可在專案設定的「資源指派（ROOT 專用）」中，將任何全域或專案專屬資源直接指派給特定專案（寫入 `project_resource_assignments`）。指派後該專案所有成員皆可使用，不受個人 grants 與專案政策白名單限制。
@@ -171,7 +171,7 @@ ROOT 可以設定任何 admin 的上限；受限 admin 只能設定自己建立�
 ### 尚未授權的正式帳號
 
 
-用「自訂」建立一般使用者時，管理介面要求先選好專案、聲音、人物或小助理授權及登入預設值。BD 可透過預設先建立帳號，再指派專案與所需資源。API `POST /api/v1/users` 仍允許省略 `access`，供先建帳號再授權的流程使用。沒有資源授權的帳號會顯示「未授權」。
+用「自訂」建立一般使用者時，管理介面要求先選好專案、聲音、人物授權及登入預設值。舞台背景即使已授權，仍可選「不指定」（`background_id` 傳空字串），新帳號預選深色背景。BD 可透過預設先建立帳號，再指派專案與所需資源。API `POST /api/v1/users` 仍允許省略 `access`，供先建帳號再授權的流程使用。沒有資源授權的帳號會顯示「未授權」。
 
 此類帳號可以一般登入，存取其他帳號或 system-public 資源仍需授權。自訂一般帳號的後台權限預設關閉。`PUT /api/v1/users/{user_id}/access` 更新資源授權與登入預設時，須同時提供完整的 `grants` 與 `defaults`。既有資源擁有者仍適用 ownership 規則。
 

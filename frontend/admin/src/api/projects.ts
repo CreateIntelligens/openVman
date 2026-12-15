@@ -105,8 +105,6 @@ export interface ProjectPolicyInput {
   default_character_id?: string | null;
   allowed_backgrounds?: string[];
   default_background_id?: string | null;
-  allowed_mascots?: string[];
-  default_mascot_id?: string | null;
 }
 
 export interface ProjectPolicy extends ProjectPolicyInput {
@@ -144,13 +142,11 @@ export interface ProjectResourceItem {
 export interface ProjectResourcesResponse {
   avatar_character: ProjectResourceItem[];
   avatar_background: ProjectResourceItem[];
-  avatar_mascot: ProjectResourceItem[];
   custom_voice: ProjectResourceItem[];
   asr_engine: ProjectResourceItem[];
   defaults: {
     avatar_character: string | null;
     avatar_background: string | null;
-    avatar_mascot: string | null;
     custom_voice: string | null;
     asr_engine: string | null;
   };

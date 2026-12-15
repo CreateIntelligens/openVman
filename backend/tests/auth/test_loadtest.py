@@ -123,7 +123,6 @@ def users(runtime: AuthRuntime) -> dict[str, str]:
         (ResourceType.PROJECT, _PROJECT),
         (ResourceType.PROJECT, _OTHER_PROJECT),
         (ResourceType.AVATAR_CHARACTER, "0713"),
-        (ResourceType.AVATAR_MASCOT, "owl"),
         (ResourceType.CUSTOM_VOICE, "hayley"),
     ):
         runtime.resources.register(
@@ -224,10 +223,10 @@ def test_the_body_names_one_project_and_the_backend_builds_the_grants(
     assert _loadtest_batches(runtime) == []
 
 
-def test_a_mascot_alone_is_enough_and_other_projects_stay_out_of_reach(
+def test_character_default_and_project_isolation(
     client, runtime, users, clock,
 ):
-    status = _open(client, runtime, users, character_id="", mascot_id="owl")
+    status = _open(client, runtime, users)
     assert status["open"] is True
     assert status["project_id"] == _PROJECT
     assert status["opened_by_you"] is True
@@ -240,7 +239,7 @@ def test_a_mascot_alone_is_enough_and_other_projects_stay_out_of_reach(
     account = _me(client)
     assert account["kind"] == AccountType.TEMPORARY.value
     assert account["defaults"]["project_id"] == _PROJECT
-    assert account["defaults"]["mascot_id"] == "owl"
+    assert account["defaults"]["character_id"] == "0713"
     assert account["admin_portal_access"] is False
     user = runtime.users.get_by_id(account["id"])
     assert user is not None and user.loadtest is True

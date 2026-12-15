@@ -71,7 +71,7 @@ export default function FormalAccountAccessPanel({
 
   async function save() {
     if (!webSearchOnly && !accessForm.complete) {
-      setError("每一類都至少要選一項授權資源，並指定預設值。");
+      setError("專案、人物與聲音各須授權至少一項並指定預設值。");
       return;
     }
 

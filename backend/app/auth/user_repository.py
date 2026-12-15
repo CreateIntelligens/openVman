@@ -71,7 +71,7 @@ class UserRepository:
         created_by: str | None = None,
         account_type: AccountType = AccountType.FORMAL,
         grants: Iterable[tuple[ResourceType, str]] | None = None,
-        defaults: tuple[str, str, str, str] | None = None,
+        defaults: tuple[str, ...] | None = None,
         admin_portal_access: bool = False,
         kiosk: bool = False,
         ai_cleanup_access: bool = False,

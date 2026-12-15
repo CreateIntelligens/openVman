@@ -33,7 +33,7 @@ from app.auth.voice_access import (
 )
 from app.config import get_tts_config
 from app.gateway.asr_stream import _engine_for as asr_stream_engine_for
-from app.routes import admin, avatar, backgrounds, capabilities, mascots, tts
+from app.routes import admin, avatar, backgrounds, capabilities, tts
 from app.tts_cache import make_cache_key
 from app.voice_policy import (
     batch_asr_scope,
@@ -63,14 +63,12 @@ def env(tmp_path, monkeypatch):
         metadata={"name": "Project One"},
     )
 
-    # 建立角色、背景、小助理、聲音、ASR 資源
+    # 建立角色、背景、聲音、ASR 資源
     resources = [
         (ResourceType.AVATAR_CHARACTER, "char-a", {"label": "Char A"}),
         (ResourceType.AVATAR_CHARACTER, "char-b", {"label": "Char B"}),
         (ResourceType.AVATAR_BACKGROUND, "bg-a", {"label": "Bg A"}),
         (ResourceType.AVATAR_BACKGROUND, "bg-b", {"label": "Bg B"}),
-        (ResourceType.AVATAR_MASCOT, "mascot-a", {"label": "Mascot A"}),
-        (ResourceType.AVATAR_MASCOT, "mascot-b", {"label": "Mascot B"}),
         (ResourceType.CUSTOM_VOICE, "voice-a", {"provider": "indextts"}),
         (ResourceType.CUSTOM_VOICE, "voice-b", {"provider": "cosyvoice"}),
         (ResourceType.CUSTOM_VOICE, "edge-v", {"provider": "edge-tts"}),
@@ -95,8 +93,6 @@ def env(tmp_path, monkeypatch):
             (ResourceType.AVATAR_CHARACTER, "char-b"),
             (ResourceType.AVATAR_BACKGROUND, "bg-a"),
             (ResourceType.AVATAR_BACKGROUND, "bg-b"),
-            (ResourceType.AVATAR_MASCOT, "mascot-a"),
-            (ResourceType.AVATAR_MASCOT, "mascot-b"),
             (ResourceType.CUSTOM_VOICE, "voice-a"),
             (ResourceType.CUSTOM_VOICE, "voice-b"),
             (ResourceType.ASR_ENGINE, "r2t2"),
@@ -121,8 +117,6 @@ def env(tmp_path, monkeypatch):
             (ResourceType.AVATAR_CHARACTER, "char-b"),
             (ResourceType.AVATAR_BACKGROUND, "bg-a"),
             (ResourceType.AVATAR_BACKGROUND, "bg-b"),
-            (ResourceType.AVATAR_MASCOT, "mascot-a"),
-            (ResourceType.AVATAR_MASCOT, "mascot-b"),
             (ResourceType.CUSTOM_VOICE, "voice-a"),
             (ResourceType.CUSTOM_VOICE, "voice-b"),
             (ResourceType.ASR_ENGINE, "r2t2"),
@@ -143,8 +137,6 @@ def env(tmp_path, monkeypatch):
         default_character_id="char-a",
         allowed_backgrounds=["bg-a"],
         default_background_id="bg-a",
-        allowed_mascots=["mascot-a"],
-        default_mascot_id="mascot-a",
         updated_by=root.id,
     )
 
@@ -155,15 +147,6 @@ def env(tmp_path, monkeypatch):
         lambda: [
             {"char_id": "char-a", "label": "Char A"},
             {"char_id": "char-b", "label": "Char B"},
-        ],
-    )
-    # 正式目錄只有 Haru；這裡換成兩筆才測得出專案範圍內外的標記。
-    monkeypatch.setattr(
-        mascots,
-        "builtin_mascots",
-        lambda: [
-            {"mascot_id": "mascot-a", "engine": "2d"},
-            {"mascot_id": "mascot-b", "engine": "2d"},
         ],
     )
     monkeypatch.setattr(
@@ -186,7 +169,6 @@ def env(tmp_path, monkeypatch):
     app.include_router(project_routes.router)
     app.include_router(avatar.router)
     app.include_router(backgrounds.router)
-    app.include_router(mascots.router)
     app.include_router(capabilities.router)
     app.include_router(tts.router)
     app.include_router(admin.router)
@@ -437,17 +419,7 @@ def test_list_endpoints_in_project_scope_root_vs_member(env):
     assert [b["background_id"] for b in bg_member["backgrounds"]] == ["bg-a"]
     assert bg_member["backgrounds"][0]["in_project_scope"] is True
 
-    # 5. /api/v1/avatar/mascots?project_id=proj-1
-    mascot_root = env.client.get("/api/v1/avatar/mascots", params={"project_id": "proj-1"}, headers=headers_root).json()
-    mascot_scope_root = {m["mascot_id"]: m["in_project_scope"] for m in mascot_root["mascots"]}
-    assert mascot_scope_root["mascot-a"] is True
-    assert mascot_scope_root["mascot-b"] is False
-
-    mascot_member = env.client.get("/api/v1/avatar/mascots", params={"project_id": "proj-1"}, headers=headers_member).json()
-    assert [m["mascot_id"] for m in mascot_member["mascots"]] == ["mascot-a"]
-    assert mascot_member["mascots"][0]["in_project_scope"] is True
-
-    # 6. /api/v1/me/capabilities?project_id=proj-1
+    # 5. /api/v1/me/capabilities?project_id=proj-1
     cap_root = env.client.get("/api/v1/me/capabilities", params={"project_id": "proj-1"}, headers=headers_root).json()
     asr_batch_root = {b["id"]: b["in_project_scope"] for b in cap_root["asr"]["batch"]}
     assert asr_batch_root.get("r2t2") is True

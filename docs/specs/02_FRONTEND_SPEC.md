@@ -399,8 +399,8 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 
 * `/loadtest` 與 `/loadtest/host` 都支援 `/openvman` 公開前綴。掃 QR 進入公開進場頁時直接呼叫 `POST /api/v1/loadtest/join`，成功以 cookie 進官方前台。未開放時可重新整理，裝置已登入其他帳號時須確認才送 `replace_existing`，取消會返回原前台。其他錯誤可重試。
 * 帳號的 `loadtest` 旗標會隱藏設定、帳號、登出、專案及角色切換，也停用長按解鎖。文字與語音問答、對嘴沿用原流程，展示機台行為仍由 `kiosk` 控制。壓測帳號的工作階段失效後，當前分頁顯示壓測結束。
-* 主持頁只開放給 admin／ROOT。開放時選定專案、人物或小助理、背景、語音及時長。前景每 5 秒讀一次狀態，依最新回應每秒倒數。ROOT 與開放者可查看專案、進場次數與固定進場網址，並在頁面確認關閉；其他管理員只看到開放狀態與倒數。有待清對話時，可清除自己有權管理的已結束場次並查看刪除數。
-* 官方前台的舞台需要可載入的 2D 人物。只選小助理的場次若沒有其他可用人物，進場後的問答會停在舞台初始化失敗。
+* 主持頁只開放給 admin／ROOT。開放時選定專案、2D 人物、背景、語音及時長。前景每 5 秒讀一次狀態，依最新回應每秒倒數。ROOT 與開放者可查看專案、進場次數與固定進場網址，並在頁面確認關閉；其他管理員只看到開放狀態與倒數。有待清對話時，可清除自己有權管理的已結束場次並查看刪除數。
+* 官方前台的舞台需要可載入的 2D 人物。主持人必須指定人物才能開放場次。
 
 ### 12. 管理介面（frontend/admin）
 
@@ -451,6 +451,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 `/admin/chat` 提供與 Brain 互動的控制台：
 
 * 知識庫頁首「到對話頁測試」開啟對話並帶入已選語言。單題編輯面板的「測試」另會用已儲存的問題開啟新對話並自動送出一次，問題由頁面狀態傳遞。語言以現有 `preferred_language` 欄位提供提示，問題本身的語言明確時照問題的語言回答。
+* 文字回覆可手動播放或停止朗讀。即時語音直接排程播放，打斷後即使舊片段才完成解碼也不再播放。
 * Slash 自動完成：輸入 `/` 時彈出 `SlashDropdown`，從技能清單即時過濾；↑／↓ 選擇、Enter／Tab 確認、Esc 關閉。選定的技能組成 forced tool call，Brain 直接路由到該技能。
 * 輸入歷史：`useInputHistory` 保存本 session 的使用者訊息，游標在輸入起點或輸入框為空時以 ↑／↓ 帶入；slash 選單顯示中時讓位給選單。
 * 修正成 QA：文字模式的 AI 回答操作列有「修正成 QA」，`CorrectQaModal` 帶入該輪提問與回答，改好後選快速問答分類，以 `GET`／`PUT /knowledge/qa/nodes/{id}/merged` 寫回（同題只改答案，新題併入該節點的問答檔），Brain 存檔後排程重建索引。存檔成功後若分類樹重抓失敗，在成功結果旁提示重新整理。預設 `hidden`，只進知識庫、不出現在前台快速問題。
@@ -460,7 +461,9 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 * 錯誤訊息：`api/common.ts` 的 `parseErrorMessage` 優先使用後端說明；沒有說明、回應是 HTML 錯誤頁或欄位驗證錯誤時，依狀態碼（`statusMessage`）或欄位名稱說明，連不上伺服器時說明是網路問題。
 * 角色切換、載入歷史 session、建立新對話由 `NavigationContext` 統一管理，`AppSidebar`、`ChatSidebar` 與各頁共享同一份狀態。
 
-#### 12.7 帳號 API 金鑰
+#### 12.7 帳號資源權限與 API 金鑰
+
+自訂帳號權限、編輯資源與降級為一般使用者共用 `useAccountAccessForm`。專案、人物與聲音都要有授權與預設值。新帳號預選深色背景（`dark`），已選「不指定」的背景以空字串送出，重開、勾選及全選時維持空字串。
 
 `/admin/access/api-keys`（「專案與權限」頁的 API 金鑰分頁）提供帳號 API key 的建立、列表、修改到期日與撤銷。桌面頂列、手機導覽及「專案與權限」頁皆有入口，沿用既有後台准入規則；正式一般帳號只管理自己的 key，root／admin 可選擇其管理範圍內的正式帳號，代發與替他人修改到期日的權限上限由 Backend 驗證。
 
@@ -477,11 +480,10 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 
 後台 Chat 維持批次錄音，沒有串流輸入。
 
-#### 12.9 虛擬人頁與浮動助理
+#### 12.9 虛擬人頁
 
 * 虛擬人頁（`/admin/avatar`）只有「人物」與「背景」兩個分頁；虛擬人（Persona）的綁定選單只列 2D 人物。
 * 版面：角色、背景與影片轉換表單在 `md` 以下單欄、全寬控制項，`md` 起橫向排列並允許換列。素材網格預設單欄，`lg`／`xl`／`2xl` 分別為 2／3／4 欄（`repeat(n, minmax(0, 1fr))`）；長名稱與工作進度可斷行，檔名截斷，操作按鈕文字維持單行。
-* 每頁右下角的浮動助理（`MascotWidget`）固定載入 `frontend/app/public/vendor/ai-avatar-bot/widget.html` 的內建 Live2D 角色 Haru（`buildMascotWidgetSrc` 只帶 `model` 與 `fit`），沒有切換選單，也不向後端取清單。可收合、可拖曳，收合後 iframe 留在 DOM 只隱藏。對話與即時語音的回覆音訊經 analyser 量音量，以 `mouth`／`mouth-stop` 訊息驅動嘴型；widget 送回 `close` 時收合並停止所有播放中的語音。widget 只接受 `model`、`fit` 參數與 `mouth`／`mouth-stop` 訊息。
 
 #### 12.10 導覽與共用樣式
 

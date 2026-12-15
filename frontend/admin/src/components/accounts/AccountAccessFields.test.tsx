@@ -9,7 +9,6 @@ function formWith(grants: Partial<AccountAccessForm["access"]["grants"]>): Accou
       projects: [],
       avatar_characters: [],
       custom_voices: [],
-      avatar_mascots: [],
       avatar_backgrounds: [],
       asr_engines: [],
       ...grants,
@@ -19,7 +18,6 @@ function formWith(grants: Partial<AccountAccessForm["access"]["grants"]>): Accou
       character_id: "",
       voice_provider: "",
       voice_id: "",
-      mascot_id: "",
       background_id: "",
     },
     admin_portal_access: false,
@@ -45,7 +43,6 @@ function formWith(grants: Partial<AccountAccessForm["access"]["grants"]>): Accou
         { id: "hayley", label: "Hayley", provider: "indextts" },
         { id: "Fenrir", label: "Fenrir", provider: "gemini-tts" },
       ],
-      avatar_mascots: [],
       avatar_backgrounds: [],
       asr_engines: [{ id: "breeze", label: "Breeze" }],
     },
@@ -149,6 +146,13 @@ describe("AccountAccessFields 人物預覽", () => {
 });
 
 describe("accessFromOptions", () => {
+  it("新帳號預選深色背景", async () => {
+    const { accessFromOptions } = await import("./AccountAccessFields");
+    const options = formWith({}).options!;
+    options.avatar_backgrounds = [{ id: "sea", label: "海洋" }, { id: "dark", label: "深色" }];
+    expect(accessFromOptions(options).defaults.background_id).toBe("dark");
+  });
+
   it("帶回既有的辨識引擎授權，儲存時不會被整份覆蓋掉", async () => {
     const { accessFromOptions } = await import("./AccountAccessFields");
     const options = formWith({}).options!;
@@ -163,8 +167,8 @@ describe("accessFromOptions", () => {
 
   it("辨識引擎區塊不畫登入後預設值", () => {
     render(<AccountAccessFields form={formWith({ asr_engines: ["breeze"] })} />);
-    // 只數「預設值」下拉的 label（說明文字也含這幾個字）：專案、2D 人物、小助理、聲音、背景。
+    // 只數「預設值」下拉的 label（說明文字也含這幾個字）：專案、2D 人物、聲音、背景。
     const selects = screen.getAllByText(/^登入後預設值/).filter((node) => node.tagName === "LABEL");
-    expect(selects).toHaveLength(5);
+    expect(selects).toHaveLength(4);
   });
 });

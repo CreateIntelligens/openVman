@@ -36,7 +36,6 @@ from app.routes import backgrounds as background_routes
 from app.routes import capabilities as capabilities_routes
 from app.routes import documents as document_routes
 from app.routes import interrupt as interrupt_routes
-from app.routes import mascots as mascot_routes
 from app.routes import public_characters as public_characters_routes
 from app.routes import static_assets as static_assets_routes
 from app.routes import tts as tts_routes
@@ -73,7 +72,6 @@ app.include_router(admin_routes.router)
 app.include_router(avatar_routes.router)
 app.include_router(public_characters_routes.router)
 app.include_router(background_routes.router)
-app.include_router(mascot_routes.router)
 app.include_router(static_assets_routes.router)
 app.include_router(project_router)
 app.include_router(websocket_routes.router)

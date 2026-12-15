@@ -425,8 +425,6 @@ class ProjectPolicyPayload(_StrictModel):
     default_character_id: str | None = None
     allowed_backgrounds: list[str] = Field(default_factory=list)
     default_background_id: str | None = None
-    allowed_mascots: list[str] = Field(default_factory=list)
-    default_mascot_id: str | None = None
     tts_engine_order: list[str] = Field(
         default_factory=list,
         description="沒指定引擎與聲音時的 TTS 嘗試順序（indextts、indextts-nurse、voxcpm、cosyvoice、gemini-tts、gcp-tts、aws-polly、edge-tts）；空的用部署順序",
@@ -455,8 +453,6 @@ class ProjectPolicyProfile(ProjectPolicyPayload):
             default_character_id=record.default_character_id,
             allowed_backgrounds=list(record.allowed_backgrounds),
             default_background_id=record.default_background_id,
-            allowed_mascots=list(record.allowed_mascots),
-            default_mascot_id=record.default_mascot_id,
             tts_engine_order=list(record.tts_engine_order),
             asr_engine_order=list(record.asr_engine_order),
             updated_by=record.updated_by,
@@ -531,11 +527,6 @@ def put_project_policy(
             for bg in (*body.allowed_backgrounds, body.default_background_id)
             if bg and bg.strip()
         ),
-        *(
-            (ResourceType.AVATAR_MASCOT, mascot)
-            for mascot in (*body.allowed_mascots, body.default_mascot_id)
-            if mascot and mascot.strip()
-        ),
     ]
     outside = sorted({
         f"{resource_type.value}/{resource_id.strip()}"
@@ -561,8 +552,6 @@ def put_project_policy(
             default_character_id=body.default_character_id,
             allowed_backgrounds=body.allowed_backgrounds,
             default_background_id=body.default_background_id,
-            allowed_mascots=body.allowed_mascots,
-            default_mascot_id=body.default_mascot_id,
             tts_engine_order=body.tts_engine_order,
             asr_engine_order=body.asr_engine_order,
             updated_by=current.user.id,
@@ -599,7 +588,6 @@ def get_project_resources(
     resource_types = [
         ResourceType.AVATAR_CHARACTER,
         ResourceType.AVATAR_BACKGROUND,
-        ResourceType.AVATAR_MASCOT,
         ResourceType.CUSTOM_VOICE,
         ResourceType.ASR_ENGINE,
     ]

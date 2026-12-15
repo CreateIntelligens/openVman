@@ -1,6 +1,3 @@
-import { useRef } from "react";
-
-import { useBottomBarClearance } from "../../hooks/useBottomBarClearance";
 import SegmentedControl from "../SegmentedControl";
 
 export type EditorMode = "edit" | "preview" | "split";
@@ -35,7 +32,6 @@ interface EditorSaveBarProps {
 /**
  * 編輯器底部的狀態與儲存列。
  *
- * 會把自己的高度登記成底部操作列，右下角的小助理就會往上讓，不會蓋住儲存鈕；
  * 窄畫面時狀態與按鈕各自換行。
  */
 export function EditorSaveBar({
@@ -47,11 +43,8 @@ export function EditorSaveBar({
   onDiscard,
   onSave,
 }: EditorSaveBarProps) {
-  const barRef = useRef<HTMLDivElement>(null);
-  useBottomBarClearance(barRef);
-
   return (
-    <div ref={barRef} className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 pt-2">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 pt-2">
       <div className="flex items-center gap-2 whitespace-nowrap text-xs text-content-subtle">
         <span
           className={`h-2 w-2 rounded-full ${hasUnsavedChanges ? "animate-pulse bg-amber-500" : "bg-emerald-500"}`}

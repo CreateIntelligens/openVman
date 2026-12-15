@@ -27,7 +27,6 @@ class AdminScopeResources(_StrictModel):
     projects: list[str] = Field(default_factory=list)
     avatar_characters: list[str] = Field(default_factory=list)
     custom_voices: list[str] = Field(default_factory=list)
-    avatar_mascots: list[str] = Field(default_factory=list)
     avatar_backgrounds: list[str] = Field(default_factory=list)
     # 不設 min_length：沒授權任何引擎就是「只能用預設值」，是合法狀態。
     asr_engines: list[str] = Field(default_factory=list)
@@ -40,9 +39,6 @@ class AdminScopeResources(_StrictModel):
                 scope.resource_ids(ResourceType.AVATAR_CHARACTER),
             ),
             custom_voices=sorted(scope.resource_ids(ResourceType.CUSTOM_VOICE)),
-            avatar_mascots=sorted(
-                scope.resource_ids(ResourceType.AVATAR_MASCOT),
-            ),
             avatar_backgrounds=sorted(
                 scope.resource_ids(ResourceType.AVATAR_BACKGROUND),
             ),
@@ -54,7 +50,6 @@ class AdminScopeResources(_StrictModel):
             (ResourceType.PROJECT, self.projects),
             (ResourceType.AVATAR_CHARACTER, self.avatar_characters),
             (ResourceType.CUSTOM_VOICE, self.custom_voices),
-            (ResourceType.AVATAR_MASCOT, self.avatar_mascots),
             (ResourceType.AVATAR_BACKGROUND, self.avatar_backgrounds),
             # 讀取時就有 asr_engines，寫入卻漏了這一行：上限存不進 ASR，受限管理員
             # 因此一個引擎都指派不出去（2026-10-21 補上）。

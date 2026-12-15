@@ -15,7 +15,6 @@ import {
   ForbiddenState,
   LoginScreen,
 } from "./components/auth/AuthStates";
-import MascotWidget from "./components/app/MascotWidget";
 import OfflineBanner from "./components/app/OfflineBanner";
 import TopBar, { MobileNavDrawer } from "./components/app/TopBar";
 import {
@@ -35,7 +34,6 @@ import {
   type TabAccess,
 } from "./components/app/navigation";
 import { BackendHealthProvider } from "./context/BackendHealthContext";
-import { MascotProvider } from "./context/MascotContext";
 import {
   createChatTestRequest,
   NavigationProvider,
@@ -331,11 +329,6 @@ function AppContent() {
             </div>
           </div>
         </main>
-
-        {!vendor && accessSection !== "accounts"
-          && accessSection !== "api-keys"
-          && accessSection !== "graph"
-          && <MascotWidget />}
       </div>
     </NavigationProvider>
   );
@@ -363,9 +356,7 @@ function ProjectGate() {
 
   return (
     <NavigationGuardProvider>
-      <MascotProvider>
-        <AppContent />
-      </MascotProvider>
+      <AppContent />
     </NavigationGuardProvider>
   );
 }

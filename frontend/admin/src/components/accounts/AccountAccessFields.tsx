@@ -24,7 +24,6 @@ const EMPTY_ACCESS: AccountAccessInput = {
     projects: [],
     avatar_characters: [],
     custom_voices: [],
-    avatar_mascots: [],
     avatar_backgrounds: [],
     asr_engines: [],
   },
@@ -33,7 +32,6 @@ const EMPTY_ACCESS: AccountAccessInput = {
     character_id: "",
     voice_provider: "",
     voice_id: "",
-    mascot_id: "",
     background_id: "",
   },
   admin_portal_access: false,
@@ -45,7 +43,6 @@ const GROUPS: Array<{
   grantType: GrantType;
   title: string;
   description: string;
-  extraGrantType?: GrantType;
 }> = [
   {
     grantType: "projects",
@@ -53,11 +50,9 @@ const GROUPS: Array<{
     description: "選擇可查詢的知識庫，並指定登入後預設專案。",
   },
   {
-    // 小助理（內建 Live2D Haru）的授權跟人物放同一張清單，不另開分類。
     grantType: "avatar_characters",
-    extraGrantType: "avatar_mascots",
     title: "虛擬人物",
-    description: "選擇可使用的人物與小助理，並指定登入後預設值。",
+    description: "選擇可使用的人物，並指定登入後預設值。",
   },
   {
     grantType: "custom_voices",
@@ -67,7 +62,7 @@ const GROUPS: Array<{
   {
     grantType: "avatar_backgrounds",
     title: "舞台背景",
-    description: "選擇可使用的背景，並指定登入後預設背景。",
+    description: "選擇可使用的背景，登入後預設背景可不指定。",
   },
   {
     // 沒有「預設引擎」欄位：沒選過的人一律用部署設定的 ASR_PROVIDER，後台改不了。
@@ -185,13 +180,6 @@ export function accessFromOptions(
     options.custom_voices,
     PREFERRED_VOICE,
   );
-  const mascots = initialSelection(
-    current?.grants?.avatar_mascots,
-    options.avatar_mascots ?? [],
-    "",
-    true,
-  );
-  // 背景預設給深色（前台的 fallback 也是它），小助理才是完全選填。
   const backgrounds = initialSelection(
     current?.grants?.avatar_backgrounds,
     options.avatar_backgrounds ?? [],
@@ -213,7 +201,6 @@ export function accessFromOptions(
       ...selectedProjectPermissions(current?.grants?.project_permissions, projects),
       avatar_characters: characters,
       custom_voices: voices,
-      avatar_mascots: mascots,
       avatar_backgrounds: backgrounds,
       asr_engines: asrEngines,
     },
@@ -225,8 +212,9 @@ export function accessFromOptions(
       ),
       voice_provider: voice?.provider ?? "indextts",
       voice_id: voiceId,
-      mascot_id: initialDefault(current?.defaults?.mascot_id, mascots),
-      background_id: initialDefault(current?.defaults?.background_id, backgrounds),
+      background_id: current?.defaults?.background_id === ""
+        ? ""
+        : initialDefault(current?.defaults?.background_id, backgrounds),
     },
     admin_portal_access: current?.admin_portal_access ?? false,
     kiosk: current?.kiosk ?? false,
@@ -353,11 +341,6 @@ export function useAccountAccessForm(
             },
           };
         }
-        case "avatar_mascots":
-          return {
-            ...current,
-            defaults: { ...current.defaults, mascot_id: value },
-          };
         case "avatar_backgrounds":
           return {
             ...current,
@@ -413,13 +396,8 @@ export function useAccountAccessForm(
             nextDefaults.voice_id = nextVoiceId;
           }
           break;
-        case "avatar_mascots":
-          if (!next.includes(current.defaults.mascot_id ?? "")) {
-            nextDefaults.mascot_id = next[0] ?? "";
-          }
-          break;
         case "avatar_backgrounds":
-          if (!next.includes(current.defaults.background_id ?? "")) {
+          if (current.defaults.background_id && !next.includes(current.defaults.background_id)) {
             nextDefaults.background_id = next[0] ?? "";
           }
           break;
@@ -433,20 +411,6 @@ export function useAccountAccessForm(
     }
   }
 
-  // 人物與小助理至少擇一（與後端 _normalize_account_access 的規則一致）。
-  // 小助理與背景本身都是選填，
-  // 但一旦選了就必須指定預設值，否則後端會擋下整批。
-  const hasStageAvatar = (
-    access.grants.avatar_characters.length > 0
-    || (access.grants.avatar_mascots?.length ?? 0) > 0
-  ) && Boolean(access.defaults.character_id || access.defaults.mascot_id);
-  const mascotDefaultOk = (access.grants.avatar_mascots?.length ?? 0) === 0
-    || Boolean(access.defaults.mascot_id);
-  const characterDefaultOk = access.grants.avatar_characters.length === 0
-    || Boolean(access.defaults.character_id);
-  const backgroundDefaultOk = (access.grants.avatar_backgrounds?.length ?? 0) === 0
-    || Boolean(access.defaults.background_id);
-
   const complete = Boolean(
     options
       && access.grants.projects.length > 0
@@ -454,10 +418,7 @@ export function useAccountAccessForm(
       && access.defaults.project_id
       && access.defaults.voice_provider
       && access.defaults.voice_id
-      && hasStageAvatar
-      && characterDefaultOk
-      && mascotDefaultOk
-      && backgroundDefaultOk,
+      && access.grants.avatar_characters.includes(access.defaults.character_id),
   );
 
   return {
@@ -492,8 +453,6 @@ function defaultOptionValue(
       return defaults.character_id;
     case "custom_voices":
       return defaults.voice_id;
-    case "avatar_mascots":
-      return defaults.mascot_id ?? "";
     case "avatar_backgrounds":
       return defaults.background_id ?? "";
     case "asr_engines":
@@ -607,40 +566,22 @@ export default function AccountAccessFields({
   );
 }
 
-/** 併入同一張清單時，用後綴標示這筆屬於哪個分類（與前台選單一致）。*/
-const GRANT_SUFFIX: Partial<Record<GrantType, string>> = {
-  avatar_characters: "openVman 2D",
-  avatar_mascots: "小助理",
-};
-
-interface MergedOption extends AccountAccessOption {
-  grantType: GrantType;
-}
-
 function AccessGroup({
   form,
   grantType,
-  extraGrantType,
   title,
   description,
   allowProjectWrites,
 }: {
   form: AccountAccessForm;
   grantType: GrantType;
-  extraGrantType?: GrantType;
   title: string;
   description: string;
   allowProjectWrites: boolean;
 }) {
-  const grantTypes: GrantType[] = extraGrantType
-    ? [grantType, extraGrantType]
-    : [grantType];
-
-  const options: MergedOption[] = grantTypes.flatMap((type) =>
-    (form.options?.[type] ?? []).map((option) => ({ ...option, grantType: type })),
-  );
-  const isSelected = (option: MergedOption): boolean =>
-    (form.access.grants[option.grantType] ?? []).includes(option.id);
+  const options = form.options?.[grantType] ?? [];
+  const isSelected = (option: AccountAccessOption): boolean =>
+    (form.access.grants[grantType] ?? []).includes(option.id);
   const selectedOptions = options.filter(isSelected);
 
   // 人物依擁有的專案、聲音依引擎分區段：幾十個項目攤成一張清單，
@@ -648,18 +589,12 @@ function AccessGroup({
   const sections = groupAccessOptions(grantType, options, form.options?.projects ?? []);
 
   /** 把 ids 加進（或移出）各自分類的授權清單；一次只動傳進來的這些。 */
-  function setSelected(targets: MergedOption[], selected: boolean) {
-    for (const type of grantTypes) {
-      const ids = targets
-        .filter((option) => option.grantType === type)
-        .map((option) => option.id);
-      if (ids.length === 0) continue;
-      const current = form.access.grants[type] ?? [];
-      const next = selected
-        ? Array.from(new Set([...current, ...ids]))
-        : current.filter((id) => !ids.includes(id));
-      form.setSelection(type, next);
-    }
+  function setSelected(targets: AccountAccessOption[], selected: boolean) {
+    const ids = targets.map((option) => option.id);
+    const current = form.access.grants[grantType] ?? [];
+    form.setSelection(grantType, selected
+      ? Array.from(new Set([...current, ...ids]))
+      : current.filter((id) => !ids.includes(id)));
   }
 
   const allSelected = options.length > 0 && options.every(isSelected);
@@ -684,13 +619,12 @@ function AccessGroup({
       <GroupedChecklist
         sections={sections}
         isSelected={isSelected}
-        onToggle={(option) => form.toggle(option.grantType, option.id)}
+        onToggle={(option) => form.toggle(grantType, option.id)}
         onSetAll={setSelected}
         loading={form.loading}
         emptyText="目前沒有可授權項目"
-        keyOf={(option) => `${option.grantType}:${option.id}`}
         searchLabel={`搜尋${title}`}
-        preview={(option) => option.grantType === "avatar_characters" ? (
+        preview={(option) => grantType === "avatar_characters" ? (
           // 人物只看 id 對不出是誰；跟 Avatar 頁一樣拿影片第一格當預覽，
           // 只預載 metadata、不播，幾十個人物也不會拖慢對話框。
           <video
@@ -702,7 +636,6 @@ function AccessGroup({
             className="h-10 w-auto shrink-0 rounded bg-surface-sunken object-cover"
           />
         ) : null}
-        titleSuffix={(option) => GRANT_SUFFIX[option.grantType] ? ` · ${GRANT_SUFFIX[option.grantType]}` : ""}
       />
       {grantType === "projects" && allowProjectWrites && selectedOptions.length > 0 && (
         <div className="mt-4 space-y-3">
@@ -735,38 +668,30 @@ function AccessGroup({
           })}
         </div>
       )}
-      {grantTypes.filter((type) => type !== "asr_engines").map((type) => {
-        // 辨識引擎沒有帳號層級的預設（沒選過的人用部署設定），不畫下拉免得讓人以為有。
-        const typeOptions = selectedOptions.filter((o) => o.grantType === type);
-        const suffix = GRANT_SUFFIX[type];
-        // 合併顯示時，兩種分類各自保有自己的預設值（後端 defaults 是分開的欄位）。
-        const optional = type === "avatar_mascots" || type === "avatar_backgrounds";
-        return (
-          <label
-            key={type}
-            className="mt-4 block border-t border-border pt-4 text-xs font-medium text-content-muted"
+      {grantType !== "asr_engines" && (
+        <label
+          className="mt-4 block border-t border-border pt-4 text-xs font-medium text-content-muted"
+        >
+          登入後預設值
+          <select
+            className="input mt-2"
+            value={defaultOptionValue(form.access.defaults, grantType)}
+            onChange={(event) => form.setDefault(grantType, event.target.value)}
+            disabled={selectedOptions.length === 0}
           >
-            登入後預設值{suffix ? `（${suffix}）` : ""}
-            <select
-              className="input mt-2"
-              value={defaultOptionValue(form.access.defaults, type)}
-              onChange={(event) => form.setDefault(type, event.target.value)}
-              disabled={typeOptions.length === 0}
-            >
-              {typeOptions.length === 0 && <option value="">尚未選擇授權</option>}
-              {optional && typeOptions.length > 0 && <option value="">不指定</option>}
-              {typeOptions.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {/* 兩台 IndexTTS 都有 Hayley，只寫名稱會選錯台。 */}
-                  {type === "custom_voices" && option.provider
-                    ? `${option.label}（${providerLabel(option.provider)}）`
-                    : option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        );
-      })}
+            {selectedOptions.length === 0 && <option value="">尚未選擇授權</option>}
+            {grantType === "avatar_backgrounds" && selectedOptions.length > 0 && <option value="">不指定</option>}
+            {selectedOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {/* 兩台 IndexTTS 都有 Hayley，只寫名稱會選錯台。 */}
+                {grantType === "custom_voices" && option.provider
+                  ? `${option.label}（${providerLabel(option.provider)}）`
+                  : option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
     </fieldset>
   );
 }

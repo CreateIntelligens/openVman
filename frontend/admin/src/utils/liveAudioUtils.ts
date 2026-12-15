@@ -3,7 +3,6 @@ import {
   encodePcm16,
   encodeWav,
   resamplePcm,
-  rmsVolume,
 } from "@shared/speech";
 
 export {
@@ -11,7 +10,6 @@ export {
   encodePcm16,
   encodeWav,
   resamplePcm,
-  rmsVolume,
 };
 
 export function encodeArrayBufferToBase64(buffer: ArrayBuffer): string {

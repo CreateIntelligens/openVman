@@ -135,7 +135,6 @@ def _register_scoped_resources(runtime: AuthRuntime) -> dict[str, object]:
             "projects": ["project-a"],
             "avatar_characters": ["character-a"],
             "custom_voices": ["voice-a"],
-            "avatar_mascots": [],
             "avatar_backgrounds": [],
             "asr_engines": [],
         },
@@ -144,7 +143,6 @@ def _register_scoped_resources(runtime: AuthRuntime) -> dict[str, object]:
             "character_id": "character-a",
             "voice_provider": "indextts",
             "voice_id": "voice-a",
-            "mascot_id": "",
             "background_id": "",
         },
     }

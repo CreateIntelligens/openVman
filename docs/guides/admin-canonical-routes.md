@@ -37,7 +37,7 @@
 | 模型供應商 | 主對話模型：`/admin/model-providers` | 決策模型：`/admin/model-providers/decision`；Gemini 語音：`/admin/model-providers/voice`；API 金鑰：`/admin/model-providers/keys` |
 | 系統狀態 | 健康：`/admin/system` | 監控（Grafana）：`/admin/system/monitoring` |
 
-子路徑最多兩層，只有「專案與權限 → 帳號」用到第二層；合法組合集中在 `adminSubViews`，其他組合（例如 `/admin/access/graph/extra`）解析為無效路由。已拿掉的小助理分頁 `/admin/avatar/mascots` 也一樣，不轉址。
+子路徑最多兩層，只有「專案與權限 → 帳號」用到第二層；合法組合集中在 `adminSubViews`，其他組合（例如 `/admin/access/graph/extra`）解析為無效路由。
 
 ### 分頁權限
 

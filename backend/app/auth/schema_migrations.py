@@ -443,6 +443,21 @@ _LOADTEST_STATEMENTS = (
 # temporary_credentials 會跟著刪，清對話不能靠它找人。
 _LOADTEST_CLEANUP_SCHEMA_VERSION = 31
 _LOADTEST_CLEANUP_MIGRATION_NAME = "loadtest_sessions_cleared_at"
+
+_RETIRE_MASCOTS_SCHEMA_VERSION = 32
+_RETIRE_MASCOTS_STATEMENTS = (
+    "DELETE FROM resource_grants WHERE resource_type = 'avatar_mascot'",
+    "DELETE FROM admin_resource_scopes WHERE resource_type = 'avatar_mascot'",
+    "DELETE FROM project_resource_assignments WHERE resource_type = 'avatar_mascot'",
+    "DELETE FROM resources WHERE resource_type = 'avatar_mascot'",
+    "UPDATE account_defaults SET mascot_id = '' WHERE mascot_id <> ''",
+    """
+    UPDATE project_policies
+    SET default_mascot_id = NULL, allowed_mascots_json = '[]'
+    WHERE default_mascot_id IS NOT NULL OR allowed_mascots_json <> '[]'
+    """,
+)
+
 _PROJECT_RESOURCE_SCOPE_MIGRATION_NAME = "project_resource_scope"
 
 _PROJECT_RESOURCE_SCOPE_RESOURCES_TABLE = """

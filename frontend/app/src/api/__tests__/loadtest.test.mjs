@@ -73,15 +73,14 @@ const form = {
   voice_provider: " tts ",
   voice_id: " voice ",
   character_id: " character ",
-  mascot_id: " mascot ",
   background_id: " background ",
   duration_minutes: 120,
 }
 
-test("opening requires a character or mascot", () => {
+test("opening requires a character", () => {
   assert.throws(
-    () => buildOpenBody({ ...form, character_id: "", mascot_id: " " }),
-    /人物或小助理至少選一個/,
+    () => buildOpenBody({ ...form, character_id: "" }),
+    /請選擇人物/,
   )
 })
 
@@ -91,7 +90,6 @@ test("opening trims identifiers and clamps whole minutes", () => {
     voice_provider: "tts",
     voice_id: "voice",
     character_id: "character",
-    mascot_id: "mascot",
     background_id: "background",
     duration_minutes: 120,
   })
