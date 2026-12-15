@@ -98,7 +98,6 @@ def _batch_body() -> dict[str, object]:
             "projects": ["proj-b85afb8bb6"],
             "avatar_characters": ["0713"],
             "custom_voices": ["hayley"],
-            "avatar_mascots": [],
             "avatar_backgrounds": [],
         },
         "defaults": {
@@ -106,7 +105,6 @@ def _batch_body() -> dict[str, object]:
             "character_id": "0713",
             "voice_provider": "indextts",
             "voice_id": "hayley",
-            "mascot_id": "",
             "background_id": "",
         },
     }

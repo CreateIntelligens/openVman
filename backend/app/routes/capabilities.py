@@ -29,7 +29,7 @@ from app.auth.settings_routes import get_my_asr_provider
 from app.auth.voice_access import resolve_tts_voice
 from app.gateway.asr_stream import configured_stream_engines
 from app.gateway.ingestion_audio import configured_providers
-from app.routes import admin, avatar, backgrounds, mascots
+from app.routes import admin, avatar, backgrounds
 
 router = APIRouter(tags=["Account"])
 
@@ -45,6 +45,7 @@ class CapabilityDefaults(BaseModel):
     character_id: str = ""
     voice_provider: str = ""
     voice_id: str = ""
+    # 小助理已移除；schema_version 1 的必填欄位不能消失，固定回空值。
     mascot_id: str = ""
     background_id: str = ""
 
@@ -90,7 +91,7 @@ class ProjectPolicyCapability(BaseModel):
     default_character_id: str | None = None
     allowed_backgrounds: list[str] | None = None
     default_background_id: str | None = None
-    allowed_mascots: list[str] | None = None
+    allowed_mascots: list[str] = []
     default_mascot_id: str | None = None
 
 
@@ -100,7 +101,7 @@ class AccountCapabilities(BaseModel):
     defaults: CapabilityDefaults
     projects: list[dict[str, Any]]
     characters: list[dict[str, Any]]
-    mascots: list[dict[str, Any]]
+    mascots: list[dict[str, Any]] = []
     backgrounds: list[dict[str, Any]]
     tts: TtsCapabilities
     asr: AsrCapabilities
@@ -173,9 +174,6 @@ async def get_capabilities(
     characters = await avatar.list_characters(
         project_id=project_id or None, current=current, runtime=runtime
     )
-    mascot_list = await mascots.list_mascots(
-        project_id=project_id or None, current=current, runtime=runtime
-    )
     background_list = await backgrounds.list_backgrounds(
         project_id=project_id or None, current=current, runtime=runtime
     )
@@ -234,7 +232,6 @@ async def get_capabilities(
         }),
         projects=project_list,
         characters=characters["characters"],
-        mascots=mascot_list["mascots"],
         backgrounds=background_list["backgrounds"],
         tts=TtsCapabilities(providers=json.loads(tts_providers.body)),
         asr=AsrCapabilities(
@@ -287,8 +284,6 @@ async def get_capabilities(
         default_character_id=policy.default_character_id,
         allowed_backgrounds=list(policy.allowed_backgrounds),
         default_background_id=policy.default_background_id,
-        allowed_mascots=list(policy.allowed_mascots),
-        default_mascot_id=policy.default_mascot_id,
     ).model_dump(mode="json")
     return JSONResponse(content=payload)
 

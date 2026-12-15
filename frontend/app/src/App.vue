@@ -18,10 +18,13 @@
         :immersive="immersive"
         :camera-preview-scale="settings.cameraPreviewScale"
         :settings-visible="visitor.settingsVisible.value"
+        :kiosk-switchable="visitor.kioskSource.value === 'off' && !visitor.loadtest.value"
+        :locked="visitor.kiosk.value && !visitor.settingsVisible.value && !visitor.loadtest.value"
         :title="stageTitle"
         :listening="activeAsr.isListening.value"
         @unlock-request="!visitor.loadtest.value && (showUnlock = true)"
         @open-settings="showSettings = true"
+        @enter-kiosk="handleEnterKiosk"
         @toggle-camera="handleToggleCamera"
         @toggle-immersive="handleToggleImmersive"
         @camera-preview-scale-change="handleCameraPreviewScaleChange"
@@ -172,7 +175,6 @@
       @background-change="handleBackgroundChange"
       @apply="handleSettingsApply"
       :kiosk-source="visitor.kioskSource.value"
-      @enter-kiosk="handleEnterKiosk"
     />
 
     <StartOverlay
@@ -368,7 +370,7 @@ useIdleReset({
     greeting.reset();
   },
 });
-// 設定裡切成展示機台：關掉設定，回到開始畫面，等來賓點一下。
+// 控制列切成展示模式：關掉設定，回到開始畫面，等來賓點一下。
 function handleEnterKiosk(): void {
   showSettings.value = false;
   if (activeAsr.value.isListening.value) handleAsrToggle();

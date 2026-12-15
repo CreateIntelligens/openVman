@@ -178,6 +178,8 @@ _END_USER_AUTH_HEADERS = frozenset({"authorization", "cookie"})
 # 這些 Brain 路徑由 Backend 自己的路由（含帳號範圍限制）對外提供，
 # catch-all 直通會繞過那層限制，所以一律擋掉。
 _BACKEND_OWNED_PREFIXES = (
+    # 人物素材路由由 Backend 處理，退役的子路徑也不應轉給 Brain。
+    "avatar",
     # 備份限 ROOT，由 routes/admin.py 轉發；catch-all 不得讓一般帳號直通。
     "backups",
     # Brain 的 internal 路由（斷路器重置、金鑰指紋、設定刷新）只給 Backend 自己的

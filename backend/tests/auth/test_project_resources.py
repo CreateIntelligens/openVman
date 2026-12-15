@@ -75,11 +75,6 @@ def env(tmp_path, monkeypatch):
         metadata={"label": "Global Bg 1"},
     )
     runtime.resources.upsert_system_resource(
-        resource_type=ResourceType.AVATAR_MASCOT,
-        resource_id="mascot-global-1",
-        metadata={"label": "Global Mascot 1"},
-    )
-    runtime.resources.upsert_system_resource(
         resource_type=ResourceType.CUSTOM_VOICE,
         resource_id="voice-global-1",
         metadata={"label": "Global Voice 1", "provider": "indextts"},
@@ -118,7 +113,6 @@ def env(tmp_path, monkeypatch):
             (ResourceType.PROJECT, "proj-1"),
             (ResourceType.AVATAR_CHARACTER, "char-global-1"),
             (ResourceType.AVATAR_BACKGROUND, "bg-global-1"),
-            (ResourceType.AVATAR_MASCOT, "mascot-global-1"),
             (ResourceType.CUSTOM_VOICE, "voice-global-1"),
             (ResourceType.ASR_ENGINE, "breeze"),
         ],
@@ -148,13 +142,12 @@ def env(tmp_path, monkeypatch):
         created_by=root.id,
     )
 
-    from app.routes import avatar as avatar_routes, backgrounds as background_routes, mascots as mascot_routes, static_assets as static_assets_routes
+    from app.routes import avatar as avatar_routes, backgrounds as background_routes, static_assets as static_assets_routes
 
     app = FastAPI()
     app.include_router(project_routes.router)
     app.include_router(avatar_routes.router)
     app.include_router(background_routes.router)
-    app.include_router(mascot_routes.router)
     app.include_router(static_assets_routes.router)
     app.add_middleware(FailClosedAuthMiddleware, runtime=runtime)
     app.dependency_overrides[get_auth_runtime] = lambda: runtime
@@ -301,7 +294,6 @@ def test_get_project_resources_api(env):
     payload = r.json()
     assert "avatar_character" in payload
     assert "avatar_background" in payload
-    assert "avatar_mascot" in payload
     assert "custom_voice" in payload
     assert "asr_engine" in payload
     assert "characters" not in payload
@@ -516,28 +508,6 @@ def test_backgrounds_route_project_scope(env, monkeypatch):
     assert "bg-proj-1" not in unscoped_bgs
 
 
-def test_mascots_route_project_scope(env, monkeypatch):
-    from app.routes import mascots as mascot_routes
-
-    monkeypatch.setattr(
-        mascot_routes,
-        "builtin_mascots",
-        lambda: [
-            {"mascot_id": "mascot-global-1", "label": "Global Mascot 1", "engine": "2d"},
-        ],
-    )
-
-    # 帶 project_id
-    r = env.client.get(
-        "/api/v1/avatar/mascots",
-        params={"project_id": "proj-1"},
-        headers=_headers(env, env.member),
-    )
-    assert r.status_code == 200
-    mascots = {m["mascot_id"]: m for m in r.json()["mascots"]}
-    assert "mascot-global-1" in mascots
-    assert mascots["mascot-global-1"]["source"] == "grant"
-
 
 def test_migration_23_idempotency_and_v22_upgrade(tmp_path):
     """Migration 23: v22 -> v23 升級、舊資料 owner_project_id 為 NULL，多次執行保證冪等。"""
@@ -691,9 +661,9 @@ def test_upload_with_project_id_by_scoped_admin(env, monkeypatch):
 
 
 def test_list_resources_with_unauthorized_project_returns_404(env):
-    """列表 ?project_id= 非成員 404（avatar / backgrounds / mascots）。"""
+    """列表 ?project_id= 非成員 404（avatar / backgrounds）。"""
     # member 只有 proj-1 權限，查詢未授權的 proj-2 一律回 404
-    for endpoint in ["/api/v1/avatar", "/api/v1/backgrounds", "/api/v1/avatar/mascots"]:
+    for endpoint in ["/api/v1/avatar", "/api/v1/backgrounds"]:
         r = env.client.get(
             endpoint,
             params={"project_id": "proj-2"},
@@ -702,7 +672,7 @@ def test_list_resources_with_unauthorized_project_returns_404(env):
         assert r.status_code == 404, f"{endpoint} should return 404 for unauthorized project"
 
     # member 查詢授權的 proj-1 回 200
-    for endpoint in ["/api/v1/avatar", "/api/v1/backgrounds", "/api/v1/avatar/mascots"]:
+    for endpoint in ["/api/v1/avatar", "/api/v1/backgrounds"]:
         r = env.client.get(
             endpoint,
             params={"project_id": "proj-1"},

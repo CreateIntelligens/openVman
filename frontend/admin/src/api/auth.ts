@@ -24,7 +24,6 @@ export interface AccountDefaults {
   character_id: string;
   voice_provider: string;
   voice_id: string;
-  mascot_id?: string;
   background_id?: string;
 }
 
@@ -87,7 +86,6 @@ function safeAccountDefaults(
     character_id: defaults.character_id,
     voice_provider: defaults.voice_provider,
     voice_id: defaults.voice_id,
-    mascot_id: defaults.mascot_id,
     background_id: defaults.background_id,
   };
 }
@@ -120,9 +118,6 @@ function safeAccount(account: Account): Account {
       project_permissions: account.grants.project_permissions,
       avatar_characters: [...account.grants.avatar_characters],
       custom_voices: [...account.grants.custom_voices],
-      avatar_mascots: account.grants.avatar_mascots
-        ? [...account.grants.avatar_mascots]
-        : undefined,
       avatar_backgrounds: account.grants.avatar_backgrounds
         ? [...account.grants.avatar_backgrounds]
         : undefined,
@@ -166,7 +161,6 @@ export interface AccountResourceGrants {
   project_permissions?: Record<string, ProjectWritePermissions>;
   avatar_characters: string[];
   custom_voices: string[];
-  avatar_mascots?: string[];
   avatar_backgrounds?: string[];
   asr_engines?: string[];
 }
@@ -186,7 +180,6 @@ export interface AccountAccessOptions {
   projects: AccountAccessOption[];
   avatar_characters: AccountAccessOption[];
   custom_voices: AccountAccessOption[];
-  avatar_mascots?: AccountAccessOption[];
   avatar_backgrounds?: AccountAccessOption[];
   asr_engines?: AccountAccessOption[];
 }
@@ -197,7 +190,6 @@ export interface AdminScopeResources {
   projects: string[];
   avatar_characters: string[];
   custom_voices: string[];
-  avatar_mascots: string[];
   avatar_backgrounds: string[];
   asr_engines: string[];
 }

@@ -360,7 +360,6 @@ export interface GrantCounts {
   characters: number;
   voices: number;
   asr: number;
-  mascots: number;
   backgrounds: number;
 }
 
@@ -371,7 +370,6 @@ export function grantCounts(account: Account): GrantCounts {
     characters: grants?.avatar_characters.length ?? 0,
     voices: grants?.custom_voices.length ?? 0,
     asr: grants?.asr_engines?.length ?? 0,
-    mascots: grants?.avatar_mascots?.length ?? 0,
     backgrounds: grants?.avatar_backgrounds?.length ?? 0,
   };
 }

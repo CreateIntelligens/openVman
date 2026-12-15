@@ -22,7 +22,7 @@ The Backend SHALL expose every HTTP and WebSocket endpoint under exactly one of 
 - **WHEN** a client requests `/static/characters/{char_id}/01.webm` or `/static/backgrounds/{background_id}/{file}`
 - **THEN** the file is served with the same authorization rules that applied to `/assets` and `/backgrounds`
 - **WHEN** a client requests anything under `/static/mascots/`
-- **THEN** the response status is 404, because the only mascot is the built-in Live2D Haru and it has no served files
+- **THEN** the response status is 404 because this static route is retired
 
 #### Scenario: Asset URLs in API responses use the new family
 - **WHEN** the background or character APIs return `thumbnail_url`, `url`, or asset base paths

@@ -42,7 +42,6 @@ const VIEW_MODE_OPTIONS: Array<{ id: ViewMode; label: string }> = [
 type Status = { type: "success" | "error"; message: string } | null;
 type AvatarBindingOption = Pick<AvatarCharacter, "char_id" | "label">;
 
-// 前台舞台只有 2D 影片人物，虛擬人只能綁人物；小助理不是舞台上的角色。
 const PERSONA_DOC_LABELS: Record<string, string> = {
        "SOUL.md": "個性與說話方式",
        "AGENTS.md": "工作規則",

@@ -147,7 +147,7 @@ export default function TemporaryBatchPanel({
 
   async function generateBatch() {
     if (!accessForm.complete) {
-      setError("每一類至少選擇一項授權資源，並指定登入後預設值。");
+      setError("專案、人物與聲音各須授權至少一項並指定預設值。");
       return;
     }
 

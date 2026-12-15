@@ -15,7 +15,7 @@ from math import ceil
 
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth.dependencies import (
     CurrentAccount,
@@ -57,21 +57,14 @@ class _StrictModel(BaseModel):
 
 
 class OpenLoadtestRequest(_StrictModel):
-    """One test project, a voice, and a character or mascot; the backend builds the grants."""
+    """One test project, a voice, and a character; the backend builds the grants."""
 
     project_id: str = Field(min_length=1)
     voice_provider: str
     voice_id: str = Field(min_length=1)
-    character_id: str = ""
-    mascot_id: str = ""
+    character_id: str = Field(min_length=1)
     background_id: str = ""
     duration_minutes: int = Field(default=_DEFAULT_MINUTES, ge=10, le=_MAX_MINUTES)
-
-    @model_validator(mode="after")
-    def _needs_an_avatar(self) -> OpenLoadtestRequest:
-        if not self.character_id and not self.mascot_id:
-            raise ValueError("character_id or mascot_id is required")
-        return self
 
     def grants(self) -> list[tuple[ResourceType, str]]:
         # 只授權這一個專案與選定的外觀、聲音：不收任意 grants，才不會被帶進第二個專案。
@@ -81,20 +74,18 @@ class OpenLoadtestRequest(_StrictModel):
         ]
         for resource_type, resource_id in (
             (ResourceType.AVATAR_CHARACTER, self.character_id),
-            (ResourceType.AVATAR_MASCOT, self.mascot_id),
             (ResourceType.AVATAR_BACKGROUND, self.background_id),
         ):
             if resource_id:
                 grants.append((resource_type, resource_id))
         return grants
 
-    def defaults(self) -> tuple[str, str, str, str, str, str]:
+    def defaults(self) -> tuple[str, str, str, str, str]:
         return (
             self.project_id,
             self.character_id,
             self.voice_provider,
             self.voice_id,
-            self.mascot_id,
             self.background_id,
         )
 

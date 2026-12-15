@@ -37,6 +37,8 @@ from .schema_migrations import (
     _PROJECT_ENGINE_ORDER_MIGRATION_NAME,
     _PROJECT_ENGINE_ORDER_SCHEMA_VERSION,
     _PROJECT_RESOURCE_SCOPE_SCHEMA_VERSION,
+    _RETIRE_MASCOTS_SCHEMA_VERSION,
+    _RETIRE_MASCOTS_STATEMENTS,
     _ROOT_ACCOUNT_MIGRATION_NAME,
     _ROOT_ACCOUNT_SCHEMA_VERSION,
     _TEMPORARY_USERNAME_MIGRATION_NAME,
@@ -222,6 +224,20 @@ class AuthDatabase:
         self._add_web_search_access()
         self._add_loadtest()
         self._add_loadtest_cleanup()
+        self._retire_mascots()
+
+    def _retire_mascots(self) -> None:
+        # 專案指派表與政策欄位在 _MIGRATIONS 之後才由 schema 23 補齊。
+        # 每次啟動都清，不靠版本號跳過：回退到舊版會再寫入小助理資料，
+        # 留著的話 ResourceType 解析失敗，帳號清單整頁 500。
+        with self.transaction(write=True) as connection:
+            for statement in _RETIRE_MASCOTS_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version, details_json) "
+                "VALUES (?, ?)",
+                (_RETIRE_MASCOTS_SCHEMA_VERSION, json.dumps({"name": "retire_mascots"})),
+            )
 
     def _add_loadtest_cleanup(self) -> None:
         """Add loadtest_sessions.cleared_at and account_ids (schema 31)."""

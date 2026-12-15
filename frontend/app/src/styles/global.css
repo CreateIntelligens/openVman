@@ -71,6 +71,15 @@ body {
   }
 }
 
+/* 直式大螢幕（kiosk 1080×1920）的全螢幕：介面照一般電腦的字級設計，站著看太小。
+ * 依鶴記 kiosk 設計稿（1080 寬：內文 34px、小字 22px）把 1rem 放大成畫面寬的 1/32
+ * （1080 寬時約 34px），整個介面跟著等比放大。iPad 直放高度不到，不受影響。 */
+@media (orientation: portrait) and (min-width: 62.5rem) and (min-height: 106.25rem) {
+  html:has(.app-shell.immersive) {
+    font-size: calc(100vw / 32);
+  }
+}
+
 /* 全螢幕時長按、拖曳不跳系統選單，也不把畫面拉走；輸入框要留著，否則 iOS 打不了字。 */
 html:has(.app-shell.immersive) {
   touch-action: manipulation;

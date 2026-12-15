@@ -31,6 +31,21 @@ def setup(tmp_path: Path):
     return runtime, account
 
 
+def test_old_mascot_preferences_do_not_leak_into_read_or_merge(setup):
+    runtime, account = setup
+    runtime.account_access.merge_preferences(
+        account.user.id, {"mascotId": "old", "backgroundId": "dark"}
+    )
+    assert get_my_preferences(account=account, runtime=runtime).values == {
+        "backgroundId": "dark",
+    }
+    merged = update_my_preferences(
+        MyPreferences(values={"characterId": "c"}),
+        account=account, runtime=runtime,
+    )
+    assert merged.values == {"backgroundId": "dark", "characterId": "c"}
+
+
 def test_nothing_saved_yet_returns_empty(setup):
     runtime, account = setup
     assert get_my_preferences(account=account, runtime=runtime).values == {}

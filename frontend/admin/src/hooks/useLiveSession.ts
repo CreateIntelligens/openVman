@@ -20,8 +20,7 @@ import {
   stopLivePlayback,
   transcodeRecordedBlobsToPcmChunks,
 } from "../utils/live-session-audio";
-import { preferredRecorderMimeType, rmsVolume } from "../utils/liveAudioUtils";
-import { useMascot } from "../context/MascotContext";
+import { preferredRecorderMimeType } from "../utils/liveAudioUtils";
 import { LiveWebSocketManager, type LiveWebSocketState } from "../utils/live-websocket-manager";
 
 export type LiveWsState = LiveWebSocketState;
@@ -130,42 +129,6 @@ export function useLiveSession({
 
   const clearError = useCallback(() => setError(""), []);
 
-  // 語音對話的回覆是串流分段播放，每段都經過 analyser 量音量，驅動小助理的嘴型。
-  const { driveMouth, stopMouth } = useMascot();
-  const mascotOutputRef = useRef<AudioNode | null>(null);
-  const mascotAnalyserRef = useRef<AnalyserNode | null>(null);
-  const mascotRafRef = useRef<number | null>(null);
-  const stopMascotMouth = useCallback(() => {
-    if (mascotRafRef.current !== null) {
-      cancelAnimationFrame(mascotRafRef.current);
-      mascotRafRef.current = null;
-    }
-    stopMouth();
-  }, [stopMouth]);
-  const handleDecodedChunk = useCallback((_audioBuffer: AudioBuffer, context: AudioContext) => {
-    if (mascotAnalyserRef.current?.context !== context) {
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.connect(context.destination);
-      mascotAnalyserRef.current = analyser;
-      mascotOutputRef.current = analyser;
-    }
-    if (mascotRafRef.current === null) {
-      const data = new Uint8Array(mascotAnalyserRef.current.fftSize);
-      const loop = () => {
-        const analyser = mascotAnalyserRef.current;
-        if (!analyser) return;
-        analyser.getByteTimeDomainData(data);
-        driveMouth(rmsVolume(data));
-        mascotRafRef.current = requestAnimationFrame(loop);
-      };
-      mascotRafRef.current = requestAnimationFrame(loop);
-    }
-  }, [driveMouth]);
-  const handlePlayingChange = useCallback((playing: boolean) => {
-    setIsPlaying(playing);
-    if (!playing) stopMascotMouth();
-  }, [stopMascotMouth]);
   const ensureAudioContext = useCallback(() => ensureLiveAudioContext(audioContextRef), []);
   const sendClientEvent = useCallback((payload: ClientEvent) => managerRef.current?.sendEvent(payload) ?? false, []);
   const handleCameraFrame = useCallback((frameBase64: string, mimeType: string, timestamp: number) => {
@@ -199,9 +162,9 @@ export function useLiveSession({
         playbackQueueRef,
         playbackUnitsRef,
       },
-      { onPlayingChange: handlePlayingChange },
+      { onPlayingChange: setIsPlaying },
     );
-  }, [handlePlayingChange]);
+  }, []);
 
   const stopMicrophone = useCallback((sendAudioEnd = true) => {
     const recorder = mediaRecorderRef.current;
@@ -254,14 +217,13 @@ export function useLiveSession({
         audioContextRef,
         isPlayingRef,
         nextPlaybackTimeRef,
-        outputNodeRef: mascotOutputRef,
         playbackGenerationRef,
         playbackQueueRef,
         playbackUnitsRef,
       },
-      { onError: setError, onPlayingChange: handlePlayingChange, onDecodedChunk: handleDecodedChunk },
+      { onError: setError, onPlayingChange: setIsPlaying },
     );
-  }, [appendAssistantText, handleDecodedChunk, handlePlayingChange]);
+  }, [appendAssistantText]);
   const handleServerEvent = useCallback((event: ServerEvent) => {
     resetIdleTimerRef.current();
     if (event.event === "server_camera_frame_status") {
@@ -320,8 +282,6 @@ export function useLiveSession({
     stopMicrophone(false);
     stopCamera();
     stopPlayback();
-    mascotAnalyserRef.current = null;
-    mascotOutputRef.current = null;
     closeLiveAudioContext(audioContextRef, nextPlaybackTimeRef);
     if (flushRafRef.current) {
       cancelAnimationFrame(flushRafRef.current);

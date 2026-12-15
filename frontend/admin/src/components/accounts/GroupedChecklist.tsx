@@ -12,10 +12,9 @@ interface GroupedChecklistProps<T extends AccountAccessOption> {
   disabled?: boolean;
   loading?: boolean;
   emptyText?: string;
-  keyOf?: (option: T) => string;
   /** 列最左邊的預覽（例如人物影片第一格）。 */
   preview?: (option: T) => ReactNode;
-  /** 標題後面的補充（例如分類後綴、超出範圍警告）。 */
+  /** 標題後面的補充（例如超出範圍警告）。 */
   titleSuffix?: (option: T) => ReactNode;
   /** 第二行的補充；預設是 id 與 provider。 */
   subtitle?: (option: T) => ReactNode;
@@ -46,7 +45,6 @@ export default function GroupedChecklist<T extends AccountAccessOption>({
   disabled = false,
   loading = false,
   emptyText = "目前沒有可選項目",
-  keyOf = (option) => option.id,
   preview,
   titleSuffix,
   subtitle,
@@ -101,7 +99,6 @@ export default function GroupedChecklist<T extends AccountAccessOption>({
             onToggle={onToggle}
             onSetAll={(selected) => onSetAll(section.options, selected)}
             disabled={disabled}
-            keyOf={keyOf}
             preview={preview}
             titleSuffix={titleSuffix}
             subtitle={subtitle}
@@ -129,7 +126,6 @@ function Section<T extends AccountAccessOption>({
   onToggle,
   onSetAll,
   disabled,
-  keyOf,
   preview,
   titleSuffix,
   subtitle,
@@ -141,7 +137,6 @@ function Section<T extends AccountAccessOption>({
   onToggle: (option: T) => void;
   onSetAll: (selected: boolean) => void;
   disabled: boolean;
-  keyOf: (option: T) => string;
   preview?: (option: T) => ReactNode;
   titleSuffix?: (option: T) => ReactNode;
   subtitle?: (option: T) => ReactNode;
@@ -155,7 +150,7 @@ function Section<T extends AccountAccessOption>({
 
   const rows = section.options.map((option) => (
     <label
-      key={keyOf(option)}
+      key={option.id}
       className={`flex min-h-11 cursor-pointer items-center gap-3 border-b border-border px-2 py-2 last:border-b-0 hover:bg-surface-sunken ${rowClassName?.(option) ?? ""}`}
     >
       <input

@@ -117,3 +117,8 @@ test("phones and the immersive card show only the quick questions icon", () => {
   assert.match(cssBlockAfter("/* 手機的輸入列放不下文字", ".quick-qa-btn__label"), /display:\s*none;/);
   assert.match(cssBlock(".chat-panel--compact .quick-qa-btn__label"), /display:\s*none;/);
 });
+
+test("assistant media deduplicates QA image and url against project reply attachments", () => {
+  assert.match(source, /msg\.imageId\s*&&\s*msg\.imageId\s*!==\s*msg\.contactImageId/);
+  assert.match(source, /safeHttpUrl\(msg\.url\)\s*&&\s*safeHttpUrl\(msg\.url\)\s*!==\s*safeHttpUrl\(msg\.catalogUrl\)/);
+});

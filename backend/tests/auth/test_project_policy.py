@@ -216,7 +216,6 @@ def test_unset_policy_is_returned_as_unrestricted(env):
         "default_tts_voice": None, "updated_by": None, "updated_at": None,
         "allowed_characters": [], "default_character_id": None,
         "allowed_backgrounds": [], "default_background_id": None,
-        "allowed_mascots": [], "default_mascot_id": None,
         "tts_engine_order": [], "asr_engine_order": [],
     }
 

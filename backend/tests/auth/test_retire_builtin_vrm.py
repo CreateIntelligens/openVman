@@ -1,12 +1,11 @@
-"""Schema 26 retires the built-in Frieren (qqman) and VRM 3D (vrm-sample) mascots."""
+"""Upgrading from schema 25 leaves no mascot data behind (26, then 32)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from app.auth.database import AuthDatabase
-from app.auth.models import AccountRole, ResourceType
-from app.auth.resource_repository import ResourceRepository
+from app.auth.models import AccountRole
 from app.auth.user_repository import UserRepository
 
 RETIRED = ("qqman", "vrm-sample")
@@ -15,16 +14,18 @@ RETIRED = ("qqman", "vrm-sample")
 def _upgrade_from_25(tmp_path: Path):
     database = AuthDatabase(tmp_path / "accounts.db")
     database.initialize()
-    resources = ResourceRepository(database)
     users = UserRepository(database)
-    for mascot_id in (*RETIRED, "haru-live2d"):
-        resources.upsert_system_resource(
-            resource_type=ResourceType.AVATAR_MASCOT, resource_id=mascot_id
-        )
     user = users.create(username="kiosk", password_hash="hash", role=AccountRole.USER)
     keeper = users.create(username="keeper", password_hash="hash", role=AccountRole.USER)
     # 模擬升級前：帳號有這些 VRM 的授權、預設指到要拿掉的那個，遷移紀錄停在 25。
     with database.transaction(write=True) as connection:
+        for mascot_id in (*RETIRED, "haru-live2d"):
+            connection.execute(
+                """INSERT INTO resources (
+                    resource_type, resource_id, visibility, created_at
+                ) VALUES ('avatar_mascot', ?, 'system_public', CURRENT_TIMESTAMP)""",
+                (mascot_id,),
+            )
         for mascot_id in ("qqman", "haru-live2d"):
             connection.execute(
                 """
@@ -49,7 +50,7 @@ def _upgrade_from_25(tmp_path: Path):
     return database, user, keeper
 
 
-def test_retired_vrm_resources_and_their_grants_are_removed(tmp_path: Path):
+def test_mascot_resources_and_their_grants_are_removed(tmp_path: Path):
     database, user, _keeper = _upgrade_from_25(tmp_path)
 
     with database.transaction() as connection:
@@ -67,11 +68,11 @@ def test_retired_vrm_resources_and_their_grants_are_removed(tmp_path: Path):
             )
         }
 
-    assert mascots == {"haru-live2d"}
-    assert grants == {"haru-live2d"}
+    assert mascots == set()
+    assert grants == set()
 
 
-def test_defaults_pointing_at_a_retired_vrm_are_cleared(tmp_path: Path):
+def test_mascot_defaults_are_cleared(tmp_path: Path):
     database, user, keeper = _upgrade_from_25(tmp_path)
 
     with database.transaction() as connection:
@@ -85,5 +86,5 @@ def test_defaults_pointing_at_a_retired_vrm_are_cleared(tmp_path: Path):
         ]
 
     assert defaults[user.id] == ""
-    assert defaults[keeper.id] == "haru-live2d"
+    assert defaults[keeper.id] == ""
     assert applied.count(26) == 1

@@ -385,7 +385,6 @@ describe("cookie auth API", () => {
         projects: [],
         avatar_characters: [],
         custom_voices: ["voice-a", "voice-b"],
-        avatar_mascots: [],
         avatar_backgrounds: [],
         asr_engines: ["breeze"],
       },

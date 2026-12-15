@@ -56,8 +56,6 @@ def _policy_from_row(row: sqlite3.Row) -> ProjectPolicyRecord:
         default_character_id=row["default_character_id"] or None,
         allowed_backgrounds=_json_ids(row["allowed_backgrounds_json"]),
         default_background_id=row["default_background_id"] or None,
-        allowed_mascots=_json_ids(row["allowed_mascots_json"]),
-        default_mascot_id=row["default_mascot_id"] or None,
         tts_engine_order=_json_ids(row["tts_engine_order_json"]),
         asr_engine_order=_json_ids(row["asr_engine_order_json"]),
         updated_by=row["updated_by"],
@@ -136,8 +134,6 @@ class ProjectPolicyRepository:
         default_character_id: str | None = None,
         allowed_backgrounds: Iterable[str] = (),
         default_background_id: str | None = None,
-        allowed_mascots: Iterable[str] = (),
-        default_mascot_id: str | None = None,
         tts_engine_order: Iterable[str] = (),
         asr_engine_order: Iterable[str] = (),
         updated_by: str | None,
@@ -151,8 +147,6 @@ class ProjectPolicyRepository:
         char_default = _optional(default_character_id)
         backgrounds = _normalized_ids(allowed_backgrounds)
         bg_default = _optional(default_background_id)
-        mascots = _normalized_ids(allowed_mascots)
-        mascot_default = _optional(default_mascot_id)
         tts_order = _normalized_ids(tts_engine_order)
         asr_order = _normalized_ids(asr_engine_order)
         unknown_tts = [name for name in tts_order if name not in TTS_ENGINES]
@@ -197,9 +191,6 @@ class ProjectPolicyRepository:
             known_backgrounds = _valid_project_resource_ids(
                 connection, project_id, ResourceType.AVATAR_BACKGROUND
             )
-            known_mascots = _valid_project_resource_ids(
-                connection, project_id, ResourceType.AVATAR_MASCOT
-            )
 
             unknown = [
                 *(f"asr_engine/{item}" for item in engines if item not in known_engines),
@@ -222,11 +213,6 @@ class ProjectPolicyRepository:
                 *(
                     [f"avatar_background/{bg_default}"]
                     if bg_default and bg_default not in known_backgrounds else []
-                ),
-                *(f"avatar_mascot/{item}" for item in mascots if item not in known_mascots),
-                *(
-                    [f"avatar_mascot/{mascot_default}"]
-                    if mascot_default and mascot_default not in known_mascots else []
                 ),
             ]
             if unknown:
@@ -282,30 +268,16 @@ class ProjectPolicyRepository:
                     "default_background_id must be one of allowed_backgrounds"
                 )
 
-            assigned_or_project_mascots = _assigned_or_project_ids(
-                connection, project_id, ResourceType.AVATAR_MASCOT
-            )
-            if mascots and mascot_default and (
-                mascot_default not in mascots
-                and mascot_default not in assigned_or_project_mascots
-            ):
-                raise InvalidProjectPolicyError(
-                    "default_mascot_id must be one of allowed_mascots"
-                )
-
-
             if not (
                 engines
                 or voices
                 or characters
                 or backgrounds
-                or mascots
                 or asr_default
                 or taiwanese
                 or voice_default
                 or char_default
                 or bg_default
-                or mascot_default
                 or tts_order
                 or asr_order
             ):
@@ -324,10 +296,10 @@ class ProjectPolicyRepository:
                     taiwanese_asr_engine, allowed_tts_voices_json,
                     default_tts_voice, allowed_characters_json,
                     default_character_id, allowed_backgrounds_json,
-                    default_background_id, allowed_mascots_json,
-                    default_mascot_id, tts_engine_order_json,
+                    default_background_id,
+                    tts_engine_order_json,
                     asr_engine_order_json, updated_by, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(project_id) DO UPDATE SET
                     allowed_asr_engines_json = excluded.allowed_asr_engines_json,
                     default_asr_engine = excluded.default_asr_engine,
@@ -338,8 +310,6 @@ class ProjectPolicyRepository:
                     default_character_id = excluded.default_character_id,
                     allowed_backgrounds_json = excluded.allowed_backgrounds_json,
                     default_background_id = excluded.default_background_id,
-                    allowed_mascots_json = excluded.allowed_mascots_json,
-                    default_mascot_id = excluded.default_mascot_id,
                     tts_engine_order_json = excluded.tts_engine_order_json,
                     asr_engine_order_json = excluded.asr_engine_order_json,
                     updated_by = excluded.updated_by,
@@ -356,8 +326,6 @@ class ProjectPolicyRepository:
                     char_default,
                     json.dumps(list(backgrounds), separators=(",", ":")),
                     bg_default,
-                    json.dumps(list(mascots), separators=(",", ":")),
-                    mascot_default,
                     json.dumps(list(tts_order), separators=(",", ":")),
                     json.dumps(list(asr_order), separators=(",", ":")),
                     updated_by,
@@ -375,8 +343,6 @@ class ProjectPolicyRepository:
             default_character_id=char_default,
             allowed_backgrounds=backgrounds,
             default_background_id=bg_default,
-            allowed_mascots=mascots,
-            default_mascot_id=mascot_default,
             tts_engine_order=tts_order,
             asr_engine_order=asr_order,
             updated_by=updated_by,

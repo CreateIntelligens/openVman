@@ -23,7 +23,6 @@ supervisord.pid
 data/avatar/
 /data/avatar-jobs/
 data/backgrounds/
-data/mascots/
 data/auth/
 data/backups/
 

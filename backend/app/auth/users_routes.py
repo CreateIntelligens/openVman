@@ -130,9 +130,6 @@ def list_account_access_options(
         custom_voices=scoped_options(
             runtime, scope, ResourceType.CUSTOM_VOICE, admin.user
         ),
-        avatar_mascots=scoped_options(
-            runtime, scope, ResourceType.AVATAR_MASCOT, admin.user
-        ),
         avatar_backgrounds=scoped_options(
             runtime, scope, ResourceType.AVATAR_BACKGROUND, admin.user
         ),

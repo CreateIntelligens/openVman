@@ -30,15 +30,10 @@ _PROJECT_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 _SAFE_RESOURCE_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 _CHARACTER_FILES = ("01.webm", "combined_data.json.gz")
 _BACKGROUND_IMAGES = ("image.png", "image.jpg", "image.webp")
-_MASCOT_MODEL = "model.vrm"
-_BUILTIN_MASCOT_IDS = frozenset(
-    {"haru-live2d", "qqman", "vrm-sample"}
-)
 _DEFAULT_PROJECT_ID = "proj-b85afb8bb6"
 _DEFAULT_CHARACTER_ID = "0713"
 _DEFAULT_VOICE_PROVIDER = "indextts"
 _DEFAULT_VOICE_ID = "hayley"
-_DEFAULT_MASCOT_ID = "haru-live2d"
 _DEFAULT_BACKGROUND_ID = "8881"
 
 
@@ -47,7 +42,6 @@ class MigrationSources:
     projects_dir: Path
     avatar_dir: Path
     backgrounds_dir: Path
-    mascots_dir: Path
     indextts_speaker_json: Path
     indextts_assets_dir: Path
 
@@ -277,57 +271,6 @@ def _discover_backgrounds(
     return discovered
 
 
-def _discover_mascots(
-    root: Path,
-    report: dict[str, Any],
-) -> list[ExpectedResource]:
-    source = "avatar_mascots"
-    if not root.is_dir():
-        _record_source_issue(
-            report,
-            source=source,
-            resource_id=None,
-            reason=f"source directory is unavailable: {root}",
-        )
-        return []
-
-    discovered: list[ExpectedResource] = []
-    directory_ids = {
-        directory.name
-        for directory in root.iterdir()
-        if directory.is_dir() and not directory.name.startswith(".")
-    }
-    for mascot_id in sorted(directory_ids | _BUILTIN_MASCOT_IDS):
-        directory = root / mascot_id
-        is_builtin = mascot_id in _BUILTIN_MASCOT_IDS
-        model_path = directory / _MASCOT_MODEL
-        if not is_builtin and (
-            not model_path.is_file() or model_path.stat().st_size <= 0
-        ):
-            _record_source_issue(
-                report,
-                source=source,
-                resource_id=mascot_id,
-                reason="mascot model.vrm is missing or empty",
-            )
-            continue
-        discovered.append(
-            ExpectedResource(
-                resource_type=ResourceType.AVATAR_MASCOT,
-                resource_id=mascot_id,
-                owner_user_id=None,
-                visibility=ResourceVisibility.SYSTEM_PUBLIC,
-                metadata={
-                    "label": _read_label(directory, mascot_id),
-                    "builtin": is_builtin,
-                },
-                source=source,
-            )
-        )
-    report["source_counts"][source] = len(discovered)
-    return discovered
-
-
 def _resolve_speaker_reference(reference: str, assets_dir: Path) -> Path | None:
     relative = Path(reference)
     if relative.is_absolute() or ".." in relative.parts:
@@ -414,7 +357,6 @@ def discover_resources(
         *_discover_projects(sources.projects_dir, admin, report),
         *_discover_characters(sources.avatar_dir, report),
         *_discover_backgrounds(sources.backgrounds_dir, report),
-        *_discover_mascots(sources.mascots_dir, report),
         *_discover_indextts_speakers(
             sources.indextts_speaker_json,
             sources.indextts_assets_dir,
@@ -566,7 +508,6 @@ def _reconcile_formal_defaults(
         _DEFAULT_CHARACTER_ID,
         _DEFAULT_VOICE_PROVIDER,
         _DEFAULT_VOICE_ID,
-        _DEFAULT_MASCOT_ID,
         _DEFAULT_BACKGROUND_ID,
     )
     required_resources = (
@@ -615,8 +556,7 @@ def _reconcile_formal_defaults(
             "character_id": desired[1],
             "voice_provider": desired[2],
             "voice_id": desired[3],
-            "mascot_id": desired[4],
-            "background_id": desired[5],
+            "background_id": desired[4],
         }
         if dry_run:
             report["defaults"]["would_create"].append(entry)
@@ -626,8 +566,8 @@ def _reconcile_formal_defaults(
                 """
                 INSERT OR IGNORE INTO account_defaults(
                     user_id, project_id, character_id, voice_provider, voice_id,
-                    mascot_id, background_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    background_id
+                ) VALUES (?, ?, ?, ?, ?, ?)
                 """,
                 (user.id, *desired),
             ).rowcount
@@ -736,12 +676,6 @@ def _build_parser() -> argparse.ArgumentParser:
         default=Path(config.avatar_backgrounds_dir),
     )
     parser.add_argument(
-        "--mascots-dir",
-        type=Path,
-        # 小助理已不再有檔案目錄；這支一次性遷移仍可指定舊資料夾。
-        default=Path("/data/mascots"),
-    )
-    parser.add_argument(
         "--indextts-speaker-json",
         type=Path,
         default=Path(
@@ -775,7 +709,6 @@ def main() -> int:
         projects_dir=args.projects_dir,
         avatar_dir=args.avatar_dir,
         backgrounds_dir=args.backgrounds_dir,
-        mascots_dir=args.mascots_dir,
         indextts_speaker_json=args.indextts_speaker_json,
         indextts_assets_dir=args.indextts_assets_dir,
     )

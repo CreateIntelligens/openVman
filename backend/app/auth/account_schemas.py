@@ -48,7 +48,6 @@ class AccountDefaultsProfile(_StrictModel):
     character_id: str
     voice_provider: str
     voice_id: str
-    mascot_id: str = ""
     background_id: str = ""
 
     @classmethod
@@ -58,7 +57,6 @@ class AccountDefaultsProfile(_StrictModel):
             character_id=record.character_id,
             voice_provider=record.voice_provider,
             voice_id=record.voice_id,
-            mascot_id=record.mascot_id,
             background_id=record.background_id,
         )
 
@@ -74,7 +72,6 @@ class AccountResourceGrantsView(_StrictModel):
     projects: list[str] = Field(default_factory=list)
     avatar_characters: list[str] = Field(default_factory=list)
     custom_voices: list[str] = Field(default_factory=list)
-    avatar_mascots: list[str] = Field(default_factory=list)
     avatar_backgrounds: list[str] = Field(default_factory=list)
     asr_engines: list[str] = Field(default_factory=list)
     project_permissions: dict[str, ProjectWritePermissions] | None = None
@@ -90,7 +87,6 @@ class AccountResourceGrantsView(_StrictModel):
             ResourceType.PROJECT: [],
             ResourceType.AVATAR_CHARACTER: [],
             ResourceType.CUSTOM_VOICE: [],
-            ResourceType.AVATAR_MASCOT: [],
             ResourceType.AVATAR_BACKGROUND: [],
             ResourceType.ASR_ENGINE: [],
         }
@@ -101,7 +97,6 @@ class AccountResourceGrantsView(_StrictModel):
             projects=values[ResourceType.PROJECT],
             avatar_characters=values[ResourceType.AVATAR_CHARACTER],
             custom_voices=values[ResourceType.CUSTOM_VOICE],
-            avatar_mascots=values[ResourceType.AVATAR_MASCOT],
             avatar_backgrounds=values[ResourceType.AVATAR_BACKGROUND],
             asr_engines=values[ResourceType.ASR_ENGINE],
             project_permissions={
@@ -127,10 +122,6 @@ def _resource_grants(
             for value in grants.custom_voices
         ),
         *(
-            (ResourceType.AVATAR_MASCOT, value)
-            for value in grants.avatar_mascots
-        ),
-        *(
             (ResourceType.AVATAR_BACKGROUND, value)
             for value in grants.avatar_backgrounds
         ),
@@ -140,13 +131,12 @@ def _resource_grants(
 
 def _defaults_tuple(
     defaults: AccountDefaultsProfile,
-) -> tuple[str, str, str, str, str, str]:
+) -> tuple[str, str, str, str, str]:
     return (
         defaults.project_id,
         defaults.character_id,
         defaults.voice_provider,
         defaults.voice_id,
-        defaults.mascot_id,
         defaults.background_id,
     )
 
@@ -157,7 +147,6 @@ class AccountResourceGrants(AccountResourceGrantsView):
     projects: list[str] = Field(min_length=1)
     avatar_characters: list[str] = Field(min_length=1)
     custom_voices: list[str] = Field(min_length=1)
-    avatar_mascots: list[str] = Field(default_factory=list)
     avatar_backgrounds: list[str] = Field(default_factory=list)
     # 不設 min_length：沒授權任何引擎就是「只能用預設值」，是合法狀態。
     asr_engines: list[str] = Field(default_factory=list)

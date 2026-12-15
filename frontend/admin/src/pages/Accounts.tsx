@@ -170,7 +170,6 @@ export default function Accounts() {
       projects: visible.projects.map((option) => option.id),
       avatar_characters: visible.avatar_characters.map((option) => option.id),
       custom_voices: visible.custom_voices.map((option) => option.id),
-      avatar_mascots: (visible.avatar_mascots ?? []).map((option) => option.id),
       avatar_backgrounds: (visible.avatar_backgrounds ?? []).map((option) => option.id),
       asr_engines: (visible.asr_engines ?? []).map((option) => option.id),
     });
@@ -202,7 +201,7 @@ export default function Accounts() {
     event.preventDefault();
     if (!username.trim() || !password || submitting || (preset && !presetReady)) return;
     if (!preset && role === "user" && !accessForm.complete) {
-      setError("一般使用者必須先選好各類資源授權與登入後預設值。");
+      setError("專案、人物與聲音各須授權至少一項並指定預設值。");
       return;
     }
     setSubmitting(true);
@@ -477,7 +476,7 @@ export default function Accounts() {
                       <div className="px-5 py-4">
                         <h3 id="new-account-access-title" className="card-title">資源權限</h3>
                         <p className="mt-1 text-xs text-content-muted">
-                          每一類至少選一項；預設值只能從已授權的項目中指定。
+                          專案、人物與聲音各須授權至少一項並指定預設值。
                         </p>
                       </div>
                       {accessForm.error && (
