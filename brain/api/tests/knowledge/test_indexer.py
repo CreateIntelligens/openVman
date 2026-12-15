@@ -909,7 +909,7 @@ def test_q_a_style_attachment_only_answer_does_not_leak_the_metadata_comment(mon
     qa_dir.mkdir(parents=True, exist_ok=True)
     doc = qa_dir / "attachment_only.md"
     doc.write_text(
-        'Q: 官方網站？\nA:\n<!-- qa_metadata: {"img": "qr.png", "url": "https://example.com/site"} -->\n',
+        'Q: 官方網站？\nA: <!-- qa_metadata: {"img": "qr.png", "url": "https://example.com/site"} -->\n',
         encoding="utf-8",
     )
 

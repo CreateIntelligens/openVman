@@ -182,7 +182,7 @@ def _extract_markdown_qa_chunks(
         nonlocal chunk_index
         if question and answer_lines:
             cleaned_answer, image_id, url = _extract_qa_metadata("\n".join(answer_lines))
-            text = _format_qa_chunk(title, question, [cleaned_answer] if cleaned_answer else answer_lines)
+            text = _format_qa_chunk(title, question, cleaned_answer.splitlines())
             metadata: dict[str, Any] = {
                 "path": relative_path,
                 "title": title,
