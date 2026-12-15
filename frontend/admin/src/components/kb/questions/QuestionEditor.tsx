@@ -246,9 +246,16 @@ export default function QuestionEditor({
             </select>
           </label>
           <p id="question-image-kind-hint" className="text-xs text-content-muted">手動調整圖片類型之後開放。</p>
-          <label className={fieldClass}>網址
-            <input className="input w-full" inputMode="url" value={draft.url} onChange={(event) => update("url", event.target.value)} />
-          </label>
+          <div className="grid gap-1">
+            <label className={fieldClass}>網址
+              <input className="input w-full" inputMode="url" placeholder="https://example.com"
+                aria-describedby="question-url-hint" value={draft.url}
+                onChange={(event) => update("url", event.target.value)} />
+            </label>
+            <p id="question-url-hint" className="text-xs text-content-muted">
+              選填。AI 用這題回答時，會在回覆下方附上「開啟相關連結」按鈕。
+            </p>
+          </div>
           <label className={fieldClass}>分類
             <select className="input w-full" required={!isOffMenu} value={draft.category} onChange={(event) => update("category", event.target.value)}>
               {(!draft.category || isOffMenu) && <option value="">選擇分類</option>}

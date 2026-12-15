@@ -1376,4 +1376,18 @@ describe("知識庫新版型審查回歸", () => {
       expect(server.uncategorized[0].q).toBe("未分類題目");
     });
   });
+
+  it("題庫表格顯示網址欄，合法網址可另開分頁且不安全網址不渲染成連結", async () => {
+    server.merged.a[0].url = "https://www.evak-pumps.com/";
+    server.merged.b[0].url = "javascript:alert(1)";
+    await openPage();
+    expect(within(table()).getByRole("columnheader", { name: "網址" })).toBeTruthy();
+    const safeRow = within(rowButton("甲一").closest("tr")!);
+    const link = safeRow.getByRole("link", { name: "www.evak-pumps.com" });
+    expect(link.getAttribute("href")).toBe("https://www.evak-pumps.com/");
+    expect(link.getAttribute("target")).toBe("_blank");
+    const unsafeRow = within(rowButton("乙一").closest("tr")!);
+    expect(unsafeRow.queryByRole("link")).toBeNull();
+    expect(unsafeRow.getByText("javascript:alert(1)")).toBeTruthy();
+  });
 });

@@ -76,4 +76,11 @@ describe("QuestionEditor 新增題目先選語言（VH-449）", () => {
     );
     expect(screen.queryByLabelText("語言")).toBeNull();
   });
+
+  it("網址欄位顯示範例 placeholder 與說明文字", () => {
+    const { panel } = renderEditor({ defaultLanguage: "zh" });
+    const urlInput = panel.getByLabelText("網址") as HTMLInputElement;
+    expect(urlInput.getAttribute("placeholder")).toBe("https://example.com");
+    expect(panel.getByText(/會在回覆下方附上「開啟相關連結」按鈕/)).toBeTruthy();
+  });
 });
