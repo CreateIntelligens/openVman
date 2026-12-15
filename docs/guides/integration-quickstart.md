@@ -15,10 +15,12 @@
     "character_id": "<character-id>",
     "voice_provider": "<provider-id>",
     "voice_id": "<voice-id>",
+    "mascot_id": "",
     "background_id": "<background-id>"
   },
   "projects": [],
   "characters": [],
+  "mascots": [],
   "backgrounds": [],
   "tts": {"providers": []},
   "asr": {
@@ -31,6 +33,8 @@
   }
 }
 ```
+
+小助理功能已移除。`mascots`、`defaults.mascot_id`（以及 `project_policy` 的 `allowed_mascots`、`default_mascot_id`）在 `schema_version: 1` 保留欄位、固定為空值，新串接不要使用。
 
 `asr.value` 為已保存選擇，`effective` 為目前生效引擎，`allowed` 是已授權引擎 ID 陣列。`batch`、`stream` 的項目為 `{"id":"引擎ID","configured":true或false}`；`browser` 項目為 `{"id":"browser","configured":null}`。`configured` 只表示必要部署設定齊全，**不是即時健康或成功保證**；browser 能否使用由 client 的瀏覽器決定。備援仍會在執行時套用授權與服務可用性檢查。
 

@@ -135,8 +135,9 @@ def _assert_scoped(payload):
     assert payload["schema_version"] == 1
     assert set(payload) == {
         "schema_version", "account", "defaults", "projects", "characters",
-        "backgrounds", "tts", "asr",
+        "mascots", "backgrounds", "tts", "asr",
     }
+    assert payload["mascots"] == []
     assert [p["project_id"] for p in payload["projects"]] == ["project-a"]
     assert [p["char_id"] for p in payload["characters"]] == ["character-a"]
     assert [p["background_id"] for p in payload["backgrounds"]] == [
@@ -150,7 +151,7 @@ def _assert_scoped(payload):
     assert payload["defaults"] == {
         "project_id": "project-a", "character_id": "character-a",
         "voice_provider": "indextts", "voice_id": "voice-a",
-        "background_id": "",
+        "background_id": "", "mascot_id": "",
     }
 
 
@@ -401,6 +402,8 @@ def test_project_id_narrows_asr_and_tts_to_the_project_policy(env):
         "default_character_id": None,
         "allowed_backgrounds": [],
         "default_background_id": None,
+        "allowed_mascots": [],
+        "default_mascot_id": None,
     }
     # 不帶 project_id 時回應一個欄位都沒變。
     _assert_scoped(env.client.get(_PATH, headers=_headers(env)).json())

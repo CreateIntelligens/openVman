@@ -45,6 +45,8 @@ class CapabilityDefaults(BaseModel):
     character_id: str = ""
     voice_provider: str = ""
     voice_id: str = ""
+    # 小助理已移除；schema_version 1 的必填欄位不能消失，固定回空值。
+    mascot_id: str = ""
     background_id: str = ""
 
 
@@ -89,6 +91,8 @@ class ProjectPolicyCapability(BaseModel):
     default_character_id: str | None = None
     allowed_backgrounds: list[str] | None = None
     default_background_id: str | None = None
+    allowed_mascots: list[str] = []
+    default_mascot_id: str | None = None
 
 
 class AccountCapabilities(BaseModel):
@@ -97,6 +101,7 @@ class AccountCapabilities(BaseModel):
     defaults: CapabilityDefaults
     projects: list[dict[str, Any]]
     characters: list[dict[str, Any]]
+    mascots: list[dict[str, Any]] = []
     backgrounds: list[dict[str, Any]]
     tts: TtsCapabilities
     asr: AsrCapabilities
