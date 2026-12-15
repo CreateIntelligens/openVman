@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-15]
+
+### Fixed
+
+- **[2026-12-15]** **對話回覆媒體去重**：`ChatPanel.vue` 在 QA 引用的 `imageId` 與專案聯絡圖 `contactImageId` 相同、或 `url` 與專案型錄網址 `catalogUrl` 相同時略過重複渲染，避免同一張 QR code 或同一個型錄連結在氣泡底下出現兩次。
+
 ## [2026-12-14]
 
 ### Added

@@ -27,7 +27,7 @@
           </p>
           <div v-if="msg.role === 'ai' && (msg.imageId || msg.contactImageId || safeHttpUrl(msg.url) || safeHttpUrl(msg.catalogUrl))" class="chat-msg__media">
             <img
-              v-if="msg.imageId && !failedImages[mediaKey(i, msg)]"
+              v-if="msg.imageId && msg.imageId !== msg.contactImageId && !failedImages[mediaKey(i, msg)]"
               :src="qaImageUrl(msg)"
               :alt="`回覆參考圖片：${msg.imageId}`"
               loading="lazy"
@@ -43,7 +43,7 @@
               @error="failedImages[`${mediaKey(i, msg)}:contact`] = true"
             />
             <a
-              v-if="safeHttpUrl(msg.url)"
+              v-if="safeHttpUrl(msg.url) && safeHttpUrl(msg.url) !== safeHttpUrl(msg.catalogUrl)"
               :href="safeHttpUrl(msg.url) || undefined"
               target="_blank"
               rel="noopener noreferrer"
