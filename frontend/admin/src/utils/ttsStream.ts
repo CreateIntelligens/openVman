@@ -35,20 +35,17 @@ export interface PcmStreamPlayback {
 
 /**
  * 邊收邊播 TTS 串流：每收到一段 PCM 就排進 AudioContext 接著播，
- * 不必等整段合成完。onChunk 讓小助理拿到同一段音訊算嘴型。
+ * 不必等整段合成完。
  */
 export function playPcmStream(
   response: Response,
   context: AudioContext,
   options: {
-    outputNode?: AudioNode;
-    onChunk?: (buffer: AudioBuffer) => void;
     minChunkBytes?: number;
   } = {},
 ): PcmStreamPlayback {
   const contentType = response.headers.get("Content-Type") ?? "";
   let sampleRate = streamSampleRate(contentType, 48000);
-  const output = options.outputNode ?? context.destination;
   const sources = new Set<AudioBufferSourceNode>();
   const pcmParts: Uint8Array[] = [];
   let pending: Uint8Array = new Uint8Array(0);
@@ -84,10 +81,9 @@ export function playPcmStream(
     if (bytes.byteLength < 2) return;
     pcmParts.push(bytes.slice());
     const buffer = pcm16ToAudioBuffer(context, bytes, sampleRate);
-    options.onChunk?.(buffer);
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(output);
+    source.connect(context.destination);
     const startAt = Math.max(context.currentTime, nextStart);
     nextStart = startAt + buffer.duration;
     sources.add(source);

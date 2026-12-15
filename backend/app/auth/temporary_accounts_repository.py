@@ -126,7 +126,7 @@ class TemporaryAccountRepository:
         created_by: str,
         credentials: Sequence[TemporaryCredentialCreate],
         grants: Iterable[tuple[ResourceType, str]],
-        defaults: tuple[str, str, str, str],
+        defaults: tuple[str, ...],
         duration_seconds: int,
         admin_portal_access: bool = False,
         kiosk: bool = False,

@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import StatusAlert from "../components/StatusAlert";
 import { useAdminSubView } from "../hooks/useAdminSubView";
-import { useBottomBarClearance } from "../hooks/useBottomBarClearance";
 import { useNavigationGuard, useUnsavedChanges } from "../context/NavigationGuardContext";
 import { PageHeader, PageTabs } from "../components/app/PageHeader";
 import {
@@ -142,8 +141,6 @@ export default function ModelProviders() {
   const [routeDraft, setRouteDraft] = useState<GeminiTtsRoute | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const saveBarRef = useRef<HTMLDivElement>(null);
-  useBottomBarClearance(saveBarRef);
   const [resetting, setResetting] = useState<string | null>(null);
   const [notice, setNotice] = useState<PageNotice>(null);
 
@@ -661,7 +658,7 @@ export default function ModelProviders() {
         </div>
 
         {/* 金鑰分頁有六組，存檔鈕放最底會被推出視窗；固定在捲動區底部。 */}
-        <div ref={saveBarRef} className="sticky bottom-0 z-10 -mx-4 flex justify-end border-t border-border bg-surface/95 px-4 py-4 backdrop-blur-md sm:-mx-8 sm:px-8">
+        <div className="sticky bottom-0 z-10 -mx-4 flex justify-end border-t border-border bg-surface/95 px-4 py-4 backdrop-blur-md sm:-mx-8 sm:px-8">
           <button
             type="button"
             onClick={() => void save()}

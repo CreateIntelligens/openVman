@@ -19,14 +19,13 @@ from app.auth.runtime import get_auth_runtime
 from app.auth.settings_routes import settings_router
 from app.auth.temporary_accounts_repository import TemporaryCredentialCreate
 from app.config import get_tts_config
-from app.routes import admin, avatar, backgrounds, capabilities, mascots
+from app.routes import admin, avatar, backgrounds, capabilities
 
 _PATH = "/api/v1/me/capabilities"
 _DEFAULTS = ("project-a", "character-a", "indextts", "voice-a")
 _GRANTS = [
     (ResourceType.PROJECT, "project-a"),
     (ResourceType.AVATAR_CHARACTER, "character-a"),
-    (ResourceType.AVATAR_MASCOT, "mascot-a"),
     (ResourceType.AVATAR_BACKGROUND, "background-a"),
     (ResourceType.CUSTOM_VOICE, "voice-a"),
     (ResourceType.CUSTOM_VOICE, "voice-b"),
@@ -61,7 +60,6 @@ def env(monkeypatch):
         *_GRANTS,
         (ResourceType.PROJECT, "project-other"),
         (ResourceType.AVATAR_CHARACTER, "character-other"),
-        (ResourceType.AVATAR_MASCOT, "mascot-other"),
         (ResourceType.AVATAR_BACKGROUND, "background-other"),
         (ResourceType.CUSTOM_VOICE, "voice-other"),
         (ResourceType.ASR_ENGINE, "sensevoice"),
@@ -90,12 +88,6 @@ def env(monkeypatch):
         lambda: SimpleNamespace(list_characters=lambda: characters),
     )
     monkeypatch.setattr(
-        mascots, "builtin_mascots", lambda: [
-            {"mascot_id": "mascot-a", "engine": "2d"},
-            {"mascot_id": "mascot-other", "engine": "2d"},
-        ],
-    )
-    monkeypatch.setattr(
         backgrounds, "get_store",
         lambda: SimpleNamespace(list_backgrounds=lambda: [
             {"background_id": "background-a"},
@@ -121,7 +113,7 @@ def env(monkeypatch):
     app = FastAPI()
     for router in (
         capabilities.router, project_routes.router, avatar.router,
-        mascots.router, backgrounds.router, admin.router, settings_router,
+        backgrounds.router, admin.router, settings_router,
     ):
         app.include_router(router)
     app.add_middleware(FailClosedAuthMiddleware, runtime=runtime)
@@ -143,11 +135,10 @@ def _assert_scoped(payload):
     assert payload["schema_version"] == 1
     assert set(payload) == {
         "schema_version", "account", "defaults", "projects", "characters",
-        "mascots", "backgrounds", "tts", "asr",
+        "backgrounds", "tts", "asr",
     }
     assert [p["project_id"] for p in payload["projects"]] == ["project-a"]
     assert [p["char_id"] for p in payload["characters"]] == ["character-a"]
-    assert [p["mascot_id"] for p in payload["mascots"]] == ["mascot-a"]
     assert [p["background_id"] for p in payload["backgrounds"]] == [
         "background-a",
     ]
@@ -159,7 +150,7 @@ def _assert_scoped(payload):
     assert payload["defaults"] == {
         "project_id": "project-a", "character_id": "character-a",
         "voice_provider": "indextts", "voice_id": "voice-a",
-        "mascot_id": "", "background_id": "",
+        "background_id": "",
     }
 
 
@@ -186,7 +177,6 @@ def test_capabilities_share_live_scoped_lists_and_asr_settings(env, transport):
     for path, field in (
         ("/api/v1/projects", "projects"),
         ("/api/v1/avatar", "characters"),
-        ("/api/v1/avatar/mascots", "mascots"),
         ("/api/v1/backgrounds", "backgrounds"),
     ):
         assert payload[field] == env.client.get(
@@ -266,7 +256,6 @@ def test_scoped_admin_cannot_discover_resources_above_its_ceiling(env):
     payload = response.json()
     assert [p["project_id"] for p in payload["projects"]] == ["project-a"]
     assert [p["char_id"] for p in payload["characters"]] == ["character-a"]
-    assert [p["mascot_id"] for p in payload["mascots"]] == ["mascot-a"]
     assert [p["background_id"] for p in payload["backgrounds"]] == [
         "background-a",
     ]
@@ -290,7 +279,7 @@ def test_revoked_grants_disappear_without_reissuing_credential(env, transport):
     assert env.client.get(_PATH, headers=headers).status_code == 200
     retained = [
         grant for grant in _GRANTS
-        if grant[1] not in {"voice-b", "r2t2-live", "background-a", "mascot-a"}
+        if grant[1] not in {"voice-b", "r2t2-live", "background-a"}
     ]
     env.runtime.account_access.replace(
         user_id=env.user.id, granted_by=env.root.id,
@@ -299,10 +288,22 @@ def test_revoked_grants_disappear_without_reissuing_credential(env, transport):
     response = env.client.get(_PATH, headers=headers)
     assert response.status_code == 200, response.text
     payload = response.json()
-    assert payload["mascots"] == payload["backgrounds"] == []
+    assert payload["backgrounds"] == []
     assert payload["asr"]["stream"] == []
     assert payload["asr"]["effective"] == "breeze"
     assert [p["id"] for p in payload["tts"]["providers"]] == ["indextts"]
+
+
+@pytest.mark.parametrize("background", ["background-a", ""])
+def test_granted_background_with_optional_default(env, background):
+    env.runtime.account_access.replace(
+        user_id=env.user.id, granted_by=env.root.id,
+        grants=_GRANTS, defaults=(*_DEFAULTS, background),
+    )
+    response = env.client.get(_PATH, headers=_headers(env))
+    assert response.status_code == 200
+    assert response.json()["defaults"]["background_id"] == background
+    assert response.json()["backgrounds"][0]["background_id"] == "background-a"
 
 
 def test_anonymous_cannot_read_capabilities(env):
@@ -400,8 +401,6 @@ def test_project_id_narrows_asr_and_tts_to_the_project_policy(env):
         "default_character_id": None,
         "allowed_backgrounds": [],
         "default_background_id": None,
-        "allowed_mascots": [],
-        "default_mascot_id": None,
     }
     # 不帶 project_id 時回應一個欄位都沒變。
     _assert_scoped(env.client.get(_PATH, headers=_headers(env)).json())

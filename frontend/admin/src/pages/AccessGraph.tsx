@@ -132,7 +132,6 @@ async function loadProjectRestrictions(
       const restricted = Boolean(
         (p.allowed_characters?.length ?? 0) > 0 ||
         (p.allowed_backgrounds?.length ?? 0) > 0 ||
-        (p.allowed_mascots?.length ?? 0) > 0 ||
         (p.allowed_tts_voices?.length ?? 0) > 0 ||
         (p.allowed_asr_engines?.length ?? 0) > 0,
       );

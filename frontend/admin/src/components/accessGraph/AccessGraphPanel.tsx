@@ -158,7 +158,6 @@ function AccountDetails({
             <dt className="text-content-muted">人物</dt><dd>{counts.characters}</dd>
             <dt className="text-content-muted">聲音</dt><dd>{counts.voices}</dd>
             <dt className="text-content-muted">辨識引擎</dt><dd>{counts.asr}</dd>
-            <dt className="text-content-muted">吉祥物</dt><dd>{counts.mascots}</dd>
             <dt className="text-content-muted">背景</dt><dd>{counts.backgrounds}</dd>
           </dl>
         </Section>
@@ -348,7 +347,6 @@ function ProjectResourcesSection({ projectId }: { projectId: string }) {
   const sections: Array<{ label: string; items: ProjectResourceItem[] }> = [
     { label: "人物", items: data.avatar_character ?? [] },
     { label: "背景", items: data.avatar_background ?? [] },
-    { label: "小助理", items: data.avatar_mascot ?? [] },
     { label: "聲音", items: data.custom_voice ?? [] },
     { label: "ASR", items: data.asr_engine ?? [] },
   ];

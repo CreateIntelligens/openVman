@@ -40,7 +40,6 @@ const options = {
   projects: [{ id: "esg-1", label: "ESG永續" }],
   avatar_characters: [],
   custom_voices: [],
-  avatar_mascots: [],
   avatar_backgrounds: [],
   asr_engines: [],
 };
@@ -63,7 +62,6 @@ describe("AdminScopePanel 載入失敗", () => {
           projects: ["esg-1"],
           avatar_characters: [],
           custom_voices: [],
-          avatar_mascots: [],
           avatar_backgrounds: [],
           asr_engines: [],
         },
@@ -94,7 +92,7 @@ describe("AdminScopePanel 未儲存的修改", () => {
       scoped: false,
       resources: {
         projects: [], avatar_characters: [], custom_voices: [],
-        avatar_mascots: [], avatar_backgrounds: [], asr_engines: [],
+        avatar_backgrounds: [], asr_engines: [],
       },
     });
 

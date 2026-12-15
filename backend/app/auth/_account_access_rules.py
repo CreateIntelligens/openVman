@@ -14,7 +14,7 @@ from .repository_errors import InvalidResourceGrantError
 def _normalize_account_access(
     grants: Iterable[tuple[ResourceType, str]],
     defaults: tuple[str, ...],
-) -> tuple[tuple[tuple[ResourceType, str], ...], tuple[str, str, str, str, str, str]]:
+) -> tuple[tuple[tuple[ResourceType, str], ...], tuple[str, str, str, str, str]]:
     normalized_grants = tuple(
         sorted(
             {
@@ -34,14 +34,9 @@ def _normalize_account_access(
         raise InvalidResourceGrantError(
             "project and voice grants are required"
         )
-    # 人物與小助理在管理端併成同一張清單，只要求兩者至少擇一，
-    # 不強制一定要有 2D 角色。
-    if not grant_types & {
-        ResourceType.AVATAR_CHARACTER,
-        ResourceType.AVATAR_MASCOT,
-    }:
+    if ResourceType.AVATAR_CHARACTER not in grant_types:
         raise InvalidResourceGrantError(
-            "at least one avatar character or mascot grant is required"
+            "an avatar character grant is required"
         )
 
     normalized_defaults = tuple(value.strip() for value in defaults)
@@ -51,25 +46,20 @@ def _normalize_account_access(
     character_id = normalized_defaults[1]
     voice_provider = normalized_defaults[2]
     voice_id = normalized_defaults[3]
-    mascot_id = normalized_defaults[4] if len(normalized_defaults) > 4 else ""
-    background_id = normalized_defaults[5] if len(normalized_defaults) > 5 else ""
+    background_id = normalized_defaults[4] if len(normalized_defaults) > 4 else ""
 
     if not all((project_id, voice_id)):
         raise InvalidResourceGrantError("all required account defaults are required")
-    # 預設值同樣是人物或小助理至少指定一個。
-    if not character_id and not mascot_id:
+    if not character_id:
         raise InvalidResourceGrantError(
-            "a default avatar character or mascot is required"
+            "a default avatar character is required"
         )
 
     default_resources = {
         (ResourceType.PROJECT, project_id),
         (ResourceType.CUSTOM_VOICE, voice_id),
+        (ResourceType.AVATAR_CHARACTER, character_id),
     }
-    if character_id:
-        default_resources.add((ResourceType.AVATAR_CHARACTER, character_id))
-    if mascot_id:
-        default_resources.add((ResourceType.AVATAR_MASCOT, mascot_id))
     if background_id:
         default_resources.add((ResourceType.AVATAR_BACKGROUND, background_id))
 
@@ -82,7 +72,6 @@ def _normalize_account_access(
         character_id,
         voice_provider,
         voice_id,
-        mascot_id,
         background_id,
     )
 
@@ -246,21 +235,19 @@ def _persist_account_access(
     )
     if not voice_provider or voice_provider == "auto":
         raise InvalidResourceGrantError("a concrete voice provider is required")
-    mascot_id = normalized_defaults[4] if len(normalized_defaults) > 4 else ""
-    background_id = normalized_defaults[5] if len(normalized_defaults) > 5 else ""
+    background_id = normalized_defaults[4] if len(normalized_defaults) > 4 else ""
     connection.execute(
         """
         INSERT INTO account_defaults(
             user_id, project_id, character_id,
             voice_provider, voice_id,
-            mascot_id, background_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            background_id
+        ) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(user_id) DO UPDATE SET
             project_id = excluded.project_id,
             character_id = excluded.character_id,
             voice_provider = excluded.voice_provider,
             voice_id = excluded.voice_id,
-            mascot_id = excluded.mascot_id,
             background_id = excluded.background_id
         """,
         (
@@ -269,7 +256,6 @@ def _persist_account_access(
             character_id,
             voice_provider,
             voice_id,
-            mascot_id,
             background_id,
         ),
     )

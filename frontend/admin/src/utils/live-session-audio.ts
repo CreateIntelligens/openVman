@@ -13,8 +13,6 @@ type RefLike<T> = { current: T };
 type PlaybackRefs = {
   activeSourcesRef: RefLike<Set<AudioBufferSourceNode>>;
   audioContextRef: RefLike<AudioContext | null>;
-  /** 播放來源接到這裡而不是直接接 destination，讓小助理的 analyser 能量到音量。 */
-  outputNodeRef?: RefLike<AudioNode | null>;
   isPlayingRef: RefLike<boolean>;
   nextPlaybackTimeRef: RefLike<number>;
   playbackGenerationRef: RefLike<number>;
@@ -25,8 +23,6 @@ type PlaybackRefs = {
 type PlaybackCallbacks = {
   onError: (message: string) => void;
   onPlayingChange: (playing: boolean) => void;
-  /** 每段音訊解碼後、排程前呼叫；小助理用它接上 analyser 量音量驅動嘴型。 */
-  onDecodedChunk?: (audioBuffer: AudioBuffer, context: AudioContext) => void;
 };
 
 type PcmChunkOptions = {
@@ -107,22 +103,17 @@ export function queueLiveAudioChunk(
 
   refs.playbackQueueRef.current = refs.playbackQueueRef.current
     .then(async () => {
-      if (generation !== refs.playbackGenerationRef.current) {
-        refs.playbackUnitsRef.current = Math.max(0, refs.playbackUnitsRef.current - 1);
-        return;
-      }
+      if (generation !== refs.playbackGenerationRef.current) return;
 
       const context = await ensureLiveAudioContext(refs.audioContextRef);
-      if (generation !== refs.playbackGenerationRef.current) {
-        refs.playbackUnitsRef.current = Math.max(0, refs.playbackUnitsRef.current - 1);
-        return;
-      }
+      if (generation !== refs.playbackGenerationRef.current) return;
 
       const audioBuffer = await context.decodeAudioData(decodeBase64ToArrayBuffer(chunk.audio_base64).slice(0));
-      callbacks.onDecodedChunk?.(audioBuffer, context);
+      // 打斷會清空舊佇列的計數。解碼完成時不能播放舊片段或動到新一輪計數。
+      if (generation !== refs.playbackGenerationRef.current) return;
       const source = context.createBufferSource();
       source.buffer = audioBuffer;
-      source.connect(refs.outputNodeRef?.current ?? context.destination);
+      source.connect(context.destination);
       const startTime = Math.max(context.currentTime, refs.nextPlaybackTimeRef.current);
       refs.nextPlaybackTimeRef.current = startTime + audioBuffer.duration;
       refs.activeSourcesRef.current.add(source);
@@ -137,6 +128,7 @@ export function queueLiveAudioChunk(
       source.start(startTime);
     })
     .catch((reason) => {
+      if (generation !== refs.playbackGenerationRef.current) return;
       console.error("Failed to play live audio chunk:", reason);
       refs.playbackUnitsRef.current = Math.max(0, refs.playbackUnitsRef.current - 1);
       if (refs.playbackUnitsRef.current === 0) {

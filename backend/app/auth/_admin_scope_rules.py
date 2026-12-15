@@ -206,7 +206,6 @@ _DEFAULT_COLUMNS: tuple[tuple[str, ResourceType], ...] = (
     ("project_id", ResourceType.PROJECT),
     ("character_id", ResourceType.AVATAR_CHARACTER),
     ("voice_id", ResourceType.CUSTOM_VOICE),
-    ("mascot_id", ResourceType.AVATAR_MASCOT),
     ("background_id", ResourceType.AVATAR_BACKGROUND),
 )
 

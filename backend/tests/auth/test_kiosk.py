@@ -67,7 +67,6 @@ def _grants() -> dict[str, list[str]]:
         "projects": ["kiosk-project"],
         "avatar_characters": ["kiosk-character"],
         "custom_voices": ["kiosk-voice"],
-        "avatar_mascots": [],
         "avatar_backgrounds": [],
         "asr_engines": [],
     }
@@ -79,7 +78,6 @@ def _defaults() -> dict[str, str]:
         "character_id": "kiosk-character",
         "voice_provider": "indextts",
         "voice_id": "kiosk-voice",
-        "mascot_id": "",
         "background_id": "",
     }
 

@@ -130,7 +130,6 @@ describe("buildAccessGraph", () => {
       characters: 0,
       voices: 0,
       asr: 0,
-      mascots: 0,
       backgrounds: 0,
     });
   });
@@ -155,7 +154,6 @@ describe("buildAccessGraph", () => {
             projects: ["p-hk", "p-demo"],
             avatar_characters: [],
             custom_voices: [],
-            avatar_mascots: [],
             avatar_backgrounds: [],
             asr_engines: [],
           },
@@ -167,7 +165,6 @@ describe("buildAccessGraph", () => {
             projects: [],
             avatar_characters: [],
             custom_voices: [],
-            avatar_mascots: [],
             avatar_backgrounds: [],
             asr_engines: [],
           },
@@ -197,7 +194,7 @@ describe("buildAccessGraph", () => {
           scoped: true,
           resources: {
             projects: [], avatar_characters: [], custom_voices: [],
-            avatar_mascots: [], avatar_backgrounds: [], asr_engines: ["asr-1"],
+            avatar_backgrounds: [], asr_engines: ["asr-1"],
           },
         },
       },

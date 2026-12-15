@@ -142,7 +142,6 @@ describe("AccessGraph page", () => {
         projects: ["p-demo"],
         avatar_characters: [],
         custom_voices: [],
-        avatar_mascots: [],
         avatar_backgrounds: [],
         asr_engines: [],
       },
@@ -156,7 +155,6 @@ describe("AccessGraph page", () => {
       project_id: "p-hk",
       allowed_characters: [],
       allowed_backgrounds: [],
-      allowed_mascots: [],
       allowed_tts_voices: [],
       allowed_asr_engines: [],
       asr_engine_order: [],
@@ -166,20 +164,17 @@ describe("AccessGraph page", () => {
       taiwanese_asr_engine: null,
       default_character_id: null,
       default_background_id: null,
-      default_mascot_id: null,
       updated_by: null,
       updated_at: null,
     });
     vi.mocked(fetchProjectResources).mockResolvedValue({
       avatar_character: [],
       avatar_background: [],
-      avatar_mascot: [],
       custom_voice: [],
       asr_engine: [],
       defaults: {
         avatar_character: null,
         avatar_background: null,
-        avatar_mascot: null,
         custom_voice: null,
         asr_engine: null,
       },
@@ -434,7 +429,6 @@ describe("AccessGraph page", () => {
         return {
           avatar_character: [],
           avatar_background: [],
-          avatar_mascot: [],
           custom_voice: [
             { resource_id: "v-assigned", label: "指派聲音", source: "assigned" },
           ],
@@ -442,7 +436,6 @@ describe("AccessGraph page", () => {
           defaults: {
             avatar_character: null,
             avatar_background: null,
-            avatar_mascot: null,
             custom_voice: null,
             asr_engine: null,
           },
@@ -451,13 +444,11 @@ describe("AccessGraph page", () => {
       return {
         avatar_character: [],
         avatar_background: [],
-        avatar_mascot: [],
         custom_voice: [],
         asr_engine: [],
         defaults: {
           avatar_character: null,
           avatar_background: null,
-          avatar_mascot: null,
           custom_voice: null,
           asr_engine: null,
         },

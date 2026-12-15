@@ -6,7 +6,7 @@ TBD - created by archiving change add-account-resource-isolation. Update Purpose
 ## Requirements
 
 ### Requirement: Resource ownership is enforced by an authoritative registry
-The system SHALL register every private project, Avatar character, background, mascot, and custom voice with one owner account and SHALL authorize resource operations by querying that registry, not by trusting a client-provided identifier.
+The system SHALL register every private project, Avatar character, background, and custom voice with one owner account and SHALL authorize resource operations by querying that registry, not by trusting a client-provided identifier.
 
 #### Scenario: User guesses another account's resource ID
 - **WHEN** an authenticated user requests or mutates a private resource owned by another account
@@ -58,7 +58,7 @@ The system SHALL strip externally supplied internal identity headers, SHALL inje
 - **THEN** Brain rejects the request without reading project data
 
 ### Requirement: Private media assets use account namespaces
-The system SHALL store newly uploaded Avatar characters, backgrounds, mascots, and custom voice references below an account-specific directory and SHALL serve private files only through authenticated routes.
+The system SHALL store newly uploaded Avatar characters, backgrounds, and custom voice references below an account-specific directory and SHALL serve private files only through authenticated routes.
 
 #### Scenario: Two accounts choose the same asset ID
 - **WHEN** two accounts each upload a private asset with the same user-facing ID

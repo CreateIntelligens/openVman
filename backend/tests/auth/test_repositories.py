@@ -192,7 +192,7 @@ def test_resource_identity_conflict_is_deterministic(repositories):
         resources.register(**registration)
 
 
-def _access(*, character: str = "", mascot: str = ""):
+def _access(*, character: str = ""):
     """Build a minimal grant/defaults pair with the required project+voice."""
     grants = [
         (ResourceType.PROJECT, "default"),
@@ -200,17 +200,18 @@ def _access(*, character: str = "", mascot: str = ""):
     ]
     if character:
         grants.append((ResourceType.AVATAR_CHARACTER, character))
-    if mascot:
-        grants.append((ResourceType.AVATAR_MASCOT, mascot))
-    return grants, ("default", character, "indextts", "hayley", mascot, "")
+    return grants, ("default", character, "indextts", "hayley", "")
 
 
-@pytest.mark.parametrize(
-    ("character", "mascot"),
-    [("0713", ""), ("", "qqman"), ("0713", "qqman")],
-)
-def test_stage_avatar_accepts_character_or_vrm(character: str, mascot: str):
-    grants, defaults = _access(character=character, mascot=mascot)
+def test_stage_avatar_requires_character_default():
+    grants, defaults = _access(character="0713")
+    with pytest.raises(InvalidResourceGrantError, match="default avatar character"):
+        _normalize_account_access(grants, (defaults[0], "", *defaults[2:]))
+
+
+def test_stage_avatar_accepts_character():
+    character = "0713"
+    grants, defaults = _access(character=character)
 
     normalized_grants, normalized_defaults = _normalize_account_access(
         grants,
@@ -218,12 +219,11 @@ def test_stage_avatar_accepts_character_or_vrm(character: str, mascot: str):
     )
 
     assert normalized_defaults[1] == character
-    assert normalized_defaults[4] == mascot
     assert len(normalized_grants) == len(grants)
 
 
-def test_stage_avatar_requires_at_least_one_of_character_or_vrm():
+def test_stage_avatar_requires_character_grant():
     grants, defaults = _access()
 
-    with pytest.raises(InvalidResourceGrantError, match="character or mascot"):
+    with pytest.raises(InvalidResourceGrantError, match="character grant"):
         _normalize_account_access(grants, defaults)

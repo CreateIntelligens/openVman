@@ -1,17 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchTtsProviders, openSpeechStream, synthesizeSpeech, type TtsProvider } from "../api";
 import { isPcmStreamContentType, playPcmStream } from "../utils/ttsStream";
-import { useMascot } from "../context/MascotContext";
-import { rmsVolume } from "../utils/liveAudioUtils";
 import { readScoped, writeScoped } from "../utils/scopedStorage";
 
 type WebAudioWindow = Window & typeof globalThis & {
        webkitAudioContext?: typeof AudioContext;
-};
-
-type MascotAudioGraph = {
-       analyser: AnalyserNode;
-       source?: MediaElementAudioSourceNode;
 };
 
 function createAudioContext(): AudioContext | null {
@@ -53,14 +46,7 @@ export function useTts(enabled = true) {
        // 回覆文字 → 那一輪使用者語音被判成的語言；之後按播放才念得跟預先合成的一樣。
        const speechLanguageByTextRef = useRef(new Map<string, string>());
        const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-       const mascotAudioCtxRef = useRef<AudioContext | null>(null);
-       const mascotAudioGraphRef = useRef<MascotAudioGraph | null>(null);
-       const mascotRafRef = useRef<number | null>(null);
-       const {
-              driveMouth,
-              stopMouth,
-              registerSpeechStopper,
-       } = useMascot();
+       const audioContextRef = useRef<AudioContext | null>(null);
 
        const ttsProviderRef = useRef(ttsProvider);
        ttsProviderRef.current = ttsProvider;
@@ -111,106 +97,56 @@ export function useTts(enabled = true) {
               ttsCacheRef.current.clear();
        }, []);
 
-       const stopMascotAnalyser = useCallback(() => {
-              if (mascotRafRef.current !== null) {
-                     cancelAnimationFrame(mascotRafRef.current);
-                     mascotRafRef.current = null;
-              }
-              mascotAudioGraphRef.current?.source?.disconnect();
-              mascotAudioGraphRef.current?.analyser.disconnect();
-              mascotAudioGraphRef.current = null;
-              stopMouth();
-       }, [stopMouth]);
-
        const stopAudio = useCallback(() => {
               ttsAbortRef.current?.abort();
               streamStopRef.current?.();
               streamStopRef.current = null;
               if (audioRef.current) {
                      audioRef.current.pause();
+                     URL.revokeObjectURL(audioRef.current.src);
                      audioRef.current = null;
               }
-              stopMascotAnalyser();
               setPlayingIndex(null);
-       }, [stopMascotAnalyser]);
-
-       useEffect(() => {
-              return registerSpeechStopper(() => {
-                     stopAudio();
-              });
-       }, [registerSpeechStopper, stopAudio]);
-
-       const ensureMascotContext = useCallback((): AudioContext | null => {
-              if (!mascotAudioCtxRef.current) {
-                     mascotAudioCtxRef.current = createAudioContext();
-              }
-              return mascotAudioCtxRef.current;
        }, []);
 
-       // 建一個接到喇叭的 analyser，並開 rAF 迴圈把音量送給小助理；回傳 analyser 讓來源接上。
-       const startMascotAnalyser = useCallback((ctx: AudioContext): AnalyserNode => {
-              const analyser = ctx.createAnalyser();
-              analyser.fftSize = 256;
-              analyser.connect(ctx.destination);
-              mascotAudioGraphRef.current = { analyser };
-              const data = new Uint8Array(analyser.fftSize);
-              const loop = () => {
-                     analyser.getByteTimeDomainData(data);
-                     driveMouth(rmsVolume(data));
-                     mascotRafRef.current = requestAnimationFrame(loop);
-              };
-              mascotRafRef.current = requestAnimationFrame(loop);
-              return analyser;
-       }, [driveMouth]);
-
-       const driveMascotFromAudio = useCallback((audio: HTMLAudioElement) => {
-              stopMascotAnalyser();
-              const ctx = ensureMascotContext();
-              if (!ctx) return;
-              try {
-                     const source = ctx.createMediaElementSource(audio);
-                     const analyser = startMascotAnalyser(ctx);
-                     source.connect(analyser);
-                     mascotAudioGraphRef.current = { analyser, source };
-              } catch (reason) {
-                     console.warn("Failed to connect mascot audio analyser:", reason);
-                     stopMascotAnalyser();
+       const ensureAudioContext = useCallback((): AudioContext | null => {
+              if (!audioContextRef.current) {
+                     audioContextRef.current = createAudioContext();
               }
-       }, [ensureMascotContext, startMascotAnalyser, stopMascotAnalyser]);
+              return audioContextRef.current;
+       }, []);
 
-       // 邊收邊播：串流一到就排進 AudioContext，小助理同步拿音量。
        // 回傳 false 表示這個回應不能串流（例如 mp3），交給整段路徑。
-       const playStreamedSpeech = useCallback(async (response: Response, cacheKey: string, fallback?: string): Promise<boolean> => {
+       const playStreamedSpeech = useCallback(async (response: Response, cacheKey: string, signal: AbortSignal, fallback?: string): Promise<boolean> => {
               const contentType = response.headers.get("Content-Type") ?? "";
               if (!response.ok || !response.body || !isPcmStreamContentType(contentType)) {
                      return false;
               }
-              const ctx = ensureMascotContext();
+              if (signal.aborted) return true;
+              const ctx = ensureAudioContext();
               if (!ctx) return false;
               if (ctx.state === "suspended") {
                      await ctx.resume();
+                     if (signal.aborted) return true;
               }
               if (fallback) {
                      setTtsFallbackToast(fallback);
                      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
                      toastTimerRef.current = setTimeout(() => setTtsFallbackToast(""), 5000);
               }
-              stopMascotAnalyser();
-              const analyser = startMascotAnalyser(ctx);
-              const playback = playPcmStream(response, ctx, { outputNode: analyser });
+              const playback = playPcmStream(response, ctx);
               streamStopRef.current = playback.stop;
               try {
                      const wav = await playback.done;
-                     ttsCacheRef.current.set(cacheKey, { audio: wav, fallback });
+                     if (!signal.aborted) ttsCacheRef.current.set(cacheKey, { audio: wav, fallback });
               } finally {
                      if (streamStopRef.current === playback.stop) {
                             streamStopRef.current = null;
-                            stopMascotAnalyser();
                             setPlayingIndex(null);
                      }
               }
               return true;
-       }, [ensureMascotContext, startMascotAnalyser, stopMascotAnalyser]);
+       }, [ensureAudioContext]);
 
        const playAudioBuffer = useCallback(async (buffer: ArrayBuffer, fallback?: string) => {
               if (fallback) {
@@ -225,17 +161,16 @@ export function useTts(enabled = true) {
               audioRef.current = audio;
 
               const cleanup = () => {
+                     if (audioRef.current !== audio) return;
                      setPlayingIndex(null);
                      audioRef.current = null;
                      URL.revokeObjectURL(url);
-                     stopMascotAnalyser();
               };
 
+              audio.onerror = cleanup;
               audio.onended = cleanup;
-              audio.play()
-                     .then(() => driveMascotFromAudio(audio))
-                     .catch(cleanup);
-       }, [driveMascotFromAudio, stopMascotAnalyser]);
+              audio.play().catch(cleanup);
+       }, []);
 
        const prefetchTts = useCallback(async (text: string, speechLanguage = "") => {
               ttsPrefetchAbortRef.current?.abort();
@@ -274,19 +209,20 @@ export function useTts(enabled = true) {
                      return;
               }
 
+              const controller = new AbortController();
+              ttsAbortRef.current = controller;
               setPlayingIndex(index);
 
               const selection = resolveTtsSelection(ttsProviderRef.current, ttsVoiceRef.current);
               const speechLanguage = speechLanguageByTextRef.current.get(text) ?? "";
               const key = await ttsCacheKey(text, selection.provider, selection.voice, speechLanguage);
+              if (controller.signal.aborted) return;
               const cached = ttsCacheRef.current.get(key);
               if (cached) {
                      await playAudioBuffer(cached.audio, cached.fallback);
                      return;
               }
 
-              const controller = new AbortController();
-              ttsAbortRef.current = controller;
               try {
                      // 先試串流端點：auto 或支援串流的 provider 會邊生成邊回 PCM；
                      // 回的不是 PCM（例如 mp3）就退回整段路徑。
@@ -297,6 +233,7 @@ export function useTts(enabled = true) {
                             const streamed = await playStreamedSpeech(
                                    response,
                                    key,
+                                   controller.signal,
                                    parseTtsFallback(response.headers)?.message || response.headers.get("X-TTS-Fallback-Reason") || undefined,
                             );
                             if (streamed) return;
@@ -306,13 +243,14 @@ export function useTts(enabled = true) {
                             speechLanguage,
                             signal: controller.signal,
                      });
+                     if (controller.signal.aborted) return;
                      ttsCacheRef.current.set(key, { audio, fallback });
                      await playAudioBuffer(audio, fallback);
               } catch (reason) {
                      if (!controller.signal.aborted) {
                             console.error("TTS playback failed:", reason);
+                            setPlayingIndex(null);
                      }
-                     setPlayingIndex(null);
               }
        }, [playAudioBuffer, playStreamedSpeech, playingIndex, stopAudio]);
 
@@ -333,12 +271,13 @@ export function useTts(enabled = true) {
        useEffect(() => () => {
               ttsAbortRef.current?.abort();
               ttsPrefetchAbortRef.current?.abort();
+              streamStopRef.current?.();
               audioRef.current?.pause();
+              if (audioRef.current) URL.revokeObjectURL(audioRef.current.src);
               if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-              stopMascotAnalyser();
-              void mascotAudioCtxRef.current?.close();
-              mascotAudioCtxRef.current = null;
-       }, [stopMascotAnalyser]);
+              void audioContextRef.current?.close();
+              audioContextRef.current = null;
+       }, []);
 
        return {
               ttsProviders,

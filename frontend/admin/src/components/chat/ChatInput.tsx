@@ -10,7 +10,6 @@ import { SlashDropdown } from "./SlashDropdown";
 import { AsrButton } from "./AsrButton";
 import PrivacyWarningToggle from "./PrivacyWarningToggle";
 import QuickQaPanel from "./QuickQaPanel";
-import { useBottomBarClearance } from "../../hooks/useBottomBarClearance";
 
 interface ChatInputProps {
   mode: "text" | "live";
@@ -153,8 +152,6 @@ export default function ChatInput(props: ChatInputProps) {
     liveCameraButtonClassName = "bg-primary text-content-inverse hover:opacity-90";
   }
   const hasSlashMatches = slashEnabled && slashOpen && slashMatches.length > 0;
-  const barRef = useRef<HTMLDivElement>(null);
-  useBottomBarClearance(barRef);
 
   const handleSlashKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (!hasSlashMatches) {
@@ -206,7 +203,7 @@ export default function ChatInput(props: ChatInputProps) {
   };
 
   return (
-    <div ref={barRef} className="shrink-0 bg-surface px-4 py-4">
+    <div className="shrink-0 bg-surface px-4 py-4">
       {/* 快速問答按鈕（約 7rem 含間距）放在輸入框外：外層加寬，輸入框本身維持原本的 48rem（max-w-3xl）。 */}
       <div className={`relative mx-auto flex flex-col gap-3 ${onSelectQuickQa ? "max-w-[55rem]" : "max-w-3xl"}`}>
         <div className="absolute bottom-full left-0 right-0 mb-3 flex flex-col gap-2">

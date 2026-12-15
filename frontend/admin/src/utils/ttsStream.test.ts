@@ -11,6 +11,7 @@ import {
 function fakeContext(sampleRateHint = 48000) {
   const started: { buffer: AudioBuffer; at: number }[] = [];
   const counters = { disconnected: 0 };
+  const connect = vi.fn();
   const context = {
     currentTime: 0,
     state: "running",
@@ -29,7 +30,7 @@ function fakeContext(sampleRateHint = 48000) {
       const source = {
         buffer: null as AudioBuffer | null,
         onended: null as null | (() => void),
-        connect: vi.fn(),
+        connect,
         disconnect: vi.fn(() => {
           counters.disconnected += 1;
         }),
@@ -46,6 +47,7 @@ function fakeContext(sampleRateHint = 48000) {
     context,
     started,
     sampleRateHint,
+    connect,
     get disconnected() {
       return counters.disconnected;
     },
@@ -92,21 +94,19 @@ describe("ttsStream helpers", () => {
 
 describe("playPcmStream", () => {
   it("strips the WAV header, schedules chunks back to back, and returns a replayable WAV", async () => {
-    const { context, started } = fakeContext();
+    const { context, started, connect } = fakeContext();
     const header = new Uint8Array(44);
     const pcmA = new Uint8Array(new Int16Array(4800).fill(1000).buffer);
     const pcmB = new Uint8Array(new Int16Array(2400).fill(-1000).buffer);
-    const chunks: AudioBuffer[] = [];
 
     const playback = playPcmStream(streamResponse([header, pcmA, pcmB]), context, {
       minChunkBytes: 1,
-      onChunk: (buffer) => chunks.push(buffer),
     });
     const wav = await playback.done;
 
+    expect(connect).toHaveBeenCalledWith(context.destination);
     expect(started.map((s) => s.buffer.length)).toEqual([4800, 2400]);
     expect(started[1].at).toBeCloseTo(4800 / 48000);
-    expect(chunks).toHaveLength(2);
     expect(wav.byteLength).toBe(44 + pcmA.byteLength + pcmB.byteLength);
   });
 

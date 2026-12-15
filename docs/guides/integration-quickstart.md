@@ -15,12 +15,10 @@
     "character_id": "<character-id>",
     "voice_provider": "<provider-id>",
     "voice_id": "<voice-id>",
-    "mascot_id": "haru-live2d",
     "background_id": "<background-id>"
   },
   "projects": [],
   "characters": [],
-  "mascots": [],
   "backgrounds": [],
   "tts": {"providers": []},
   "asr": {
@@ -40,7 +38,7 @@
 
 ### 帶專案查詢
 
-專案可以在後台「專案與權限 → 專案 → 資源設定」限制能用的 ASR 引擎、聲音、人物、背景與小助理；實際能用的是帳號授權、專案專屬與 ROOT 指派資源的聯集。呼叫 `GET /api/v1/me/capabilities?project_id=<project_id>` 時，`asr` 與 `tts.providers` 會改成這個專案能用的範圍，`characters`、`backgrounds`、`mascots` 也會套用專案資源範圍，`asr.effective` 是這個專案會先用的引擎，並多一個 `project_policy`：
+專案可以在後台「專案與權限 → 專案 → 資源設定」限制能用的 ASR 引擎、聲音、人物、背景；實際能用的是帳號授權、專案專屬與 ROOT 指派資源的聯集。呼叫 `GET /api/v1/me/capabilities?project_id=<project_id>` 時，`asr` 與 `tts.providers` 會改成這個專案能用的範圍，`characters`、`backgrounds` 也會套用專案資源範圍，`asr.effective` 是這個專案會先用的引擎，並多一個 `project_policy`：
 
 ```json
 {
@@ -55,9 +53,7 @@
     "allowed_characters": [],
     "default_character_id": null,
     "allowed_backgrounds": [],
-    "default_background_id": null,
-    "allowed_mascots": [],
-    "default_mascot_id": null
+    "default_background_id": null
   }
 }
 ```
@@ -72,13 +68,11 @@
 {
   "avatar_character": [{"resource_id": "char-1", "label": "角色1", "source": "project"}],
   "avatar_background": [{"resource_id": "bg-1", "label": "背景1", "source": "grant"}],
-  "avatar_mascot": [{"resource_id": "haru-live2d", "label": "Haru", "source": "grant"}],
   "custom_voice": [{"resource_id": "voice-1", "label": "Hayley", "source": "grant"}],
   "asr_engine": [{"resource_id": "breeze", "label": "breeze", "source": "grant"}],
   "defaults": {
     "avatar_character": "char-1",
     "avatar_background": "bg-1",
-    "avatar_mascot": "haru-live2d",
     "custom_voice": "voice-1",
     "asr_engine": "breeze"
   }
@@ -94,7 +88,6 @@
 | 專案全部有效資源 | `GET /api/v1/projects/{project_id}/resources` |
 | 專案清單 | `GET /api/v1/projects` |
 | 角色 | `GET /api/v1/avatar`（選填 `project_id`） |
-| 小助理（只有內建 Live2D Haru，`engine: "2d"`） | `GET /api/v1/avatar/mascots`（選填 `project_id`） |
 | 背景 | `GET /api/v1/backgrounds`（選填 `project_id`） |
 | TTS 供應商及聲音 | `GET /api/v1/tts/providers`（選填 `project_id`） |
 

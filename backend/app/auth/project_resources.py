@@ -75,11 +75,6 @@ def effective_project_resources(
                 and policy.restricts_backgrounds
             ):
                 grant_ids = set(policy.allowed_backgrounds)
-            elif (
-                resource_type is ResourceType.AVATAR_MASCOT
-                and policy.restricts_mascots
-            ):
-                grant_ids = set(policy.allowed_mascots)
         in_scope_grant_ids = grant_ids
     else:
         accessible_records = list_accessible_resources(
@@ -118,13 +113,6 @@ def effective_project_resources(
             ):
                 in_scope_grant_ids = accessible_system_public & set(
                     policy.allowed_backgrounds
-                )
-            elif (
-                resource_type is ResourceType.AVATAR_MASCOT
-                and policy.restricts_mascots
-            ):
-                in_scope_grant_ids = accessible_system_public & set(
-                    policy.allowed_mascots
                 )
             else:
                 in_scope_grant_ids = accessible_system_public
@@ -215,8 +203,6 @@ def effective_project_default(
             project_default = policy.default_character_id
         elif resource_type is ResourceType.AVATAR_BACKGROUND:
             project_default = policy.default_background_id
-        elif resource_type is ResourceType.AVATAR_MASCOT:
-            project_default = policy.default_mascot_id
         elif resource_type is ResourceType.CUSTOM_VOICE:
             project_default = policy.default_tts_voice
         elif resource_type is ResourceType.ASR_ENGINE:
@@ -234,8 +220,6 @@ def effective_project_default(
                 acct_val = defaults.character_id
             elif resource_type is ResourceType.AVATAR_BACKGROUND:
                 acct_val = defaults.background_id
-            elif resource_type is ResourceType.AVATAR_MASCOT:
-                acct_val = defaults.mascot_id
             elif resource_type is ResourceType.CUSTOM_VOICE:
                 acct_val = defaults.voice_id
             elif resource_type is ResourceType.ASR_ENGINE:

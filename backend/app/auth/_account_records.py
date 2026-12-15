@@ -106,7 +106,6 @@ def _defaults_from_row(row: sqlite3.Row) -> AccountDefaultsRecord:
         character_id=row["character_id"],
         voice_provider=row["voice_provider"],
         voice_id=row["voice_id"],
-        mascot_id=(row["mascot_id"] or "") if "mascot_id" in keys else "",
         background_id=(row["background_id"] or "") if "background_id" in keys else "",
     )
 

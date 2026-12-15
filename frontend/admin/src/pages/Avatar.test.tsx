@@ -375,7 +375,7 @@ describe("Avatar page", () => {
     expect(openSpy).toHaveBeenCalledWith("/", "_blank", "noopener,noreferrer");
   });
 
-  it("has no mascot tab; the corner mascot is the built-in Haru only", async () => {
+  it("shows only character and background tabs", async () => {
     vi.spyOn(api, "fetchAvatarCharacters").mockResolvedValue({ characters: [] });
 
     render(<Avatar />);

@@ -48,7 +48,7 @@ The system SHALL reserve account administration and project creation or deletion
 - **THEN** the Backend returns 403 and preserves the project workspace and resource record
 
 ### Requirement: Global resource grants remain usage-only
-The system SHALL NOT interpret Admin portal access as mutation permission for granted Avatar characters, backgrounds, mascots, or custom voices.
+The system SHALL NOT interpret Admin portal access as mutation permission for granted Avatar characters, backgrounds, or custom voices.
 
 #### Scenario: Portal user targets a granted global asset
 - **WHEN** a portal-enabled non-admin account attempts to modify a granted Avatar or voice resource it does not own

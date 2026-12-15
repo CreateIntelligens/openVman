@@ -77,7 +77,6 @@ class ResourceType(StrEnum):
     PROJECT = "project"
     AVATAR_CHARACTER = "avatar_character"
     AVATAR_BACKGROUND = "avatar_background"
-    AVATAR_MASCOT = "avatar_mascot"
     CUSTOM_VOICE = "custom_voice"
     ASR_ENGINE = "asr_engine"
 
@@ -157,7 +156,6 @@ class AccountDefaultsRecord:
     character_id: str
     voice_provider: str
     voice_id: str
-    mascot_id: str = ""
     background_id: str = ""
 
 
@@ -179,8 +177,6 @@ class ProjectPolicyRecord:
     default_character_id: str | None = None
     allowed_backgrounds: tuple[str, ...] = ()
     default_background_id: str | None = None
-    allowed_mascots: tuple[str, ...] = ()
-    default_mascot_id: str | None = None
     #: TTS 引擎順位：請求沒指定引擎與聲音時照這個順序試，台語分流也照它挑
     #: CosyVoice／VoxCPM 誰先；空的就用部署的鏈。
     tts_engine_order: tuple[str, ...] = ()
@@ -205,10 +201,6 @@ class ProjectPolicyRecord:
     def restricts_backgrounds(self) -> bool:
         return bool(self.allowed_backgrounds)
 
-    @property
-    def restricts_mascots(self) -> bool:
-        return bool(self.allowed_mascots)
-
     def allows_asr(self, engine: str) -> bool:
         return not self.allowed_asr_engines or engine in self.allowed_asr_engines
 
@@ -220,9 +212,6 @@ class ProjectPolicyRecord:
 
     def allows_background(self, background_id: str) -> bool:
         return not self.allowed_backgrounds or background_id in self.allowed_backgrounds
-
-    def allows_mascot(self, mascot_id: str) -> bool:
-        return not self.allowed_mascots or mascot_id in self.allowed_mascots
 
     def narrow_asr(self, engines: set[str]) -> set[str]:
         if not self.allowed_asr_engines:

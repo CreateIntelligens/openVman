@@ -2,8 +2,7 @@
 # Ensure host-side bind-mount data directories exist and are owned by the
 # same UID:GID the containers run as (docker-compose.yml uses ${UID:-1000}:
 # ${GID:-1000}). Without this, Docker auto-creates missing bind-mount dirs
-# as root, and the non-root container user then fails to write to them
-# (e.g. "avatar-mascots dir not preparable at import: Permission denied").
+# as root, and the non-root container user then fails to write to them.
 #
 # Safe to run repeatedly and cheap when everything is already correct, so it
 # runs automatically from `make up`. Run it directly only to repair a tree

@@ -20,8 +20,7 @@ import { buildTtsVoiceOptions } from "../../utils/settingsOptions"
 import CustomSelect from "../controls/CustomSelect.vue"
 
 const resourceFields = [
-  { key: "character_id", kind: "avatar_character", label: "人物", empty: "（不使用）" },
-  { key: "mascot_id", kind: "avatar_mascot", label: "小助理", empty: "（不使用）" },
+  { key: "character_id", kind: "avatar_character", label: "人物", empty: "請選擇人物" },
   { key: "background_id", kind: "avatar_background", label: "背景", empty: "（預設）" },
 ] as const
 
@@ -39,7 +38,6 @@ const entryUrl = `${origin}${publicPrefix(pathname)}/loadtest`
 const form = reactive<LoadtestOpenForm>({
   project_id: "",
   character_id: "",
-  mascot_id: "",
   background_id: "",
   voice_provider: "",
   voice_id: "",

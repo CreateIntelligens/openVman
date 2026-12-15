@@ -419,7 +419,7 @@ Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`�
 
 ### 帳號能力探索（`GET /api/v1/me/capabilities`）
 
-接受帳號 session 或 API key，未登入回 401、Embed key 回 403。回傳 `schema_version: 1`、`account: {id, username, role}`、`defaults: {project_id, character_id, voice_provider, voice_id, mascot_id, background_id}`，以及當下授權清單 `projects`、`characters`、`mascots`、`backgrounds`、`tts: {providers: [...]}`。角色來源與 `/api/v1/avatar` 一致，公開 `/api/v1/characters` 僅供 SDK，不作帳號授權判斷。
+接受帳號 session 或 API key，未登入回 401、Embed key 回 403。回傳 `schema_version: 1`、`account: {id, username, role}`、`defaults: {project_id, character_id, voice_provider, voice_id, background_id}`，以及當下授權清單 `projects`、`characters`、`backgrounds`、`tts: {providers: [...]}`。角色來源與 `/api/v1/avatar` 一致，公開 `/api/v1/characters` 僅供 SDK，不作帳號授權判斷。
 
 `asr` 回傳 `value`（保存選擇）、`effective`（生效引擎）、`allowed`（授權 ID 陣列），及 `batch`／`stream`／`browser` 清單。前兩者項目為 `{id, configured: bool}`，browser 為 `{id, configured: null}`。`configured` 僅表必要設定是否齊全，不能用作上游健康檢查；能力清單也不保證下一次請求授權仍有效。
 
@@ -450,28 +450,26 @@ Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`�
 | `default_character_id` | `string \| null` | 專案預設人物 |
 | `allowed_backgrounds` | `string[]` | 允許的背景資源 ID；空陣列＝不限制 |
 | `default_background_id` | `string \| null` | 專案預設背景 |
-| `allowed_mascots` | `string[]` | 允許的小助理（Mascot）資源 ID；空陣列＝不限制 |
-| `default_mascot_id` | `string \| null` | 專案預設小助理 |
 
 資源歸屬與指派模型（Migration 23）：
 - `resources.owner_project_id`：資源可隸屬於單一專案（專案專屬），亦可為 NULL（全域資源）。
 - `project_resource_assignments`：ROOT 可直接將資源指派給特定專案（支援跨專案指派或全域資源指定）。外鍵在資源或專案刪除時 CASCADE 清除。
 - 專案有效資源計算：單一來源 `effective_project_resources(project_id, account)`。公式為 `grant ∪ project ∪ assigned`。全域資源仍需通過帳號授權與專案政策白名單檢驗；專案專屬與 ROOT 指派資源則無條件對該專案內所有授權成員開放，不受帳號授權上限或專案白名單排除限制。
 - 專案有效預設值：`effective_project_default(project_id, resource_type, account)`，優先順序為「專案政策預設值 → 帳號個人預設值 → 該類別第一個可用資源」。
-- ROOT 專案白名單豁免：ROOT 帳號在呼叫 TTS（聲音解析）、批次 ASR、串流 ASR 與虛擬人資源（人物、背景、小助理）時，不受 `project_policies` 允許清單排除限制，可使用系統所有可用資源；但專案政策若有設定預設值（`default_*`），ROOT 依然適用專案預設值。admin、一般帳號與 Embed key 維持交集與白名單限制。
-- 資源範圍標記（`in_project_scope`）：帶 `project_id` 的列表 API（`/api/v1/me/capabilities`、`/api/v1/tts/providers`、`/api/v1/projects/{id}/resources`、`/api/v1/avatar`、`/api/v1/backgrounds`、`/api/v1/avatar/mascots`）中，對 ROOT 回傳全部可用項目並每項標記布林值 `in_project_scope`（代表若以一般成員身分是否落在有效專案範圍內）；非 ROOT 帳號則僅回傳專案範圍內項目且 `in_project_scope` 恆為 `true`。
+- ROOT 專案白名單豁免：ROOT 帳號在呼叫 TTS（聲音解析）、批次 ASR、串流 ASR 與虛擬人資源（人物、背景）時，不受 `project_policies` 允許清單排除限制，可使用系統所有可用資源；但專案政策若有設定預設值（`default_*`），ROOT 依然適用專案預設值。admin、一般帳號與 Embed key 維持交集與白名單限制。
+- 資源範圍標記（`in_project_scope`）：帶 `project_id` 的列表 API（`/api/v1/me/capabilities`、`/api/v1/tts/providers`、`/api/v1/projects/{id}/resources`、`/api/v1/avatar`、`/api/v1/backgrounds`）中，對 ROOT 回傳全部可用項目並每項標記布林值 `in_project_scope`（代表若以一般成員身分是否落在有效專案範圍內）；非 ROOT 帳號則僅回傳專案範圍內項目且 `in_project_scope` 恆為 `true`。
 - 快取隔離：有聲音限制的專案中，ROOT 的 `/v1/audio/speech` 結果一律存在獨立命名空間 `project:<id>:root`，不論聲音是否在清單內。ROOT 合成失敗時仍會退回 Edge，若與成員共用 `project:<id>` 會讓成員拿到專案不允許的 Edge 備援音訊。沒有聲音限制的專案維持共用 key。
 
 端點行為：
 - `GET /api/v1/projects/{project_id}/policy`：能編輯專案內容（`ResourceAccess.EDIT`）即可讀；沒有設定時回全空的「不限制」。
 - `PUT /api/v1/projects/{project_id}/policy`：需 admin 以上並通過專案 `MUTATE` 解析；整份取代。受限 admin 只能放入自己權限上限內的資源（但屬於該專案的專案專屬資源或 ROOT 指派資源不受 admin 上限限制）。
-- `GET /api/v1/projects/{project_id}/resources`：回傳該專案下的所有有效資源（`avatar_character`、`avatar_background`、`avatar_mascot`、`custom_voice`、`asr_engine`）與有效 `defaults`，每項資源標記 `source`（`project`、`assigned` 或 `grant`）與 `in_project_scope`。
+- `GET /api/v1/projects/{project_id}/resources`：回傳該專案下的所有有效資源（`avatar_character`、`avatar_background`、`custom_voice`、`asr_engine`）與有效 `defaults`，每項資源標記 `source`（`project`、`assigned` 或 `grant`）與 `in_project_scope`。
 - `POST /api/v1/projects/{project_id}/assignments`：**僅限 ROOT**（非 ROOT 回 403）。指派特定資源給專案（body: `{"resource_type": "...", "resource_id": "..."}`）；資源不存在回 422；已存在回 200 冪等處理。
 - `DELETE /api/v1/projects/{project_id}/assignments/{resource_type}/{resource_id}`：**僅限 ROOT**（非 ROOT 回 403）。解除指派特定資源，不存在回 404。
 - 專案刪除保護：專案被刪除時，其專案專屬資源不會連帶刪除檔案或資料庫記錄，而是將 `owner_project_id` 置 NULL，成為只有 ROOT 可見的「孤兒資源」；指派關聯表記錄自動 CASCADE 刪除。
-- 靜態檔案授權（`/static/characters/`、`/static/backgrounds/`）：驗證呼叫者具備該資源所屬專案或任一指派專案的 `ResourceAccess.READ` 權限；Embed key 僅限綁定專案。小助理沒有檔案，`/static/mascots/` 不是路由。
+- 靜態檔案授權（`/static/characters/`、`/static/backgrounds/`）：驗證呼叫者具備該資源所屬專案或任一指派專案的 `ResourceAccess.READ` 權限；Embed key 僅限綁定專案。
+- `/api/v1/avatar` 及其子路徑由 Backend 處理。未匹配的子路徑不轉送 Brain，已登入且有權限的請求會收到 404。
 - 人物與背景的改動（`DELETE`／`PATCH /api/v1/avatar/{char_id}`、`POST /api/v1/avatar/{char_id}/rename`、`DELETE`／`PATCH /api/v1/backgrounds/{background_id}`）：ROOT 與未設上限的管理員不受限；受限管理員只能改 `owner_project_id` 在上限內的素材，其餘回 404（判斷在 `app/auth/resources.py` 的 `ensure_admin_may_change`）。受限管理員上傳人物、背景與建立影片轉換工作必須帶 `project_id`，否則 403（`require_upload_project`）。影片轉換工作（`/api/v1/avatar/jobs`）的列表、查詢、刪除只給受限管理員上限內專案的工作。人物改名以 `ResourceRepository.rename` 在同一個交易裡就地改 `resources`、`resource_grants`、`admin_resource_scopes`、`project_resource_assignments` 的 ID；新 ID 已有資源列回 409，資料庫更新失敗時把檔案改回原名並回 500。上傳人物時，同 ID 的殘留資源列屬於別的專案（或全域）回 409。
-- 小助理（`GET /api/v1/avatar/mascots`，選填 `project_id`）：只有內建的 Live2D Haru（`haru-live2d`，`engine: "2d"`），模型由 `model_url` 指向外部 CDN 的 `.model3.json`，`thumbnail_url` 為空字串。回應項目為 `mascot_id`、`label`、`engine`、`model_url`、`thumbnail_url`、`fit`、`builtin`，不帶專案時加 `source`、`owner_project_id`，帶專案時加 `source`、`in_project_scope`；看不看得到 Haru 照 `avatar_mascot` 資源的帳號授權與專案範圍判斷，auth 資料庫裡其他小助理資源列不會列出。沒有上傳、改名、刪除或縮圖端點。
 
 
 套用位置（沒有專案、專案讀不到、或限制為空時，行為與改版前完全相同）：
@@ -888,7 +886,7 @@ Brain Live 的內部 WebSocket 也沿用這些身分標頭及 `X-OpenVMan-User-I
 | 方法與路徑 | 權限 | 行為 |
 |---|---|---|
 | `GET /api/v1/loadtest/session` | admin／ROOT | `{open, entry_path, project_id, opened_at, closes_at, remaining_seconds, opened_by_you, joins, cleanup_pending}`。ROOT 與開放者看得到 `project_id`、`opened_at`、`joins`；其他 admin 只看得到 `open`、`closes_at`、`remaining_seconds`（另三欄為 null）。`joins` 是進場次數（見下），計數讀不到時為 null。`cleanup_pending` 是已結束但對話還沒從 Brain 清掉的場次數，只算這位管理員能管的（ROOT 或開放者）；讀之前會先把已到期、批次被撤銷或帳號都不能用的場次記成結束，不必等有人按關閉就算得到。沒開放時 `open: false` |
-| `POST /api/v1/loadtest/session` | admin／ROOT | body：`{project_id, voice_provider, voice_id, character_id = "", mascot_id = "", background_id = "", duration_minutes = 120}`（10～720 分鐘），`character_id` 與 `mascot_id` 至少一個，多餘欄位（例如舊的 `grants`）422。後端自己組授權：專案只有這一個，加上這個聲音與有填的人物、小助理、背景。已有開放中的回 409；資源不存在、超出自己的授權範圍或預設不合法回 422。成功回 201 與上面的狀態 |
+| `POST /api/v1/loadtest/session` | admin／ROOT | body：`{project_id, voice_provider, voice_id, character_id, background_id = "", duration_minutes = 120}`（10～720 分鐘），`character_id` 必填，多餘欄位（例如舊的 `grants`）422。後端自己組授權：專案只有這一個，加上這個聲音與人物，背景選填。已有開放中的回 409；資源不存在、超出自己的授權範圍或預設不合法回 422。成功回 201 與上面的狀態 |
 | `POST /api/v1/loadtest/session/close` | ROOT 或開放者 | 先把已經結束的場次記成結束，再撤銷進行中這批臨時帳號，撤銷成功才記下關閉；撤銷失敗照常回錯誤，不會假裝關掉。接著清對話（見下）。回 `{open: false, ..., conversations_deleted, cleanup_pending}`：`conversations_deleted` 是這次刪掉的對話數，`cleanup_pending` 是還沒清掉、留到下次再清的場次數。進行中（或開放途中的占位）由其他 admin 關回 403，什麼都不改。沒開放時回 200 `open: false`（仍會清自己能管的已結束場次） |
 | `POST /api/v1/loadtest/session/cleanup` | admin／ROOT（壓測帳號 403），`Cache-Control: no-store` | 只清對話、不關也不撤銷任何場次：先把已經結束的場次記成結束，再清這位管理員能管的已結束場次。別人正在進行的壓測不受影響。回應跟關閉同一個形狀，但 `open` 與其他狀態欄位照 `GET /session` 的規則反映目前有沒有開放 |
 | `POST /api/v1/loadtest/join` | 公開（middleware 放行），只收同站請求（`Origin` 必須與 Host 相同，否則 403） | body 可省略（視同 `{}`）。開放中：從這批還能用的帳號（沒停用、憑證沒到期）隨機挑一個，設 `openvman_session` cookie，回 `{project_id, closes_at, remaining_seconds}`。已持有本場帳號的 cookie 時沿用同一個帳號。帶著別的帳號的有效工作階段 cookie 時回 409，除非 `replace_existing: true`。沒開放、已到期、這批已撤銷或帳號都不能用回 404 |

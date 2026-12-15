@@ -30,7 +30,6 @@ class AccountAccessOptions(_StrictModel):
     projects: list[AccountAccessOption]
     avatar_characters: list[AccountAccessOption]
     custom_voices: list[AccountAccessOption]
-    avatar_mascots: list[AccountAccessOption] = Field(default_factory=list)
     avatar_backgrounds: list[AccountAccessOption] = Field(default_factory=list)
     asr_engines: list[AccountAccessOption] = Field(default_factory=list)
 
