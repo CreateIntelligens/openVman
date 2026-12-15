@@ -52,6 +52,10 @@ function putKioskInUrl(): void {
     window.history.replaceState(window.history.state, "", urlWithKiosk(window.location.href));
   } catch {
     rememberFlag(true);
+    // 網址上還是 ?kiosk=0 的話，重新整理會關掉展示模式並清掉上面那筆紀錄，只能整頁換址。
+    if (urlKioskParam(window.location.search) === false) {
+      window.location.replace(urlWithKiosk(window.location.href));
+    }
   }
 }
 
