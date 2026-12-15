@@ -79,3 +79,72 @@ def test_internal_endpoint_auth_and_file_version(document):
         document.write_bytes(updated)
         second = client.get(route, params=params, headers=headers).json()
         assert second == {**first, "version": sha256(updated).hexdigest()[:12]}
+
+
+def test_spoken_parses_entries_and_ignores_index(monkeypatch, tmp_path):
+    def resolve(project_id):
+        return SimpleNamespace(workspace_root=tmp_path / project_id)
+
+    monkeypatch.setattr("infra.project_context.resolve_project_context", resolve)
+    root = tmp_path / "p"
+    root.mkdir()
+    path = root / tts_pronunciation.SPOKEN_FILENAME
+    path.write_text(
+        "# 說明\nEVAK = Evak\nEUSR = E U S R\nEVAK = Ee-vak\n",
+        encoding="utf-8-sig",
+    )
+    assert tts_pronunciation.spoken_entries("p") == [
+        ("EVAK", "Ee-vak"),
+        ("EUSR", "E U S R"),
+    ]
+    assert not is_indexable_document(path, "p", root=root)
+
+
+def test_spoken_symlink_outside_workspace_and_internal_endpoint(monkeypatch, tmp_path):
+    def resolve(project_id):
+        return SimpleNamespace(workspace_root=tmp_path / project_id)
+
+    monkeypatch.setattr("infra.project_context.resolve_project_context", resolve)
+    root = tmp_path / "p"
+    root.mkdir()
+    path = root / tts_pronunciation.SPOKEN_FILENAME
+    outside = tmp_path / "outside.md"
+    outside.write_text("EVAK = Evak\n", encoding="utf-8")
+    path.symlink_to(outside)
+    assert tts_pronunciation.load_spoken("p") == ([], "")
+    path.unlink()
+
+    app = FastAPI()
+    app.include_router(chat_router)
+    route = "/brain/internal/tts-spoken"
+    params = {"project_id": "p"}
+    headers = {"X-Internal-Token": "test-internal-token"}
+    initial = "EVAK = Evak\r\nEUSR = E U S R\r\n".encode()
+    with TestClient(app) as client:
+        assert client.get(route, params=params).status_code == 403
+        assert client.get(route, params=params, headers=headers).json() == {
+            "entries": [], "version": "",
+        }
+        path.write_bytes(initial)
+        first = client.get(route, params=params, headers=headers).json()
+        assert first == {
+            "entries": [
+                {"source": "EVAK", "spoken": "Evak"},
+                {"source": "EUSR", "spoken": "E U S R"},
+            ],
+            "version": sha256(initial).hexdigest()[:12],
+        }
+
+
+def test_spoken_rejects_markup_characters(monkeypatch, tmp_path):
+    def resolve(project_id):
+        return SimpleNamespace(workspace_root=tmp_path / project_id)
+
+    monkeypatch.setattr("infra.project_context.resolve_project_context", resolve)
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / tts_pronunciation.SPOKEN_FILENAME).write_text(
+        "A = {字|音}\n{B} = ok\nC = D｜E\nEUS = E U S\n", encoding="utf-8",
+    )
+    # 念法若帶 {字|音}，會被當成台語發音標記；key 帶標記字元也一併略過。
+    assert tts_pronunciation.spoken_entries("p") == [("EUS", "E U S")]
