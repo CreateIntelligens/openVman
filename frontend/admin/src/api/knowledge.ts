@@ -522,7 +522,7 @@ export function saveReplySeconds(projectId: string, replySeconds: number) {
   });
 }
 
-/** 每則回覆都附的專案層級附件：聯絡圖片（QA 圖片代號）與型錄網址；null 代表沒有。 */
+/** 每則回覆都附的專案層級附件：聯絡圖片（QA 圖片代號）與專案連結；null 代表沒有。 */
 export interface ReplyLinks {
   contact_image_id: string | null;
   catalog_url: string | null;

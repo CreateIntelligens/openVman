@@ -399,14 +399,14 @@ class ReplyLinksPutRequest(BaseModel):
     catalog_url: str | None
 
 
-@router.get("/knowledge/reply-links", summary="取得每則回覆附的聯絡圖片與型錄網址")
+@router.get("/knowledge/reply-links", summary="取得每則回覆附的聯絡圖片與專案連結")
 async def get_reply_links_route(project_id: str = "default"):
     from knowledge.kb_settings import load_reply_links
 
     return load_reply_links(project_id)
 
 
-@router.put("/knowledge/reply-links", summary="設定每則回覆附的聯絡圖片與型錄網址（null 清除）")
+@router.put("/knowledge/reply-links", summary="設定每則回覆附的聯絡圖片與專案連結（null 清除）")
 async def put_reply_links_route(payload: ReplyLinksPutRequest):
     from knowledge.kb_settings import save_reply_links
 

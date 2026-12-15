@@ -208,7 +208,7 @@ test("a reply with only a contact image still shows it", async (t) => {
   assert.ok(bubble.projectId);
 });
 
-test("the catalogue url rides next to the cited url without replacing it", async (t) => {
+test("the project link rides next to the cited url without replacing it", async (t) => {
   const { chat, requests, open, accepted } = await harness(t);
   chat.sendMessage("有型錄嗎");
   const stream = open(0);
@@ -225,7 +225,7 @@ test("the catalogue url rides next to the cited url without replacing it", async
   assert.equal(bubble.catalogUrl, "https://example.com/catalog");
 });
 
-test("a reply without a catalogue link leaves the bubble without one", async (t) => {
+test("a reply without a project link leaves the bubble without one", async (t) => {
   const { chat, requests, open, accepted } = await harness(t);
   chat.sendMessage("你好");
   const stream = open(0);
@@ -238,7 +238,7 @@ test("a reply without a catalogue link leaves the bubble without one", async (t)
   assert.equal(chat.messages.value.at(-1).catalogUrl, undefined);
 });
 
-test("an unanswered reply keeps both the contact image and the catalogue url", async (t) => {
+test("an unanswered reply keeps both the contact image and the project link", async (t) => {
   const { chat, requests, open, accepted } = await harness(t);
   chat.sendMessage("保固多久");
   const stream = open(0);

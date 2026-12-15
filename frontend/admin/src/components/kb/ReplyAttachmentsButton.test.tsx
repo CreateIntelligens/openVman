@@ -38,13 +38,14 @@ describe("ReplyAttachmentsButton", () => {
     vi.mocked(fetchReplyLinks).mockResolvedValue({ contact_image_id: null, catalog_url: null });
   });
 
-  it("picks an uploaded QA image and a catalogue url and saves both for the project", async () => {
+  it("picks an uploaded QA image and a project link and saves both for the project", async () => {
     vi.mocked(saveReplyLinks).mockImplementation(async (_p, links) => links);
     await openPanel();
     expect(fetchReplyLinks).toHaveBeenCalledWith("proj");
+    expect(screen.getByText(/前台會顯示「連結」。/)).toBeTruthy();
 
     fireEvent.click(await screen.findByRole("radio", { name: `選用圖片 ${OTHER}` }));
-    fireEvent.change(screen.getByRole("textbox", { name: "型錄網址" }), { target: { value: " https://example.com/catalog " } });
+    fireEvent.change(screen.getByRole("textbox", { name: "連結網址" }), { target: { value: " https://example.com/catalog " } });
     await waitFor(() => expect(guardDirty).toBe(true));
     fireEvent.click(screen.getByRole("button", { name: "儲存" }));
 
@@ -68,25 +69,26 @@ describe("ReplyAttachmentsButton", () => {
     vi.mocked(fetchReplyLinks).mockResolvedValue({ contact_image_id: QR, catalog_url: "https://example.com/c" });
     vi.mocked(saveReplyLinks).mockImplementation(async (_p, links) => links);
     await openPanel();
-    await waitFor(() => expect((screen.getByRole("textbox", { name: "型錄網址" }) as HTMLInputElement).value).toBe("https://example.com/c"));
+    await waitFor(() => expect((screen.getByRole("textbox", { name: "連結網址" }) as HTMLInputElement).value).toBe("https://example.com/c"));
 
     fireEvent.click(screen.getByRole("button", { name: "清除聯絡圖片" }));
     await waitFor(() => expect(saveReplyLinks).toHaveBeenLastCalledWith("proj", {
       contact_image_id: null, catalog_url: "https://example.com/c",
     }));
-    await waitFor(() => expect((screen.getByRole("button", { name: "清除型錄網址" }) as HTMLButtonElement).disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "清除型錄網址" }));
+    await waitFor(() => expect((screen.getByRole("button", { name: "清除連結網址" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "清除連結網址" }));
     await waitFor(() => expect(saveReplyLinks).toHaveBeenLastCalledWith("proj", {
       contact_image_id: null, catalog_url: null,
     }));
+    await screen.findByText("已清除連結網址");
   });
 
   it("shows the backend message when the url is refused and keeps the draft", async () => {
-    vi.mocked(saveReplyLinks).mockRejectedValue(new Error("型錄網址只收 https，長度 1 到 500 個字元。"));
+    vi.mocked(saveReplyLinks).mockRejectedValue(new Error("連結網址只收 https，長度 1 到 500 個字元。"));
     await openPanel();
-    fireEvent.change(screen.getByRole("textbox", { name: "型錄網址" }), { target: { value: "http://bad" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "連結網址" }), { target: { value: "http://bad" } });
     fireEvent.click(screen.getByRole("button", { name: "儲存" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("型錄網址只收 https");
-    expect((screen.getByRole("textbox", { name: "型錄網址" }) as HTMLInputElement).value).toBe("http://bad");
+    expect((await screen.findByRole("alert")).textContent).toContain("連結網址只收 https");
+    expect((screen.getByRole("textbox", { name: "連結網址" }) as HTMLInputElement).value).toBe("http://bad");
   });
 });

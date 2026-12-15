@@ -26,7 +26,7 @@ export interface ChatMessage {
        imageId?: string
        /** 人設的聯絡圖片（例如展場 QR code），跟引用的 imageId 是兩張圖。 */
        contactImageId?: string
-       /** 專案的型錄網址，跟引用來源的 url 是兩個欄位。 */
+       /** 專案連結，跟引用來源的 url 是兩個欄位。 */
        catalogUrl?: string
        url?: string
        projectId?: string

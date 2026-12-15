@@ -516,7 +516,7 @@ def finalize_generation(
     if image_id := primary_media.get("image_id"):
         if image_kind := qa_image_kind(image_id, context.project_id):
             primary_media["image_kind"] = image_kind
-    # 專案設了聯絡圖片（例如展場的 QR code）與型錄網址時每則回覆都附上，不論有沒有答案；
+    # 專案設了聯絡圖片（例如展場的 QR code）與專案連結時每則回覆都附上，不論有沒有答案；
     # 跟引用的產品圖、來源網址分開放，前台自己決定顯示什麼。
     links = load_reply_links(context.project_id)
     if contact_image_id := links["contact_image_id"]:

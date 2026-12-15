@@ -1,4 +1,4 @@
-"""Project-level contact image and catalogue url carried by every reply."""
+"""Project-level contact image and project link carried by every reply."""
 
 from __future__ import annotations
 
@@ -99,7 +99,9 @@ def test_contact_image_file_must_exist(client):
     "https://example.com/" + "a" * 500,
 ])
 def test_catalog_url_only_accepts_https_within_500_chars(client, url):
-    assert _put(client, None, url).status_code == 400
+    response = _put(client, None, url)
+    assert response.status_code == 400
+    assert response.json()["detail"] == "連結網址只收 https，長度 1 到 500 個字元。"
     assert load_reply_links(_PROJECT)["catalog_url"] is None
 
 

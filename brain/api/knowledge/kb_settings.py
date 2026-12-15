@@ -24,7 +24,7 @@ KB_SETTINGS_FILENAME = ".kb_settings.json"
 DEFAULT_REPLY_SECONDS = 20
 MAX_REPLY_SECONDS = 120
 _FEATURE_FIELDS = ("memory_enabled", "graph_enabled")
-# 每則回覆都附的專案層級附件：聯絡圖片（例如 QR code）與型錄網址。
+# 每則回覆都附的專案層級附件：聯絡圖片（例如 QR code）與專案連結。
 CATALOG_URL_MAX_CHARS = 500
 # QA 圖片上傳產生的代號：uuid 加副檔名。只收這種，設定不能指到工作區裡的任意檔案。
 _REPLY_IMAGE_RE = re.compile(
@@ -181,7 +181,7 @@ def _valid_reply_image(value: Any) -> str | None:
 
 
 def load_reply_links(project_id: str = "default") -> dict[str, str | None]:
-    """The project's contact image id and catalogue url; never raises (runs on every reply)."""
+    """The project's contact image id and project link; never raises (runs on every reply)."""
     # 每則回覆都會跑：檔案被手改壞、專案代號不合法都只當作沒設，不能讓回覆失敗。
     try:
         raw = _read_settings(_path(project_id)) or {}
@@ -211,7 +211,7 @@ def save_reply_links(
     if catalog_url is not None:
         valid = _valid_catalog_url(catalog_url)
         if valid is None:
-            raise ValueError(f"型錄網址只收 https，長度 1 到 {CATALOG_URL_MAX_CHARS} 個字元。")
+            raise ValueError(f"連結網址只收 https，長度 1 到 {CATALOG_URL_MAX_CHARS} 個字元。")
         updates["catalog_url"] = valid
     _update_settings(project_id, updates)
     return load_reply_links(project_id)

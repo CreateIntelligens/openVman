@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **[2026-12-15]** 回覆附件的專案連結按鈕由「查看型錄」改為「連結」，後台欄位改為「連結網址」。既有網址與 API 欄位 `catalog_url` 維持不變。
 - **[2026-12-15]** **後台題庫列表顯示「網址」欄**：[題庫表格](frontend/admin/src/components/kb/questions/QuestionBank.tsx) 新增「網址」欄位（僅限 `http(s)` 連結可點擊另開分頁），[題目編輯面板](frontend/admin/src/components/kb/questions/QuestionEditor.tsx) 的網址欄位新增範例提示與說明，方便確認與填寫單題附帶連結。
 
 ### Fixed

@@ -300,7 +300,7 @@ def test_persona_language_routes_require_login_and_project_access(method, path, 
 
 @pytest.mark.parametrize("path", ["personas/contact-image", "personas/reference-link"])
 def test_persona_level_reply_attachments_are_gone(path):
-    """聯絡圖片與型錄網址改成專案層級（knowledge/reply-links），人設層級的路徑不留相容層。"""
+    """聯絡圖片與專案連結改成專案層級（knowledge/reply-links），人設層級的路徑不留相容層。"""
     from app.brain_proxy import _BRAIN_ROUTE_DEFS
 
     assert not any(d["path"] == f"/api/v1/{path}" for d in _BRAIN_ROUTE_DEFS)

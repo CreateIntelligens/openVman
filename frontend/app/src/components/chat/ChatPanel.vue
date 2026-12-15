@@ -57,7 +57,7 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              查看型錄
+              連結
             </a>
           </div>
           <div v-if="!compact && showSources && msg.sourcePath" class="chat-msg__reference-container">

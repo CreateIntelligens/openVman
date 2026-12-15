@@ -51,12 +51,12 @@
 
 在鶴記dev 以 zh、en、es 各跑一次：開場白跟鶴記提供的文件一致、聲音是該語言設定的聲音、用別的語言提問仍以鎖定語言回答，且答案只引用該語言的知識。
 
-## 追加：聯絡圖片與型錄網址（2026-11-25 起、2026-11-26 改為專案層級）
+## 追加：聯絡圖片與專案連結（2026-11-25 起、2026-11-26 改為專案層級）
 
 鶴記 Kiosk 要每題都放 EVAK QR code，同時保留 QA 的產品圖；一題只有一個圖片欄放不下兩張。第一階段先做成人設層級的聯絡圖片（`PUT /personas/contact-image`），2026-11-26 改成專案層級並移除人設層級的版本（含路由與函式，不留相容層）：
 
 - 專案 `.kb_settings.json` 存 `contact_image_id`、`catalog_url`，用 `GET/PUT /brain/knowledge/reply-links` 讀寫（寫入保留其他欄位；圖片只收 QA 圖片上傳代號且檔案要存在，網址只收 https 1 到 500 字元）。
-- 每則回覆都帶，不論 `no_answer` 是 true 或 false：`contact_image_id`／`contact_image_kind`、`catalog_url`，跟引用來源的 `image_id`、`url` 分開；前台自己決定顯示什麼。官方前台顯示 QR 並在有 `catalog_url` 時顯示「查看型錄」；SDK 還沒顯示，整合方從回應自行處理。
+- 每則回覆都帶，不論 `no_answer` 是 true 或 false：`contact_image_id`／`contact_image_kind`、`catalog_url`，跟引用來源的 `image_id`、`url` 分開；前台自己決定顯示什麼。官方前台顯示 QR 並在有 `catalog_url` 時顯示「連結」；SDK 還沒顯示，整合方從回應自行處理。
 - 後台入口在知識庫頁首的「回覆附件」，不在人設頁。
 - 已在人設層級設過聯絡圖片的專案（鶴記 kiosk 人設的 EVAK QR）要在「回覆附件」重設一次。
 

@@ -20,7 +20,7 @@ function errorText(error: unknown): string {
 }
 
 /**
- * 回覆附件：專案每則回覆都會附上的聯絡圖片（例如洽詢用 QR code）與型錄網址。
+ * 回覆附件：專案每則回覆都會附上的聯絡圖片（例如洽詢用 QR code）與專案連結。
  * 兩者都是專案層級，不綁人設；前台自己決定怎麼顯示。
  */
 export default function ReplyAttachmentsButton({ projectId }: { projectId: string }) {
@@ -172,8 +172,8 @@ export default function ReplyAttachmentsButton({ projectId }: { projectId: strin
             </label>
           </section>
 
-          <section className="mt-4 flex flex-col gap-2" aria-label="型錄網址">
-            <label htmlFor="reply-catalog-url" className="text-sm font-medium text-content">型錄網址</label>
+          <section className="mt-4 flex flex-col gap-2" aria-label="連結網址">
+            <label htmlFor="reply-catalog-url" className="text-sm font-medium text-content">連結網址</label>
             <input
               id="reply-catalog-url"
               type="url"
@@ -184,7 +184,7 @@ export default function ReplyAttachmentsButton({ projectId }: { projectId: strin
               value={urlDraft}
               onChange={(event) => setUrlDraft(event.target.value)}
             />
-            <p className="text-xs text-content-muted">只收 https 網址，最多 500 字。前台會顯示「查看型錄」。</p>
+            <p className="text-xs text-content-muted">只收 https 網址，最多 500 字。前台會顯示「連結」。</p>
           </section>
 
           <div className="mt-4 flex flex-wrap gap-2">
@@ -208,9 +208,9 @@ export default function ReplyAttachmentsButton({ projectId }: { projectId: strin
               type="button"
               className="btn btn-ghost"
               disabled={saving || !saved.catalog_url}
-              onClick={() => void persist({ ...saved, catalog_url: null }, "已清除型錄網址")}
+              onClick={() => void persist({ ...saved, catalog_url: null }, "已清除連結網址")}
             >
-              清除型錄網址
+              清除連結網址
             </button>
           </div>
           {status && (

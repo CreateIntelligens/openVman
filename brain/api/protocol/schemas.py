@@ -116,7 +116,7 @@ class ChatResponse(BaseModel):
     )
     contact_image_kind: str | None = Field(None, description="聯絡圖片的類型（qr／image），規則同 image_kind")
     catalog_url: str | None = Field(
-        None, description="專案設定的型錄網址，有設就每則回覆都附；跟 url（引用來源）是不同的欄位",
+        None, description="專案連結，有設就每則回覆都附；跟 url（引用來源）是不同的欄位",
     )
     url: str | None = Field(None, description="第一個引用的來源網址（有才出現）")
     tool_steps: list[dict[str, Any]] = Field(default_factory=list, description="這一輪呼叫過的工具")
