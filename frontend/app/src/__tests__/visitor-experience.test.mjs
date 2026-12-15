@@ -334,3 +334,13 @@ test("staff can unlock from the kiosk start screen, which covers the control bar
     assert.match(source, /-webkit-touch-callout: none;/);
   }
 });
+
+test("entering kiosk from ?kiosk=0 survives a reload when the URL cannot be rewritten in place", async () => {
+  // ?kiosk=0 重新整理時會清掉備援紀錄，只記 localStorage 不夠，要整頁換到 kiosk=1。
+  const { visitor } = await visitorMode({ stored: null, search: "?kiosk=0" });
+  const navigated = [];
+  globalThis.window.history.replaceState = () => { throw new Error("blocked"); };
+  globalThis.window.location.replace = (url) => navigated.push(url);
+  visitor.enterDeviceKiosk();
+  assert.deepEqual(navigated, ["https://example.test/openvman/?kiosk=1"]);
+});
