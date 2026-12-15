@@ -2,8 +2,13 @@
 
 ## [2026-12-15]
 
+### Changed
+
+- **[2026-12-15]** **後台題庫列表顯示「網址」欄**：[題庫表格](frontend/admin/src/components/kb/questions/QuestionBank.tsx) 新增「網址」欄位（僅限 `http(s)` 連結可點擊另開分頁），[題目編輯面板](frontend/admin/src/components/kb/questions/QuestionEditor.tsx) 的網址欄位新增範例提示與說明，方便確認與填寫單題附帶連結。
+
 ### Fixed
 
+- **[2026-12-15]** **修正 Markdown QA 索引遺失網址與圖片的問題**：[文件切塊索引](brain/api/knowledge/chunking.py) 現在會解析 `<!-- qa_metadata: ... -->` 中的 `img` 與 `url` 寫入向量索引 metadata 並自索引文本移除該註解，使後台「新增題目」建出的 Markdown QA 在對話回覆時也能正確附上圖片與「開啟相關連結」按鈕。
 - **[2026-12-15]** 從 `?kiosk=0` 切換展示模式時，若瀏覽器不讓改網址，改為整頁換到 `?kiosk=1`，重新整理後不會掉出展示模式。
 - **[2026-12-15]** **對話回覆媒體去重**：`ChatPanel.vue` 在 QA 引用的 `imageId` 與專案聯絡圖 `contactImageId` 相同、或 `url` 與專案型錄網址 `catalogUrl` 相同時略過重複渲染，避免同一張 QR code 或同一個型錄連結在氣泡底下出現兩次。
 - **[2026-12-15]** 後台帳號的舞台背景選「不指定」後可以儲存權限，重開、勾選或全選背景都會保留這個選擇。新帳號仍預設深色背景。

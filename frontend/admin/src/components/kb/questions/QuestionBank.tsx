@@ -49,12 +49,27 @@ interface Props {
 }
 
 const PAGE_SIZE = 100;
-const HEADER = ["勾選", "排序", "顯示", "問題", "答案", "圖片", "圖片類型"];
+const HEADER = ["勾選", "排序", "顯示", "問題", "答案", "圖片", "圖片類型", "網址"];
 // 表格本身（container）夠寬才排成多欄，不夠寬就是一題一張卡；看的是表格寬度不是視窗寬度，
 // 開著側欄、分類樹或 DevTools 時問題與答案才不會被擠成一個字一行。
-const GRID = "cq-md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem]";
-const ALL_LANGUAGES_GRID = "cq-md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem_4.3rem]";
+const GRID = "cq-md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem_minmax(0,0.75fr)]";
+const ALL_LANGUAGES_GRID = "cq-md:grid-cols-[2.4rem_3.5rem_2.6rem_minmax(0,1.1fr)_minmax(0,1.2fr)_3.2rem_3.5rem_minmax(0,0.75fr)_4.3rem]";
 const CONTROL = "rounded-md px-1 py-0.5 text-content-muted hover:bg-surface-sunken hover:text-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40";
+
+function safeHttpUrl(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function displayUrl(value: string): string {
+  return value.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+}
 
 type QuestionRemoval = { items: QaQuestionRow[]; category?: string; scopeChanged?: boolean };
 type BatchOutcome = CategoryClosure | "未分類" | void;
@@ -594,6 +609,23 @@ export default function QuestionBank({
                     </td>
                     <td role="cell" className="text-xs text-content-muted">
                       <span className="cq-md:sr-only">圖片類型 </span>{row.image ? IMAGE_KIND_LABELS[kind] : "—"}
+                    </td>
+                    <td role="cell" className="min-w-0 text-xs text-content-muted">
+                      <span className="cq-md:sr-only">網址 </span>
+                      {(() => {
+                        const href = safeHttpUrl(row.url);
+                        if (href) {
+                          return (
+                            <a href={href} target="_blank" rel="noopener noreferrer" title={row.url}
+                              className="block truncate text-info underline-offset-2 hover:underline">
+                              {displayUrl(row.url)}
+                            </a>
+                          );
+                        }
+                        return row.url.trim()
+                          ? <span title={row.url} className="block truncate">{row.url}</span>
+                          : <span className="text-content-subtle">—</span>;
+                      })()}
                     </td>
                     {!language && <td role="cell" className="break-words text-xs text-content-muted">{languageLabel(languageKey(row))}</td>}
                   </tr>

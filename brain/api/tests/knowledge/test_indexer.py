@@ -749,6 +749,48 @@ def test_qa_heading_file_chunk_embeds_question_only(monkeypatch, tmp_path):
     assert "請於七天內申請退貨" in chunks[0].text
 
 
+def test_qa_heading_file_extracts_qa_metadata_img_and_url(monkeypatch, tmp_path):
+    indexer, ws, _, _ = _load_indexer(monkeypatch, tmp_path)
+
+    qa_dir = ws / "knowledge" / "qa"
+    qa_dir.mkdir(parents=True, exist_ok=True)
+    doc = qa_dir / "manual_node_1.md"
+    doc.write_text(
+        '## 官方網站是什麼？\n\n請點擊下方按鈕前往。\n<!-- qa_metadata: {"img": "qr.png", "url": "https://example.com/site"} -->\n\n'
+        '## 沒有附件的題目\n\n純文字答案。\n<!-- qa_metadata: {"img": "", "url": ""} -->\n',
+        encoding="utf-8",
+    )
+
+    chunks = indexer._extract_text_chunks(doc, ws)
+    assert len(chunks) == 2
+    assert chunks[0].metadata["image_id"] == "qr.png"
+    assert chunks[0].metadata["url"] == "https://example.com/site"
+    assert "qa_metadata" not in chunks[0].text
+    assert chunks[0].embed_text == "主題：manual_node_1\n問題：官方網站是什麼？"
+    assert "image_id" not in chunks[1].metadata
+    assert "url" not in chunks[1].metadata
+    assert "qa_metadata" not in chunks[1].text
+
+
+def test_qa_heading_file_ignores_malformed_qa_metadata(monkeypatch, tmp_path):
+    indexer, ws, _, _ = _load_indexer(monkeypatch, tmp_path)
+
+    qa_dir = ws / "knowledge" / "qa"
+    qa_dir.mkdir(parents=True, exist_ok=True)
+    doc = qa_dir / "manual_node_bad.md"
+    doc.write_text(
+        "## 異常註解題目\n\n仍有回答內容。\n<!-- qa_metadata: {bad} -->\n",
+        encoding="utf-8",
+    )
+
+    chunks = indexer._extract_text_chunks(doc, ws)
+    assert len(chunks) == 1
+    assert "image_id" not in chunks[0].metadata
+    assert "url" not in chunks[0].metadata
+    assert "qa_metadata" not in chunks[0].text
+    assert "仍有回答內容" in chunks[0].text
+
+
 def test_non_qa_chunks_have_no_embed_text(monkeypatch, tmp_path):
     # Standard notes or files not in knowledge/qa/ should have embed_text as None
     indexer, ws, _, _ = _load_indexer(monkeypatch, tmp_path)
@@ -834,3 +876,46 @@ def test_document_with_chunks_is_not_wiped_at_checkpoint(monkeypatch, tmp_path):
     table.delete.reset_mock()
     sink.commit_checkpoint([doc])
     table.delete.assert_not_called()
+
+
+def test_q_a_style_answer_keeps_per_line_formatting_with_and_without_metadata(monkeypatch, tmp_path):
+    indexer, ws, _, _ = _load_indexer(monkeypatch, tmp_path)
+
+    qa_dir = ws / "knowledge" / "qa"
+    qa_dir.mkdir(parents=True, exist_ok=True)
+    doc = qa_dir / "multiline.md"
+    doc.write_text(
+        "Q: 如何退貨？\nA: 第一行\n\n   第二行（有縮排）\n第三行\n"
+        '<!-- qa_metadata: {"img": "", "url": "https://example.com/return"} -->\n'
+        "Q: 如何換貨？\nA: 第一行\n\n   第二行（有縮排）\n第三行\n",
+        encoding="utf-8",
+    )
+
+    chunks = indexer._extract_text_chunks(doc, ws)
+
+    expected_answer = "回答：第一行\n第二行（有縮排）\n第三行"
+    assert len(chunks) == 2
+    assert chunks[0].text.endswith(expected_answer)
+    assert chunks[1].text.endswith(expected_answer)
+    assert "qa_metadata" not in chunks[0].text
+    assert chunks[0].metadata["url"] == "https://example.com/return"
+    assert "url" not in chunks[1].metadata
+
+
+def test_q_a_style_attachment_only_answer_does_not_leak_the_metadata_comment(monkeypatch, tmp_path):
+    indexer, ws, _, _ = _load_indexer(monkeypatch, tmp_path)
+
+    qa_dir = ws / "knowledge" / "qa"
+    qa_dir.mkdir(parents=True, exist_ok=True)
+    doc = qa_dir / "attachment_only.md"
+    doc.write_text(
+        'Q: 官方網站？\nA: <!-- qa_metadata: {"img": "qr.png", "url": "https://example.com/site"} -->\n',
+        encoding="utf-8",
+    )
+
+    chunks = indexer._extract_text_chunks(doc, ws)
+
+    assert len(chunks) == 1
+    assert "qa_metadata" not in chunks[0].text
+    assert chunks[0].metadata["image_id"] == "qr.png"
+    assert chunks[0].metadata["url"] == "https://example.com/site"
