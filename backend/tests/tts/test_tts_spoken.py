@@ -9,6 +9,7 @@ import httpx
 import pytest
 
 from app import tts_pronunciation as pronunciation
+from app import tts_spoken_text
 from app.auth.models import AccountRole
 from app.config import TTSRouterConfig
 from app.providers.base import NormalizedTTSResult
@@ -87,7 +88,7 @@ def test_apply_spoken_overrides_evak_and_boundaries(text, expected):
 @pytest.mark.asyncio
 async def test_spoken_text_gemini_vs_indextts_preserves_overrides(monkeypatch):
     cfg = TTSRouterConfig(_env_file=None, tts_normalize_providers="indextts,indextts-nurse")
-    monkeypatch.setattr(tts, "get_tts_config", lambda: cfg)
+    monkeypatch.setattr(tts_spoken_text, "get_tts_config", lambda: cfg)
 
     calls: list[str] = []
 
@@ -96,7 +97,7 @@ async def test_spoken_text_gemini_vs_indextts_preserves_overrides(monkeypatch):
         # 與真正的正規化一致：簡體時連帶轉簡體字。
         return segment.replace("15", "十五").replace("揚", "扬") if simplified else segment
 
-    monkeypatch.setattr(tts, "prepare_tts_text_async", fake_prepare)
+    monkeypatch.setattr(tts_spoken_text, "prepare_tts_text_async", fake_prepare)
 
     gem = await tts.spoken_text(
         "**EVAK** 的 EUSR 揚程 15 公尺。",
@@ -218,6 +219,7 @@ async def test_create_speech_and_stream_apply_spoken_and_invalidate_cache(monkey
     load_spoken = AsyncMock(side_effect=[v1, v1, v2, failed, failed, v1])
 
     monkeypatch.setattr(tts, "get_tts_config", lambda: cfg)
+    monkeypatch.setattr(tts_spoken_text, "get_tts_config", lambda: cfg)
     monkeypatch.setattr(tts, "get_auth_runtime", lambda: SimpleNamespace())
     monkeypatch.setattr(
         tts, "resolve_gemini_credential",

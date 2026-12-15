@@ -2467,7 +2467,7 @@ def test_tts_stream_switches_to_voxcpm_before_voice_authorization(monkeypatch):
     async def _clean(text, *, simplified=True):
         opened["simplified"] = simplified
         return text
-    monkeypatch.setattr(module.tts_routes, "prepare_tts_text_async", _clean)
+    monkeypatch.setattr("app.tts_spoken_text.prepare_tts_text_async", _clean)
     monkeypatch.setattr(module.tts_routes, "record_usage_event", lambda **kw: None)
     monkeypatch.setattr(module.tts_routes, "usage_scope_for", lambda *a, **kw: {})
 
