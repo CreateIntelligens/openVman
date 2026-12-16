@@ -118,7 +118,11 @@ export class MotionSegmentPlayer {
       this.errors.push(String(error));
       throw error;
     } finally {
-      if (revision === this.revision) this.transitioning = false;
+      if (revision === this.revision) {
+        this.transitioning = false;
+        // 片段結尾的交接被這次切換取代時，暫停中的舊影片只能靠這裡恢復；這次又失敗的話就會一直凍結。
+        this.resumeHeld(this.video);
+      }
     }
   }
 

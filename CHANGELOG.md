@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-16]
+
+### Fixed
+
+- **[2026-12-16]** **動作人物在交接失敗後不再停在暫停**：[動作播放器](frontend/shared/avatar/motion/motion-controller.js) 在片段結尾暫停舊影片準備循環時，若這次交接被新的切換取代、而新的切換又在取影片或等畫面時失敗，原本沒有任何地方會恢復播放，畫面停到前端看門狗約 2 秒後才補播放。現在最新一次轉場結束（不論成功或失敗）都會恢復仍是目前來源的暫停影片；只影響 HCIOT 動作人物，回歸測試在 [avatar-motion-controller.test.mjs](frontend/app/src/__tests__/avatar-motion-controller.test.mjs)。
+
 ## [2026-12-15]
 
 ### Changed
