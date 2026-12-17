@@ -173,42 +173,27 @@ test("media from done is attached to the subtitle bubble already on screen", asy
   const bubble = chat.messages.value.at(-1);
   assert.equal(bubble.role, "ai");
   assert.equal(bubble.imageId, "img-1");
+  assert.ok(bubble.projectId);
   assert.equal(bubble.url, "https://example.test/p");
 });
 
-test("a persona contact image is kept next to the cited picture on the same bubble", async (t) => {
-  const { chat, requests, open, accepted } = await harness(t);
-  chat.sendMessage("EG 刀組是什麼材質");
-  const stream = open(0);
-  stream.sentence(0, "AISI 440C。"); await tick();
-  chat.beginAssistantMessage();
-  chat.appendAssistantText("AISI 440C。");
-  stream.done(doneFor(requests[0], { reply: "AISI 440C。", image_id: "eg.webp", contact_image_id: "qr.png" }));
-  await tick();
-  accepted(1); await tick();
-  const bubble = chat.messages.value.at(-1);
-  assert.equal(bubble.imageId, "eg.webp");
-  assert.equal(bubble.contactImageId, "qr.png");
-  assert.ok(bubble.projectId);
-});
-
-test("a reply with only a contact image still shows it", async (t) => {
+test("an unanswered reply has no image or link", async (t) => {
   const { chat, requests, open, accepted } = await harness(t);
   chat.sendMessage("保固多久");
   const stream = open(0);
   stream.sentence(0, "查不到。"); await tick();
   chat.beginAssistantMessage();
   chat.appendAssistantText("查不到。");
-  stream.done(doneFor(requests[0], { reply: "查不到。", no_answer: true, contact_image_id: "qr.png" }));
+  stream.done(doneFor(requests[0], { reply: "查不到。", no_answer: true }));
   await tick();
   accepted(1); await tick();
   const bubble = chat.messages.value.at(-1);
   assert.equal(bubble.imageId, undefined);
-  assert.equal(bubble.contactImageId, "qr.png");
-  assert.ok(bubble.projectId);
+  assert.equal(bubble.projectId, undefined);
+  assert.equal(bubble.url, undefined);
 });
 
-test("the catalogue url rides next to the cited url without replacing it", async (t) => {
+test("a cited URL is shown without an image", async (t) => {
   const { chat, requests, open, accepted } = await harness(t);
   chat.sendMessage("有型錄嗎");
   const stream = open(0);
@@ -216,41 +201,11 @@ test("the catalogue url rides next to the cited url without replacing it", async
   chat.beginAssistantMessage();
   chat.appendAssistantText("有的。");
   stream.done(doneFor(requests[0], {
-    reply: "有的。", url: "https://example.com/cited", catalog_url: "https://example.com/catalog",
+    reply: "有的。", url: "https://example.com/cited",
   }));
   await tick();
   accepted(1); await tick();
   const bubble = chat.messages.value.at(-1);
   assert.equal(bubble.url, "https://example.com/cited");
-  assert.equal(bubble.catalogUrl, "https://example.com/catalog");
-});
-
-test("a reply without a catalogue link leaves the bubble without one", async (t) => {
-  const { chat, requests, open, accepted } = await harness(t);
-  chat.sendMessage("你好");
-  const stream = open(0);
-  stream.sentence(0, "你好。"); await tick();
-  chat.beginAssistantMessage();
-  chat.appendAssistantText("你好。");
-  stream.done(doneFor(requests[0], { reply: "你好。" }));
-  await tick();
-  accepted(1); await tick();
-  assert.equal(chat.messages.value.at(-1).catalogUrl, undefined);
-});
-
-test("an unanswered reply keeps both the contact image and the catalogue url", async (t) => {
-  const { chat, requests, open, accepted } = await harness(t);
-  chat.sendMessage("保固多久");
-  const stream = open(0);
-  stream.sentence(0, "查不到。"); await tick();
-  chat.beginAssistantMessage();
-  chat.appendAssistantText("查不到。");
-  stream.done(doneFor(requests[0], {
-    reply: "查不到。", no_answer: true, contact_image_id: "qr.png", catalog_url: "https://example.com/catalog",
-  }));
-  await tick();
-  accepted(1); await tick();
-  const bubble = chat.messages.value.at(-1);
-  assert.equal(bubble.contactImageId, "qr.png");
-  assert.equal(bubble.catalogUrl, "https://example.com/catalog");
+  assert.equal(bubble.imageId, undefined);
 });

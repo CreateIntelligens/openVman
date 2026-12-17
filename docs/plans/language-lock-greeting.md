@@ -53,6 +53,8 @@
 
 ## 追加：聯絡圖片與型錄網址（2026-11-25 起、2026-11-26 改為專案層級）
 
+> 2026-12-17 已移除，見 CHANGELOG
+
 鶴記 Kiosk 要每題都放 EVAK QR code，同時保留 QA 的產品圖；一題只有一個圖片欄放不下兩張。第一階段先做成人設層級的聯絡圖片（`PUT /personas/contact-image`），2026-11-26 改成專案層級並移除人設層級的版本（含路由與函式，不留相容層）：
 
 - 專案 `.kb_settings.json` 存 `contact_image_id`、`catalog_url`，用 `GET/PUT /brain/knowledge/reply-links` 讀寫（寫入保留其他欄位；圖片只收 QA 圖片上傳代號且檔案要存在，網址只收 https 1 到 500 字元）。

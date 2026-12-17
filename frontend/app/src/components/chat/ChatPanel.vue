@@ -25,39 +25,22 @@
               :is-typing="isTyping && msg === messages[messages.length - 1]"
             />
           </p>
-          <div v-if="msg.role === 'ai' && (msg.imageId || msg.contactImageId || safeHttpUrl(msg.url) || safeHttpUrl(msg.catalogUrl))" class="chat-msg__media">
+          <div v-if="msg.role === 'ai' && (msg.imageId || safeHttpUrl(msg.url))" class="chat-msg__media">
             <img
-              v-if="msg.imageId && msg.imageId !== msg.contactImageId && !failedImages[mediaKey(i, msg)]"
+              v-if="msg.imageId && !failedImages[mediaKey(i, msg)]"
               :src="qaImageUrl(msg)"
               :alt="`回覆參考圖片：${msg.imageId}`"
               loading="lazy"
               decoding="async"
               @error="failedImages[mediaKey(i, msg)] = true"
             />
-            <img
-              v-if="msg.contactImageId && !failedImages[`${mediaKey(i, msg)}:contact`]"
-              :src="qaImageUrl(msg, msg.contactImageId)"
-              alt="掃描 QR code 洽詢專人"
-              loading="lazy"
-              decoding="async"
-              @error="failedImages[`${mediaKey(i, msg)}:contact`] = true"
-            />
             <a
-              v-if="safeHttpUrl(msg.url) && safeHttpUrl(msg.url) !== safeHttpUrl(msg.catalogUrl)"
+              v-if="safeHttpUrl(msg.url)"
               :href="safeHttpUrl(msg.url) || undefined"
               target="_blank"
               rel="noopener noreferrer"
             >
               開啟相關連結
-            </a>
-            <a
-              v-if="safeHttpUrl(msg.catalogUrl)"
-              class="chat-msg__catalog-link"
-              :href="safeHttpUrl(msg.catalogUrl) || undefined"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              查看型錄
             </a>
           </div>
           <div v-if="!compact && showSources && msg.sourcePath" class="chat-msg__reference-container">
@@ -356,7 +339,8 @@ function mediaKey(index: number, message: ChatMessage): string {
   return `${index}:${message.imageId || ""}`
 }
 
-function qaImageUrl(message: ChatMessage, imageId = message.imageId): string {
+function qaImageUrl(message: ChatMessage): string {
+  const { imageId } = message
   if (!imageId) return ""
   const params = new URLSearchParams({ project_id: message.projectId || "default" })
   return `/api/v1/knowledge/qa/images/${encodeURIComponent(imageId)}?${params}`

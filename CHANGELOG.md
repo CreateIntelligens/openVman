@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-17]
+
+### Removed
+
+- **[2026-12-17]** 移除專案層級的回覆附件（聯絡圖片、型錄網址）。Kiosk 已改用常駐 QR 卡片，官網也不需要在無關問題或公司介紹下顯示連結（VH-468、VH-469）。`/chat` 和 `/chat/stream` 的 `done` 不再帶 `contact_image_id`、`contact_image_kind`、`catalog_url`，保留命中 QA 的圖片與來源網址。移除後台設定入口及 `GET`、`PUT /knowledge/reply-links`。讀寫 `.kb_settings.json` 時忽略並保留舊鍵，清理未使用的 QA 圖片時不再保護只由專案設定引用的圖片。
+
 ## [2026-12-15]
 
 ### Changed
