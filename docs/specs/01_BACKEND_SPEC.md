@@ -258,7 +258,7 @@ async function synthesizeWithFallback(text, session) {
 >
 > `POST /api/v1/tts/stream` 的選填 `format`：省略或 `""` 時照引擎原樣回傳（Gemini `audio/l16;rate=24000;channels=1`、VoxCPM／IndexTTS WAV、Edge／CosyVoice MP3），前台虛擬人依賴此行為；`"pcm16k"` 時所有路徑（含台語分流、VoxCPM 失敗退回、IndexTTS 代理、Edge 串流與整段合成）都經 `app/tts_pcm.py` 轉成串流的 16 kHz mono s16le raw PCM，`Content-Type: audio/l16;rate=16000;channels=1`；其他值回 422。判斷順序為先看內容是否為 `RIFF`／`RF64` WAV（逐 chunk 解析，未知長度讀到串流結束），再看 `audio/l16`／`audio/pcm`（視為 16-bit LE），其餘交給 ffmpeg 子程序（`-i pipe:0 -f s16le -ac 1 -ar 16000 pipe:1`）邊收邊解碼。VoxCPM 串流在 `pcm16k` 時帶 `sample_rate=16000`，由節點直接輸出 16 kHz WAV（節點回 422 則不帶重送、改由我們轉換）。程序內重採樣為有狀態 polyphase FIR，以 numpy 向量化計算（1 秒 24 kHz 音訊約 2 ms CPU），在執行緒中計算不佔 event loop；不支援的 WAV 編碼（μ-law、ADPCM 等）改走 ffmpeg。
 >
-> 專案語音讀法表（`TTS_SPOKEN.md`）：`/v1/audio/speech` 與 `/api/v1/tts/stream` 在送往任何 TTS 引擎前，皆會以 `project_id` 向 Brain `GET /brain/internal/tts-spoken` 取得 `TTS_SPOKEN.md`（Backend 快取 60 秒），依長詞優先與 ASCII 詞界匹配替換念法，畫面與對話紀錄保留原文。對需經文字正規化的引擎（`indextts`、`indextts-nurse`），已替換片段不送外部 normalize API，未替換片段僅在含 ASCII 數字時才呼叫 normalize API（其餘改走本地繁簡／標點處理），避免破壞英文分隔空白與數字讀法。`/v1/audio/speech` 的快取鍵帶入讀法表 `version`；無專案或未設定 `GATEWAY_INTERNAL_TOKEN` 時略過替換，查詢失敗（`version=None`）時照原文合成並略過讀音快取寫入。
+> 專案語音讀法表（`TTS_SPOKEN.md`）：`/v1/audio/speech` 與 `/api/v1/tts/stream` 在送往任何 TTS 引擎前，皆會以 `project_id` 向 Brain `GET /brain/internal/tts-spoken` 取得 `TTS_SPOKEN.md`（Backend 快取 60 秒），依長詞優先與 ASCII 詞界匹配替換念法，畫面與對話紀錄保留原文。對需經文字正規化的引擎（`indextts`、`indextts-nurse`），已替換片段不送外部 normalize API，未替換片段僅在含 ASCII 數字時才呼叫 normalize API（其餘改走本地繁簡／標點處理），避免破壞英文分隔空白與數字讀法。`/v1/audio/speech` 的快取鍵帶入讀法表 `version`；無專案或未設定 `GATEWAY_INTERNAL_TOKEN` 時略過替換，查詢失敗時沿用上次成功取到的表（10 秒後重試）；從未取到過（`version=None`）才照原文合成並略過讀音快取寫入。
 
 #### 6.1 VoxCPM360 外部節點
 

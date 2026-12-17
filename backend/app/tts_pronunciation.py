@@ -161,12 +161,18 @@ async def project_spoken_async(
         logger.warning("TTS spoken overrides unavailable: %s", type(exc).__name__)
         with _spoken_cache_lock:
             previous = _spoken_cache.get(project_id)
-            if not previous or previous[0] <= started:
-                # 時間戳往前挪，讓這筆失敗結果只剩 _FAILURE_SECONDS 的壽命。
-                _spoken_cache[project_id] = (
-                    started - (_CACHE_SECONDS - _FAILURE_SECONDS), _UNAVAILABLE,
-                )
-        return _UNAVAILABLE
+            if previous and previous[0] > started:
+                # 等待期間別的請求已經存了較新的結果。
+                return previous[1]
+            # 上次取到的表比原文接近正確念法，Brain 一時逾時就繼續用它。
+            fallback = (
+                previous[1] if previous and previous[1].version is not None else _UNAVAILABLE
+            )
+            # 時間戳往前挪，讓這筆結果只剩 _FAILURE_SECONDS 的壽命，之後再重試。
+            _spoken_cache[project_id] = (
+                started - (_CACHE_SECONDS - _FAILURE_SECONDS), fallback,
+            )
+        return fallback
 
 
 def apply_pronunciation(text: str, entries: list[tuple[str, str]]) -> str:

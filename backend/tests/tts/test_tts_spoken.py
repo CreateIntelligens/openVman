@@ -281,3 +281,27 @@ async def test_project_spoken_async_remembers_a_failed_lookup_briefly(spoken_bra
     state.offline = False
     assert (await pronunciation.project_spoken_async("p", cfg)).entries == (("EVAK", "Evak"),)
     assert len(state.calls) == requests + 1
+
+
+@pytest.mark.asyncio
+async def test_project_spoken_async_keeps_the_last_good_table_when_brain_fails(spoken_brain):
+    cfg, state = spoken_brain
+    good = await pronunciation.project_spoken_async("p", cfg)
+    assert good.entries == (("EVAK", "Evak"),)
+
+    # 表過期後剛好碰上 Brain 逾時：照原文唸會把型號念錯，沿用上次的表。
+    state.clock[0] += 61
+    state.offline = True
+    assert await pronunciation.project_spoken_async("p", cfg) == good
+    requests = len(state.calls)
+
+    # 失敗後不會每次合成都再付一次逾時，短時間後才重試。
+    state.clock[0] += 5
+    assert await pronunciation.project_spoken_async("p", cfg) == good
+    assert len(state.calls) == requests
+
+    state.clock[0] += 6
+    state.offline = False
+    state.version = "b" * 12
+    assert (await pronunciation.project_spoken_async("p", cfg)).version == "b" * 12
+    assert len(state.calls) == requests + 1

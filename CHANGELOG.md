@@ -4,7 +4,7 @@
 
 ### Added
 
-- **[2026-12-15]** **全引擎語音讀法表（`TTS_SPOKEN.md`）**：後台「語音 → 聲音試聽」新增 [語音讀法表](frontend/admin/src/components/TtsSpokenEditor.tsx)，可依專案設定 `TTS_SPOKEN.md`（每行「`原文 = 念法`」，最多 500 條，不進知識索引）；Brain 新增 `GET /brain/internal/tts-spoken` 供 Backend 快取 60 秒。`/v1/audio/speech` 與 `/api/v1/tts/stream` 送往所有 TTS 引擎前會依 ASCII 詞界與長詞優先改寫讀法，並保留畫面與對話紀錄原文；走正規化引擎（IndexTTS）時僅對未改寫的含數字片段做文字正規化，避免吃掉空白或破壞英文念法，快取鍵亦帶入讀法表版本並在查詢失敗時略過寫入快取。 比對區分大小寫；含 `{ } |` 的行會略過；查表失敗只記 10 秒，且音檔快取鍵沿用替換後的文字，不受表版本影響。
+- **[2026-12-15]** **全引擎語音讀法表（`TTS_SPOKEN.md`）**：後台「語音 → 聲音試聽」新增 [語音讀法表](frontend/admin/src/components/TtsSpokenEditor.tsx)，可依專案設定 `TTS_SPOKEN.md`（每行「`原文 = 念法`」，最多 500 條，不進知識索引）；Brain 新增 `GET /brain/internal/tts-spoken` 供 Backend 快取 60 秒。`/v1/audio/speech` 與 `/api/v1/tts/stream` 送往所有 TTS 引擎前會依 ASCII 詞界與長詞優先改寫讀法，並保留畫面與對話紀錄原文；走正規化引擎（IndexTTS）時僅對未改寫的含數字片段做文字正規化，避免吃掉空白或破壞英文念法，快取鍵亦帶入讀法表版本並在查詢失敗時略過寫入快取。 比對區分大小寫；含 `{ } |` 的行會略過；查表失敗只記 10 秒，期間沿用上次成功取到的表（從未取到才照原文），且音檔快取鍵沿用替換後的文字，不受表版本影響。
 
 ### Changed
 
