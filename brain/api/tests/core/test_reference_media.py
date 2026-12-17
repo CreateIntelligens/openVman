@@ -198,3 +198,46 @@ def test_without_earlier_pictures_nothing_changes(monkeypatch):
 
     assert calls == []
     assert choice.result([]) is None
+
+
+def test_candidates_include_rows_with_only_a_link(monkeypatch):
+    # 只有網址、沒有圖的 QA 也要經過選擇；否則問天氣時會退回最近那筆引用的網址。
+    linked = {**_row("型錄", "", 0.2), "url": "https://evak.test/catalog"}
+    bare = {"text": "無圖也無網址", "_distance": 0.0}
+
+    candidates = reference_media.media_candidates(_steps(linked, bare))
+
+    assert [(c["image_id"], c["url"]) for c in candidates] == [("", "https://evak.test/catalog")]
+
+
+def test_picked_link_only_candidate_shows_its_link_and_none_hides_it(monkeypatch):
+    linked = {**_row("EUS 揚程", "", 0.2), "url": "https://evak.test/eus"}
+
+    _answer(monkeypatch, "c0")
+    assert reference_media.choose_reference_media("EUS 揚程多少", _steps(linked)) == {"url": "https://evak.test/eus"}
+
+    _answer(monkeypatch, "none")
+    assert reference_media.choose_reference_media("今天天氣如何", _steps(linked)) == {}
+
+
+def test_finalize_hides_citation_links_when_the_choice_differs(monkeypatch):
+    from core import chat_service
+
+    citations = [
+        {"uri": "qa.csv", "title": "evak_qa", "url": "https://evak.test/eus", "distance": 0.3},
+        {"uri": "catalog.md", "title": "catalog", "source_url": "https://evak.test/doc", "distance": 0.4},
+    ]
+    monkeypatch.setattr(chat_service, "_collect_citations_from_tool_steps", lambda steps: [dict(c) for c in citations])
+    monkeypatch.setattr(chat_service, "_pii_writeback_executor", SimpleNamespace(submit=lambda *a, **k: None))
+    context = SimpleNamespace(
+        request_context={"metadata": {}}, trace_id="t", user_message="今天天氣如何",
+        turn_decision=None, session_id="s", persona_id="p", project_id="pr", prior_messages=[],
+    )
+
+    hidden = chat_service.finalize_generation(context, "回答", [], persist=False, media={})
+    kept = chat_service.finalize_generation(context, "回答", [], persist=False)
+
+    # 前台與後台拿不到 url 時會退回第一筆引用的 url／source_url，決策說不附時要一起拿掉。
+    assert "url" not in hidden
+    assert all("url" not in c and "source_url" not in c for c in hidden["citations"])
+    assert kept["url"] == "https://evak.test/eus"
