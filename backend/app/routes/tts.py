@@ -27,7 +27,7 @@ from app.auth.models import (
 from app.auth.project_gemini_credentials import resolve_gemini_credential
 from app.auth.runtime import get_auth_runtime
 from app.auth.settings_repository import TTS_GEMINI_ROUTE_DIRECT
-from app.config import TTSRouterConfig, get_tts_config
+from app.config import get_tts_config
 from app.observability import record_fallback_hop
 from app.providers.base import NormalizedTTSResult, SynthesizeRequest
 from app.providers.cosyvoice_adapter import COSYVOICE_PROVIDER_NAME
@@ -64,15 +64,17 @@ from app.tts_pcm import (
     convert_to_pcm16k,
     iter_bytes,
 )
-from app.tts_pronunciation import project_pronunciation_async
+from app.tts_pronunciation import (
+    project_pronunciation_async,
+    project_spoken_async,
+)
+from app.tts_spoken_text import spoken_text
 from app.tts_stream_upstream import (
     _STREAM_FAILURE,
     _guarded,
     _proxy_indextts_stream,
     _stream_failed,
 )
-from app.tts_text import prepare_tts_text_async
-from app.tts_text_cleaner import clean_for_tts
 from app.upstream_guard import (
     SKIPPED_BREAKER,
     TTS_BREAKER,
@@ -201,21 +203,6 @@ def _cache_scope(
     return ""
 
 
-async def spoken_text(text: str, provider: str, *, taiwanese: bool) -> str:
-    """Text the chosen engine will read; only engines that need it get normalized.
-
-    沒指定引擎（auto）時可能落到自架引擎，照舊正規化。
-    """
-    raw = getattr(
-        get_tts_config(), "tts_normalize_providers",
-        TTSRouterConfig.model_fields["tts_normalize_providers"].default,
-    )
-    names = {name.strip() for name in raw.split(",") if name.strip()}
-    if provider and provider not in names:
-        return clean_for_tts(text) or ""
-    return (await prepare_tts_text_async(text, simplified=not taiwanese)) or ""
-
-
 @router.post("/v1/audio/speech", tags=["TTS"], summary="文字轉語音")
 async def create_speech(
     body: SpeechRequest,
@@ -255,7 +242,14 @@ async def create_speech(
     language = (body.speech_language or body.language).strip()
     locale = _tts_locale(provider, language)
     taiwanese = locale.lower().split("-")[0] == "nan"
-    cleaned_text = await spoken_text(body.input, provider, taiwanese=taiwanese)
+    spoken_table = await project_spoken_async(project_id, cfg) if project_id else None
+    if spoken_table and spoken_table.entries:
+        cleaned_text = await spoken_text(
+            body.input, provider, taiwanese=taiwanese,
+            spoken_entries=spoken_table.entries,
+        )
+    else:
+        cleaned_text = await spoken_text(body.input, provider, taiwanese=taiwanese)
     request = SynthesizeRequest(
         text=cleaned_text,
         locale=locale,
@@ -709,7 +703,14 @@ async def tts_stream_endpoint(
     )
     locale = _tts_locale(provider, language)
     taiwanese = locale.lower().split("-")[0] == "nan"
-    cleaned = await spoken_text(body.text.strip(), provider, taiwanese=taiwanese)
+    spoken_table = await project_spoken_async(project_id, cfg) if project_id else None
+    if spoken_table and spoken_table.entries:
+        cleaned = await spoken_text(
+            body.text.strip(), provider, taiwanese=taiwanese,
+            spoken_entries=spoken_table.entries,
+        )
+    else:
+        cleaned = await spoken_text(body.text.strip(), provider, taiwanese=taiwanese)
     if not cleaned:
         return JSONResponse(status_code=400, content={"error": "empty text"})
     # 整個 /tts/stream 共用一個期限：串流站花掉的時間，後面的整段合成鏈就少用這麼多。

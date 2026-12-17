@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from app import tts_spoken_text
 from app.routes import tts as tts_routes
 
 
@@ -24,7 +25,7 @@ async def test_only_listed_engines_are_normalized(monkeypatch, provider, normali
         calls.append(text)
         return "第一號"
 
-    monkeypatch.setattr(tts_routes, "prepare_tts_text_async", fake_prepare)
+    monkeypatch.setattr(tts_spoken_text, "prepare_tts_text_async", fake_prepare)
     result = await tts_routes.spoken_text("**第1號**", provider, taiwanese=False)
 
     assert bool(calls) is normalized

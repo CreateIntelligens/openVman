@@ -25,6 +25,7 @@ from app.auth.voice_access import (
 from app.config import TTSRouterConfig
 from app.gateway import asr_stream, dispatcher, ingestion_audio, worker
 from app.providers.base import NormalizedTTSResult, SynthesizeRequest
+from app import tts_spoken_text
 from app.routes import asr, tts
 from app.service import TTSRouterService
 from app.tts_cache import make_cache_key
@@ -560,7 +561,7 @@ def tts_client(env, monkeypatch):
     async def plain(text, **_kwargs):
         return text
 
-    monkeypatch.setattr(tts, "prepare_tts_text_async", plain)
+    monkeypatch.setattr(tts_spoken_text, "prepare_tts_text_async", plain)
     monkeypatch.setattr(tts, "record_usage_event", lambda **kw: None)
     monkeypatch.setenv("TTS_INDEXTTS_URL", "")
     app = FastAPI()
@@ -664,7 +665,7 @@ def test_speech_cache_key_is_scoped_only_for_restricted_projects(env, tts_client
         pass
 
     monkeypatch.setattr(tts, "get_tts_config", lambda: SimpleNamespace(
-        tts_cache_enabled=True, tts_cache_ttl_seconds=60,
+        tts_cache_enabled=True, tts_cache_ttl_seconds=60, gateway_internal_token="",
     ))
     monkeypatch.setattr(tts, "cache_get", cache_get)
     monkeypatch.setattr(tts, "cache_put", cache_put)
