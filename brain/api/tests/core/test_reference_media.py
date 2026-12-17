@@ -241,3 +241,14 @@ def test_finalize_hides_citation_links_when_the_choice_differs(monkeypatch):
     assert "url" not in hidden
     assert all("url" not in c and "source_url" not in c for c in hidden["citations"])
     assert kept["url"] == "https://evak.test/eus"
+
+
+def test_link_only_rows_without_an_image_key_do_not_crash(monkeypatch):
+    # 實際檢索結果裡，沒有圖的 QA 列根本沒有 image_id 這個鍵（2026-12-17 dev 實測 KeyError → 502）。
+    linked = {"text": "問題：EUS…", "url": "https://evak.test/eus", "_distance": 0.2, "chunk_id": "eus"}
+
+    candidates = reference_media.media_candidates(_steps(linked))
+    _answer(monkeypatch, "c0")
+
+    assert [(c["image_id"], c["url"]) for c in candidates] == [("", "https://evak.test/eus")]
+    assert reference_media.choose_reference_media("EUS", _steps(linked)) == {"url": "https://evak.test/eus"}

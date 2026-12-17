@@ -57,7 +57,7 @@ def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         seen.add(key)
         candidates.append({
-            "image_id": str(row["image_id"]).strip(),
+            "image_id": str(row.get("image_id") or "").strip(),
             "url": str(row.get("url") or "").strip(),
             "text": str(row.get("text") or ""),
         })
