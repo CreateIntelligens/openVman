@@ -211,7 +211,7 @@ NEW_PROJECT_TEMPLATES = {
 # 語音詞表與 DREAMS.md 不是知識；進了索引會被當成回答的依據。
 # 保護規則不在 WORKSPACE_TEMPLATES（只有新工作區才產生），但一樣是核心文件、不進索引。
 RESERVED_INDEX_PATHS = frozenset(WORKSPACE_TEMPLATES.keys()) | {
-    "ASR_PROMPT.md", "TTS_PRONUNCIATION.md", "DREAMS.md", GUARDRAILS_FILENAME,
+    "ASR_PROMPT.md", "TTS_PRONUNCIATION.md", "TTS_SPOKEN.md", "DREAMS.md", GUARDRAILS_FILENAME,
 }
 
 # Mapping from lowercase key to template path, derived from WORKSPACE_TEMPLATES.
