@@ -6,6 +6,10 @@
 
 - **[2026-12-17]** **前台語音辨識與語音合成選單把離線引擎顯示為停用**：後端新增 `offline`（`GET/PUT /api/v1/settings/my-asr-provider` 與 `/api/v1/me/capabilities` 的 `asr`）與 `available`（`GET /api/v1/tts/providers` 三種身分的各供應商項目），依背景探測與斷路器狀態標記目前離線或冷卻中的引擎；官方前台設定視窗開啟時重抓這兩份狀態，將離線選項標為「（離線）」並停用點擊與鍵盤選取，目前偏好剛好離線時保留偏好並在選單下方顯示「這個引擎目前離線，暫時改用備援。」。
 
+### Removed
+
+- **[2026-12-17]** 移除專案層級的回覆附件（聯絡圖片、型錄網址）。Kiosk 已改用常駐 QR 卡片，官網也不需要在無關問題或公司介紹下顯示連結（VH-468、VH-469）。`/chat` 和 `/chat/stream` 的 `done` 不再帶 `contact_image_id`、`contact_image_kind`、`catalog_url`，保留命中 QA 的圖片與來源網址。移除後台設定入口及 `GET`、`PUT /knowledge/reply-links`。讀寫 `.kb_settings.json` 時忽略並保留舊鍵，清理未使用的 QA 圖片時不再保護只由專案設定引用的圖片。
+
 ## [2026-12-15]
 
 ### Changed

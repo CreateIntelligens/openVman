@@ -521,16 +521,7 @@ Backend 透過內部 WebSocket `/brain/internal/live/{relay_session_id}` 轉接 
 
 複製人設（`POST /personas/clone`）會帶走來源的 `greetings` 與 `voices`；`avatar_char_id` 不帶。
 
-### 回覆附件（聯絡圖片與型錄網址）
-
-專案設定檔 `.kb_settings.json` 多兩個選填欄位（寫入時其他欄位原樣保留，`GET /knowledge/settings` 的回應不含它們）：`contact_image_id`（QA 圖片上傳代號，uuid 加副檔名，檔案要存在）與 `catalog_url`（https，1 到 500 字元，不含空白）。
-
-| 路徑 | 說明 |
-|---|---|
-| `GET /knowledge/reply-links?project_id=` | 回 `{contact_image_id, catalog_url}`，沒設或內容不合法時為 `null` |
-| `PUT /knowledge/reply-links` | body `{project_id, contact_image_id, catalog_url}`，兩個欄位整組取代，`null` 清除；不合法回 400（白話訊息），整筆不寫入。Backend 代理需「改知識庫與人設」，廠商與嵌入金鑰不開放 |
-
-每則回覆（`POST /chat`、`/chat/stream` 的 `done`）有設就帶 `contact_image_id`／`contact_image_kind` 與 `catalog_url`，不論 `no_answer` 是 true 或 false，跟引用來源的 `image_id`、`url` 分開，前台決定顯示什麼。「清除未使用的 QA 圖片」會保留專案的聯絡圖片。人設層級的聯絡圖片（`PUT /personas/contact-image`）已移除，舊 `AVATAR.json` 裡的 `contact_image_id` 不再被讀取。
+QA 回答的附件只取自命中題目的圖片（`image_id`）與來源網址（`url`），不再從專案設定補上附件。
 
 `POST /chat` 一次回傳完整結果；`POST /chat/stream` 以 SSE 逐句送出同一份回答（見「逐句串流」）；即時語音走 Live WebSocket。
 
