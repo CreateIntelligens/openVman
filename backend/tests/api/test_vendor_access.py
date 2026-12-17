@@ -844,8 +844,6 @@ def test_vendor_cannot_read_or_write_core_files_through_document_apis(env, vendo
     ("PUT", "personas/language-settings", {"persona_id": "default", "greetings": {}, "voices": {}}),
     ("GET", "personas/greeting", None),
     ("PUT", "personas/label", {"persona_id": "default", "label": "x"}),
-    ("GET", "knowledge/reply-links", None),
-    ("PUT", "knowledge/reply-links", {"contact_image_id": None, "catalog_url": None}),
     ("POST", "search", {"query": "工作區", "table": "knowledge"}),
     ("GET", "identity", None),
     ("GET", "memories", None),

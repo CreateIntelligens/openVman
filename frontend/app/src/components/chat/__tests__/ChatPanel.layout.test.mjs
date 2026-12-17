@@ -118,7 +118,7 @@ test("phones and the immersive card show only the quick questions icon", () => {
   assert.match(cssBlock(".chat-panel--compact .quick-qa-btn__label"), /display:\s*none;/);
 });
 
-test("assistant media deduplicates QA image and url against project reply attachments", () => {
-  assert.match(source, /msg\.imageId\s*&&\s*msg\.imageId\s*!==\s*msg\.contactImageId/);
-  assert.match(source, /safeHttpUrl\(msg\.url\)\s*&&\s*safeHttpUrl\(msg\.url\)\s*!==\s*safeHttpUrl\(msg\.catalogUrl\)/);
+test("assistant media shows the QA image and source link independently", () => {
+  assert.match(source, /v-if="msg\.imageId && !failedImages\[mediaKey\(i, msg\)\]"\s+:src="qaImageUrl\(msg\)"/);
+  assert.match(source, /v-if="safeHttpUrl\(msg\.url\)"/);
 });

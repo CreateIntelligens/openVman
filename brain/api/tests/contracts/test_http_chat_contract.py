@@ -12,7 +12,7 @@ from httpx import ASGITransport, AsyncClient
 
 from core import chat_service
 from core.pipeline import RouteDecision
-from knowledge.kb_settings import save_project_features
+from infra.project_context import resolve_project_context
 from memory import memory
 from memory.session_store import SessionStore
 from memory.language_detect import LANGUAGES
@@ -50,7 +50,13 @@ def _schema(filename):
 @pytest_asyncio.fixture
 async def chat_client(tmp_path, monkeypatch):
     store = SessionStore(str(tmp_path / "sessions.db"))
-    save_project_features("default", memory_enabled=False)
+    root = resolve_project_context("default").workspace_root
+    root.mkdir(parents=True, exist_ok=True)
+    (root / ".kb_settings.json").write_text(json.dumps({
+        "memory_enabled": False,
+        "contact_image_id": "0f1e2d3c-4b5a-4968-8776-655443322110.png",
+        "catalog_url": "https://example.com/old-catalog",
+    }))
     monkeypatch.setattr(memory, "get_session_store", lambda _: store)
     monkeypatch.setattr(
         "memory.session_store.refine_language_in_background", lambda *args: None
@@ -148,7 +154,7 @@ async def test_invalid_chat_request_returns_http_detail(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("vendor", [False, True], ids=["ordinary", "vendor"])
 @pytest.mark.parametrize(
-    "scenario", ["answer", "no_answer", "media", "staged_turn", "generation_error"]
+    "scenario", ["answer", "no_answer", "media", "qa", "staged_turn", "generation_error"]
 )
 async def test_http_chat_contract(
     contracts, chat_client, monkeypatch, vendor, scenario
@@ -163,7 +169,7 @@ async def test_http_chat_contract(
         reply = "資料中沒有提到。"
         tool_steps = [{"name": "search_knowledge", "result": {"citations": []}}]
         expected["no_answer"] = True
-    elif scenario == "media":
+    elif scenario in ("media", "qa"):
         tool_steps = [
             {
                 "name": "search_knowledge",
@@ -172,6 +178,12 @@ async def test_http_chat_contract(
         ]
         monkeypatch.setattr(chat_service, "qa_image_kind", lambda *args: "image")
         expected.update(IMAGE, image_kind="image", answer_source="knowledge")
+        if scenario == "qa":
+            monkeypatch.setattr(
+                "knowledge.doc_meta.load_doc_meta",
+                lambda _: {"pump.md": {"source_type": "qa"}},
+            )
+            expected["answer_source"] = "qa"
     elif scenario == "staged_turn":
         request.update(turn_id="turn-1", turn_revision=1)
         expected.update(turn_id="turn-1", turn_revision=1, requires_accept=True)
@@ -220,6 +232,10 @@ async def test_http_chat_contract(
     validate(plain_body, _schema(endpoints["chat"]["response"]))
     expected.update(reply=reply, knowledge_searched=bool(tool_steps))
     for body, session_id in ((plain_body, "chat"), (data, "stream")):
+        retired = {"contact_image_id", "contact_image_kind", "catalog_url"}
+        assert retired.isdisjoint(body)
+        if scenario == "no_answer":
+            assert {"image_id", "image_kind", "url"}.isdisjoint(body)
         assert body["session_id"] == session_id
         assert {key: body[key] for key in expected} == expected
         assert ("trace_id" in body) == (not vendor)

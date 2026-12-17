@@ -7,7 +7,10 @@
   >
     <span
       class="custom-select__value"
-      :class="{ 'custom-select__value--out-of-scope': fixed.in_project_scope === false }"
+      :class="{
+        'custom-select__value--out-of-scope': fixed.in_project_scope === false,
+        'custom-select__value--disabled': Boolean(fixed.disabled),
+      }"
     >
       {{ fixed.label }}
       <span
@@ -38,6 +41,7 @@
         :class="{
           'custom-select__value--placeholder': !selected,
           'custom-select__value--out-of-scope': selected?.in_project_scope === false,
+          'custom-select__value--disabled': Boolean(selected?.disabled),
         }"
       >
         {{ selected?.label ?? placeholder ?? '' }}
@@ -80,11 +84,13 @@
           'custom-select__option--selected': option.value === modelValue,
           'custom-select__option--focused': index === focusedIndex,
           'custom-select__option--out-of-scope': option.in_project_scope === false,
+          'custom-select__option--disabled': Boolean(option.disabled),
         }"
         role="option"
         :aria-selected="option.value === modelValue"
-        @mousedown.prevent="choose(option.value)"
-        @mouseenter="focusedIndex = index"
+        :aria-disabled="option.disabled ? 'true' : undefined"
+        @mousedown.prevent="choose(option)"
+        @mouseenter="handleOptionHover(option, index)"
       >
         <span class="custom-select__option-label">{{ option.label }}</span>
         <span
@@ -113,7 +119,14 @@
  */
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 
-import { fixedOption, type SelectOption } from './selectOptions'
+import {
+  canSelectOption,
+  findTypeaheadOptionIndex,
+  fixedOption,
+  initialFocusedOptionIndex,
+  nextFocusedOptionIndex,
+  type SelectOption,
+} from './selectOptions'
 
 export type { SelectOption } from './selectOptions'
 
@@ -171,8 +184,7 @@ function place(): void {
 
 function openList(): void {
   if (props.disabled) return
-  const index = props.options.findIndex((o) => o.value === props.modelValue)
-  focusedIndex.value = index >= 0 ? index : 0
+  focusedIndex.value = initialFocusedOptionIndex(props.options, props.modelValue)
   place()
   open.value = true
 }
@@ -181,18 +193,24 @@ function close(): void {
   open.value = false
 }
 
-function choose(value: string): void {
-  close()
-  if (value === props.modelValue) return
-  // 跟原生 <select> 一樣：值真的變了才送 change。
-  emit('update:modelValue', value)
-  emit('change', value)
+function handleOptionHover(option: SelectOption, index: number): void {
+  if (canSelectOption(option)) focusedIndex.value = index
 }
 
-function move(index: number): void {
+function choose(option: SelectOption | undefined): void {
+  if (!canSelectOption(option)) return
+  close()
+  if (option.value === props.modelValue) return
+  // 跟原生 <select> 一樣：值真的變了才送 change。
+  emit('update:modelValue', option.value)
+  emit('change', option.value)
+}
+
+function moveTo(direction: 'down' | 'up' | 'home' | 'end'): void {
   if (!props.options.length) return
-  focusedIndex.value = Math.min(Math.max(index, 0), props.options.length - 1)
   if (!open.value) openList()
+  const next = nextFocusedOptionIndex(props.options, focusedIndex.value, direction)
+  if (next >= 0) focusedIndex.value = next
 }
 
 function handleKeydown(event: KeyboardEvent): void {
@@ -201,18 +219,18 @@ function handleKeydown(event: KeyboardEvent): void {
   if (key === 'Enter' || key === ' ') {
     event.preventDefault()
     const option = props.options[focusedIndex.value]
-    if (open.value && option) choose(option.value)
+    if (open.value) choose(option)
     else openList()
   } else if (key === 'ArrowDown') {
     event.preventDefault()
-    if (open.value) move(focusedIndex.value + 1)
+    if (open.value) moveTo('down')
     else openList()
   } else if (key === 'ArrowUp') {
     event.preventDefault()
-    if (open.value) move(focusedIndex.value - 1)
+    if (open.value) moveTo('up')
   } else if (key === 'Home' || key === 'End') {
     event.preventDefault()
-    move(key === 'Home' ? 0 : props.options.length - 1)
+    moveTo(key === 'Home' ? 'home' : 'end')
   } else if (key === 'Escape') {
     if (open.value) {
       // 只關清單，不要連設定視窗一起關掉。
@@ -226,12 +244,11 @@ function handleKeydown(event: KeyboardEvent): void {
     const now = Date.now()
     const prefix = now - typeahead.time > TYPEAHEAD_RESET_MS ? key : `${typeahead.value}${key}`
     typeahead = { value: prefix, time: now }
-    const match = props.options.findIndex((o) =>
-      o.label.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase()),
-    )
+    const match = findTypeaheadOptionIndex(props.options, prefix)
     if (match >= 0) {
       event.preventDefault()
-      move(match)
+      if (!open.value) openList()
+      focusedIndex.value = match
     }
   }
 }
@@ -437,5 +454,15 @@ onBeforeUnmount(stopListening)
   color: rgb(var(--ov-color-danger));
   margin-top: 0.125rem;
   line-height: 1.2;
+}
+
+.custom-select__value--disabled {
+  color: rgb(var(--ov-color-content-subtle));
+}
+
+.custom-select__option--disabled {
+  color: rgb(var(--ov-color-content-subtle));
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 </style>

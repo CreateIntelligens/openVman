@@ -73,6 +73,7 @@ export interface TtsVoiceItem {
 export interface TtsProvider {
   id: string;
   name: string;
+  available?: boolean;
   default_voice: string;
   voices: string[];
   in_project_scope?: boolean;

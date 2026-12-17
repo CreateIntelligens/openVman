@@ -448,6 +448,10 @@
   color: var(--text-soft);
 }
 
+.field-card__hint--warn {
+  color: rgb(var(--ov-color-warn));
+}
+
 /* 展示機台開關靠左，跟取消／套用分開，避免誤按。 */
 .settings-advanced > summary {
   min-height: var(--ov-touch-target);
