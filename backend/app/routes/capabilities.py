@@ -8,7 +8,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import project_routes, voice_policy
 from app.auth.dependencies import CurrentAccount, get_current_account
@@ -27,6 +27,7 @@ from app.auth.settings_repository import (
 )
 from app.auth.settings_routes import get_my_asr_provider
 from app.auth.voice_access import resolve_tts_voice
+from app.engine_availability import offline_engines
 from app.gateway.asr_stream import configured_stream_engines
 from app.gateway.ingestion_audio import configured_providers
 from app.routes import admin, avatar, backgrounds
@@ -66,6 +67,7 @@ class AsrCapabilities(BaseModel):
     value: str
     effective: str
     allowed: list[str]
+    offline: list[str] = Field(default_factory=list)
     batch: list[ServerAsrCapability]
     stream: list[ServerAsrCapability]
     browser: list[BrowserAsrCapability]
@@ -238,6 +240,7 @@ async def get_capabilities(
             value=asr.value,
             effective=asr_effective,
             allowed=asr_allowed,
+            offline=offline_engines("asr", asr_allowed),
             batch=[
                 ServerAsrCapability(
                     id=engine,

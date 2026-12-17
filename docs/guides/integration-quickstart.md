@@ -95,7 +95,7 @@
 | 背景 | `GET /api/v1/backgrounds`（選填 `project_id`） |
 | TTS 供應商及聲音 | `GET /api/v1/tts/providers`（選填 `project_id`） |
 
-`GET /api/v1/characters` 是公開 SDK 清單；取得角色授權以 `/avatar` 或 capabilities 為準。
+`GET /api/v1/characters` 是公開 SDK 清單；取得角色授權以 `/avatar` 或 capabilities 為準。`GET /api/v1/tts/providers` 每個供應商帶 `available`（依背景健康探測與斷路器判斷，未探測的雲端引擎預設為 `true`）；`GET/PUT /api/v1/settings/my-asr-provider`（與 `/api/v1/me/capabilities` 的 `asr`）帶 `offline`（`allowed` 中目前離線或冷卻中的引擎 ID 清單）。
 
 ## 一輪 ASR → Chat → TTS
 

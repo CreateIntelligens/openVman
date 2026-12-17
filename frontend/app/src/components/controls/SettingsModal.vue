@@ -8,6 +8,8 @@ import {
   buildCharacterOptions,
   buildTtsProviderOptions,
   buildTtsVoiceOptions,
+  isSelectedOptionOffline,
+  OFFLINE_ENGINE_NOTICE,
   parseOpenVmanCharacterValue,
   toOpenVmanCharacterValue,
 } from '../../utils/settingsOptions'
@@ -61,6 +63,7 @@ const props = defineProps<{
   ttsProviders: TtsProvider[]
   /** 這個帳號被授權的語音辨識引擎；空陣列代表不能自選。 */
   asrEngines: { id: string; label: string; in_project_scope?: boolean }[]
+  asrOffline?: string[]
   asrProvider: string
   projects: ProjectSummary[]
   currentProjectId: string
@@ -249,11 +252,17 @@ const characterOptions = computed(() =>
 )
 
 const ttsProviderOptions = computed(() => buildTtsProviderOptions(props.ttsProviders))
+const selectedTtsOffline = computed(() =>
+  isSelectedOptionOffline(ttsProviderOptions.value, draftTtsProvider.value)
+)
 
 // 不再有「預設（依系統設定）」選項：後台的全站預設拔掉了（2026-09-24），沒選過的人
 // 直接顯示實際在用的引擎。在用的那個沒授權給這個帳號時也列出來，選單才不會空白。
 const asrProviderOptions = computed(() =>
-  buildAsrProviderOptions(props.asrEngines, props.asrProvider)
+  buildAsrProviderOptions(props.asrEngines, props.asrProvider, props.asrOffline)
+)
+const selectedAsrOffline = computed(() =>
+  isSelectedOptionOffline(asrProviderOptions.value, draftAsrProvider.value)
 )
 
 const ttsVoiceOptions = computed(() => buildTtsVoiceOptions(activeTtsProvider.value))
@@ -515,6 +524,9 @@ function handleDialogClick(event: MouseEvent): void {
                     :disabled="disabled"
                     @change="handleTtsProviderDraftChange"
                   />
+                  <small v-if="selectedTtsOffline" class="field-card__hint field-card__hint--warn">
+                    {{ OFFLINE_ENGINE_NOTICE }}
+                  </small>
                 </div>
 
                 <!-- 沒有被授權任何引擎就不顯示：給一個只有「預設」的選單，
@@ -527,6 +539,9 @@ function handleDialogClick(event: MouseEvent): void {
                     :options="asrProviderOptions"
                     :disabled="disabled"
                   />
+                  <small v-if="selectedAsrOffline" class="field-card__hint field-card__hint--warn">
+                    {{ OFFLINE_ENGINE_NOTICE }}
+                  </small>
                 </div>
                 </div>
 

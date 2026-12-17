@@ -144,6 +144,7 @@
       :tts-voice="settings.ttsVoice"
       :tts-providers="ttsProviders"
       :asr-engines="asrEngines"
+      :asr-offline="asrOffline"
       :asr-provider="asrProviderShown"
       :projects="projects"
       :current-project-id="settings.projectId"
@@ -251,7 +252,7 @@ const statusToastRef = ref<InstanceType<typeof StatusToast> | null>(null);
 const showMessage = (message: string, options?: { persistent: boolean }) =>
   statusToastRef.value?.show(message, options);
 const preferences = useAsrPreferences(showMessage);
-const { asrEngines: rawAsrEngines, asrProviderShown, handleAsrProviderChange } = preferences;
+const { asrEngines: rawAsrEngines, asrOffline, asrProviderShown, handleAsrProviderChange } = preferences;
 const languageRoutes = useLanguageRoutes(() => settings.projectId);
 // Catalog and timing callbacks are evaluated after every domain has been composed.
 const bootstrap = useAvatarBootstrap({ settings, chat: () => conversation.chat });
@@ -381,7 +382,7 @@ function handleEnterKiosk(): void {
 }
 const { handleTtsChange, handleTtsVoiceChange,
   handleProjectChange, handlePersonaChange, handleVoiceModeChange,
-  handleReplyModeChange, handleLockedLanguageChange } = useAvatarSettings(settings, bootstrap, showSettings, stage.syncCharacter);
+  handleReplyModeChange, handleLockedLanguageChange } = useAvatarSettings(settings, bootstrap, showSettings, stage.syncCharacter, preferences.refreshAsrPreferences);
 const { applyAdminHandoff } = useAdminHandoff({ settings, bootstrap, stage, visitor, handleProjectChange });
 
 const { reportPageOpen } = useMediaRecoveryLifecycle({ settings, stage, conversation, getSessionId });

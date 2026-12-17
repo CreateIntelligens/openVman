@@ -25,6 +25,8 @@ export interface MyAsrProvider {
   effective: string
   /** 管理員開放給使用者自選的引擎清單。 */
   allowed: string[]
+  /** allowed 裡目前探測離線或冷卻中的引擎清單。 */
+  offline?: string[]
 }
 
 export interface ServerTranscription {
