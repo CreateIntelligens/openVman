@@ -29,7 +29,11 @@ _NONE = "none"
 
 
 def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Retrieved knowledge rows that carry a picture, closest first, one per question."""
+    """Retrieved knowledge rows that carry a picture or a link, closest first, one per question.
+
+    只有網址的 QA 也要經過選擇：不放進候選的話，回答會退回最近那筆引用的網址，
+    問天氣也可能附上產品型錄的連結（VH-468）。
+    """
     rows: list[dict[str, Any]] = []
     for step in tool_steps:
         if not isinstance(step, dict) or step.get("name") != "search_knowledge":
@@ -40,7 +44,9 @@ def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
         except (json.JSONDecodeError, AttributeError):
             continue
         for row in data.get("results") or []:
-            if isinstance(row, dict) and str(row.get("image_id") or "").strip():
+            if isinstance(row, dict) and (
+                str(row.get("image_id") or "").strip() or str(row.get("url") or "").strip()
+            ):
                 rows.append(row)
     rows.sort(key=lambda row: float(row.get("_distance", 999.0)))
     candidates: list[dict[str, Any]] = []
@@ -139,8 +145,10 @@ def choose_reference_media(
     if choice == _NONE or float(answer.get("confidence") or 0) < min_confidence:
         return {}
     picked = candidates[int(str(choice)[1:])]
-    media = {"image_id": picked["image_id"]}
-    if picked["url"]:
+    media: dict[str, str] = {}
+    if picked.get("image_id"):
+        media["image_id"] = picked["image_id"]
+    if picked.get("url"):
         media["url"] = picked["url"]
     return media
 

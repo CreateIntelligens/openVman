@@ -507,9 +507,12 @@ def finalize_generation(
     if media is None:
         primary_media = _primary_media(citations)
     else:
-        # 前台沒拿到 image_id 會退回第一筆引用的圖，所以選了別張或不顯示時要一起拿掉。
+        # 前台與後台沒拿到 image_id／url 會退回第一筆引用的圖與網址，所以選了別筆或不顯示時要一起拿掉。
         citations = [
-            {key: value for key, value in cite.items() if key not in ("image_id", "image")}
+            {
+                key: value for key, value in cite.items()
+                if key not in ("image_id", "image", "url", "source_url")
+            }
             for cite in citations
         ]
         primary_media = dict(media)
