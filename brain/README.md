@@ -192,7 +192,7 @@ workspace 不存在時，啟動或首次使用會建立 scaffold 與預設模板
 3. 執行 agent loop（`core/agent_loop.py`）。
 4. 寫入對話並在背景執行 PII 掃描。記憶開啟時另寫入每日日誌，並排程記憶治理。
 5. 回應附上 `tool_steps`、citations、`response_time_s`、本輪 `usage` 彙總，以及回答來源 `answer_source`／`knowledge_searched`／`no_answer`（見下方「回答來源」）。
-   回答附圖：查完知識庫就在背景請決策鏈從前 5 筆附圖結果選最能回答的一筆，都不相關就不附圖；決策關閉（`CHAT_REFERENCE_MEDIA_DECISION_ENABLED=false`）、逾時或失敗時照舊附第一筆引用的圖。使用者要求再看之前的圖（「再給我看看剛剛那張圖」，每輪決策的 `wants_previous_picture`，只在對話顯示過圖時才問）時，這段對話最近顯示過的 3 張圖連同當時的問題排在候選最前面，不必等查知識庫就開始選；判定否或不確定時流程不變（`TURN_DECISIONS_PREVIOUS_PICTURE_ENABLED=false` 可關掉這一題）。判定為是時 system prompt 加一行當輪提示：圖會附在回答旁邊，只說這是先前的圖、不猜是哪一張也不描述內容（選圖與回答並行，模型看不到結果）、不要呼叫 `request_action` 切換頁面（對話還沒顯示過圖時改提示照實說明）。目前只接 HTTP 聊天，Live 還沒有。
+   回答附圖與網址：查完知識庫就在背景請決策鏈從前 5 筆附圖或附網址的結果選最能回答的一筆，回傳那筆的圖與網址；都不相關就不附，並拿掉引用清單裡的圖與網址（前台會退回用第一筆引用的）；決策關閉（`CHAT_REFERENCE_MEDIA_DECISION_ENABLED=false`）、逾時或失敗時照舊附第一筆引用的圖。使用者要求再看之前的圖（「再給我看看剛剛那張圖」，每輪決策的 `wants_previous_picture`，只在對話顯示過圖時才問）時，這段對話最近顯示過的 3 張圖連同當時的問題排在候選最前面，不必等查知識庫就開始選；判定否或不確定時流程不變（`TURN_DECISIONS_PREVIOUS_PICTURE_ENABLED=false` 可關掉這一題）。判定為是時 system prompt 加一行當輪提示：圖會附在回答旁邊，只說這是先前的圖、不猜是哪一張也不描述內容（選圖與回答並行，模型看不到結果）、不要呼叫 `request_action` 切換頁面（對話還沒顯示過圖時改提示照實說明）。目前只接 HTTP 聊天，Live 還沒有。
 
 ### Agent loop
 
@@ -521,16 +521,7 @@ Backend 透過內部 WebSocket `/brain/internal/live/{relay_session_id}` 轉接 
 
 複製人設（`POST /personas/clone`）會帶走來源的 `greetings` 與 `voices`；`avatar_char_id` 不帶。
 
-### 回覆附件（聯絡圖片與型錄網址）
-
-專案設定檔 `.kb_settings.json` 多兩個選填欄位（寫入時其他欄位原樣保留，`GET /knowledge/settings` 的回應不含它們）：`contact_image_id`（QA 圖片上傳代號，uuid 加副檔名，檔案要存在）與 `catalog_url`（https，1 到 500 字元，不含空白）。
-
-| 路徑 | 說明 |
-|---|---|
-| `GET /knowledge/reply-links?project_id=` | 回 `{contact_image_id, catalog_url}`，沒設或內容不合法時為 `null` |
-| `PUT /knowledge/reply-links` | body `{project_id, contact_image_id, catalog_url}`，兩個欄位整組取代，`null` 清除；不合法回 400（白話訊息），整筆不寫入。Backend 代理需「改知識庫與人設」，廠商與嵌入金鑰不開放 |
-
-每則回覆（`POST /chat`、`/chat/stream` 的 `done`）有設就帶 `contact_image_id`／`contact_image_kind` 與 `catalog_url`，不論 `no_answer` 是 true 或 false，跟引用來源的 `image_id`、`url` 分開，前台決定顯示什麼。「清除未使用的 QA 圖片」會保留專案的聯絡圖片。人設層級的聯絡圖片（`PUT /personas/contact-image`）已移除，舊 `AVATAR.json` 裡的 `contact_image_id` 不再被讀取。
+QA 回答的附件只取自命中題目的圖片（`image_id`）與來源網址（`url`），不再從專案設定補上附件。
 
 `POST /chat` 一次回傳完整結果；`POST /chat/stream` 以 SSE 逐句送出同一份回答（見「逐句串流」）；即時語音走 Live WebSocket。
 

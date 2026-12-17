@@ -36,7 +36,7 @@ from core.turn_decisions import (
 from core.reference_media import ReplyMediaChoice, choose_reference_media, earlier_pictures
 from core.turn_reads import vendor_turn_decision, without_disabled_recall
 from infra.learnings import record_error_event
-from knowledge.kb_settings import load_reply_links, memory_enabled
+from knowledge.kb_settings import memory_enabled
 from knowledge.qa_images import qa_image_kind
 from memory.memory import (
     append_session_message_with_id,
@@ -507,24 +507,18 @@ def finalize_generation(
     if media is None:
         primary_media = _primary_media(citations)
     else:
-        # 前台沒拿到 image_id 會退回第一筆引用的圖，所以選了別張或不顯示時要一起拿掉。
+        # 前台與後台沒拿到 image_id／url 會退回第一筆引用的圖與網址，所以選了別筆或不顯示時要一起拿掉。
         citations = [
-            {key: value for key, value in cite.items() if key not in ("image_id", "image")}
+            {
+                key: value for key, value in cite.items()
+                if key not in ("image_id", "image", "url", "source_url")
+            }
             for cite in citations
         ]
         primary_media = dict(media)
     if image_id := primary_media.get("image_id"):
         if image_kind := qa_image_kind(image_id, context.project_id):
             primary_media["image_kind"] = image_kind
-    # 專案設了聯絡圖片（例如展場的 QR code）與型錄網址時每則回覆都附上，不論有沒有答案；
-    # 跟引用的產品圖、來源網址分開放，前台自己決定顯示什麼。
-    links = load_reply_links(context.project_id)
-    if contact_image_id := links["contact_image_id"]:
-        primary_media["contact_image_id"] = contact_image_id
-        if contact_kind := qa_image_kind(contact_image_id, context.project_id):
-            primary_media["contact_image_kind"] = contact_kind
-    if links["catalog_url"]:
-        primary_media["catalog_url"] = links["catalog_url"]
     meta: dict[str, Any] = {}
     if tool_steps:
         meta["tool_steps"] = tool_steps
