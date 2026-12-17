@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from threading import Lock
 from time import monotonic
@@ -13,9 +14,11 @@ import httpx
 
 from app.config import TTSRouterConfig
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("backend")
 
 _CACHE_SECONDS = 60.0
+# 查表失敗（Brain 慢或掛掉）只記一小段時間，免得每次合成都再付一次逾時。
+_FAILURE_SECONDS = 10.0
 _TIMEOUT_SECONDS = 0.8
 _BRACES = re.compile(r"([{}｛｝])")
 
@@ -31,22 +34,34 @@ _UNAVAILABLE = PronunciationTable()
 _EMPTY = PronunciationTable(version="")
 _cache: dict[str, tuple[float, PronunciationTable]] = {}
 _cache_lock = Lock()
+_spoken_cache: dict[str, tuple[float, PronunciationTable]] = {}
+_spoken_cache_lock = Lock()
 
 
-def _cached(project_id: str, now: float) -> PronunciationTable | None:
-    cached = _cache.get(project_id)
+def _cached_from(
+    cache: dict[str, tuple[float, PronunciationTable]],
+    project_id: str,
+    now: float,
+) -> PronunciationTable | None:
+    cached = cache.get(project_id)
     if cached and now - cached[0] < _CACHE_SECONDS:
         return cached[1]
     return None
 
 
-def _remember(
-    project_id: str, started: float, response: httpx.Response,
+def _remember_into(
+    cache: dict[str, tuple[float, PronunciationTable]],
+    lock: Lock,
+    project_id: str,
+    started: float,
+    response: httpx.Response,
+    key_field: str,
+    value_field: str,
 ) -> PronunciationTable:
     response.raise_for_status()
     body = response.json()
     version = body["version"]
-    entries = tuple((entry["word"], entry["lomaji"]) for entry in body["entries"])
+    entries = tuple((entry[key_field], entry[value_field]) for entry in body["entries"])
     if (
         not isinstance(version, str)
         or (version and not re.fullmatch(r"[0-9a-f]{12}", version))
@@ -55,17 +70,21 @@ def _remember(
     ):
         raise ValueError("Invalid TTS pronunciation response")
     table = PronunciationTable(entries=entries, version=version)
-    with _cache_lock:
-        previous = _cache.get(project_id)
+    with lock:
+        previous = cache.get(project_id)
         # 同步與非同步可能同時刷新，較早發出的請求不能蓋掉較新的版本。
         if previous and previous[0] > started:
             return previous[1]
-        _cache[project_id] = (started, table)
+        cache[project_id] = (started, table)
     return table
 
 
 def _endpoint(config: TTSRouterConfig) -> str:
     return f"{config.resolved_brain_chat_url.rstrip('/')}/brain/internal/tts-pronunciation"
+
+
+def _spoken_endpoint(config: TTSRouterConfig) -> str:
+    return f"{config.resolved_brain_chat_url.rstrip('/')}/brain/internal/tts-spoken"
 
 
 def project_pronunciation(project_id: str, config: TTSRouterConfig) -> PronunciationTable:
@@ -74,7 +93,7 @@ def project_pronunciation(project_id: str, config: TTSRouterConfig) -> Pronuncia
     if not config.gateway_internal_token:
         return _UNAVAILABLE
     started = monotonic()
-    cached = _cached(project_id, started)
+    cached = _cached_from(_cache, project_id, started)
     if cached is not None:
         return cached
     try:
@@ -84,7 +103,7 @@ def project_pronunciation(project_id: str, config: TTSRouterConfig) -> Pronuncia
                 params={"project_id": project_id},
                 headers={"X-Internal-Token": config.gateway_internal_token},
             )
-        return _remember(project_id, started, response)
+        return _remember_into(_cache, _cache_lock, project_id, started, response, "word", "lomaji")
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         logger.warning("TTS pronunciation unavailable: %s", type(exc).__name__)
         return _UNAVAILABLE
@@ -98,7 +117,7 @@ async def project_pronunciation_async(
     if not config.gateway_internal_token:
         return _UNAVAILABLE
     started = monotonic()
-    cached = _cached(project_id, started)
+    cached = _cached_from(_cache, project_id, started)
     if cached is not None:
         return cached
     try:
@@ -110,10 +129,50 @@ async def project_pronunciation_async(
                 params={"project_id": project_id},
                 headers={"X-Internal-Token": config.gateway_internal_token},
             )
-        return _remember(project_id, started, response)
+        return _remember_into(_cache, _cache_lock, project_id, started, response, "word", "lomaji")
     except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         logger.warning("TTS pronunciation unavailable: %s", type(exc).__name__)
         return _UNAVAILABLE
+
+
+async def project_spoken_async(
+    project_id: str, config: TTSRouterConfig,
+) -> PronunciationTable:
+    """Fetch and cache the project's general spoken rewrite table (``TTS_SPOKEN.md``)."""
+    if not project_id or not config.gateway_internal_token:
+        return _EMPTY
+    started = monotonic()
+    cached = _cached_from(_spoken_cache, project_id, started)
+    if cached is not None:
+        return cached
+    try:
+        async with asyncio.timeout(_TIMEOUT_SECONDS), httpx.AsyncClient(
+            timeout=_TIMEOUT_SECONDS,
+        ) as client:
+            response = await client.get(
+                _spoken_endpoint(config),
+                params={"project_id": project_id},
+                headers={"X-Internal-Token": config.gateway_internal_token},
+            )
+        return _remember_into(
+            _spoken_cache, _spoken_cache_lock, project_id, started, response, "source", "spoken",
+        )
+    except (TimeoutError, httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        logger.warning("TTS spoken overrides unavailable: %s", type(exc).__name__)
+        with _spoken_cache_lock:
+            previous = _spoken_cache.get(project_id)
+            if previous and previous[0] > started:
+                # 等待期間別的請求已經存了較新的結果。
+                return previous[1]
+            # 上次取到的表比原文接近正確念法，Brain 一時逾時就繼續用它。
+            fallback = (
+                previous[1] if previous and previous[1].version is not None else _UNAVAILABLE
+            )
+            # 時間戳往前挪，讓這筆結果只剩 _FAILURE_SECONDS 的壽命，之後再重試。
+            _spoken_cache[project_id] = (
+                started - (_CACHE_SECONDS - _FAILURE_SECONDS), fallback,
+            )
+        return fallback
 
 
 def apply_pronunciation(text: str, entries: list[tuple[str, str]]) -> str:
@@ -132,3 +191,51 @@ def apply_pronunciation(text: str, entries: list[tuple[str, str]]) -> str:
                 lambda match: f"{{{match[0]}|{words[match[0]]}}}", part,
             )
     return "".join(parts)
+
+
+def _spoken_token_pattern(source: str) -> str:
+    """Build an ASCII-boundary-aware regex for a spoken override key."""
+    left = (
+        "(?<![A-Za-z])"
+        if source[0].isascii() and source[0].isalpha()
+        else "(?<![A-Za-z0-9])"
+        if source[0].isascii() and source[0].isdigit()
+        else ""
+    )
+    right = (
+        "(?![A-Za-z])"
+        if source[-1].isascii() and source[-1].isalpha()
+        else "(?![A-Za-z0-9])"
+        if source[-1].isascii() and source[-1].isdigit()
+        else ""
+    )
+    return f"{left}{re.escape(source)}{right}"
+
+
+def split_spoken_overrides(
+    text: str, entries: Sequence[tuple[str, str]],
+) -> list[tuple[bool, str]]:
+    """Split text into ``(is_override, segment)`` pairs, matching longest keys first."""
+    if not text:
+        return []
+    words = {source: spoken for source, spoken in entries if source and spoken}
+    if not words:
+        return [(False, text)]
+    sorted_keys = sorted(words, key=len, reverse=True)
+    pattern = re.compile("|".join(_spoken_token_pattern(key) for key in sorted_keys))
+    segments: list[tuple[bool, str]] = []
+    cursor = 0
+    for match in pattern.finditer(text):
+        start, end = match.span()
+        if start > cursor:
+            segments.append((False, text[cursor:start]))
+        segments.append((True, words[match.group(0)]))
+        cursor = end
+    if cursor < len(text):
+        segments.append((False, text[cursor:]))
+    return segments
+
+
+def apply_spoken_overrides(text: str, entries: Sequence[tuple[str, str]]) -> str:
+    """Replace matching terms in ``text`` with their configured spoken forms."""
+    return "".join(seg for _, seg in split_spoken_overrides(text, entries))

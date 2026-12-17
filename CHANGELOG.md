@@ -2,10 +2,15 @@
 
 ## [2026-12-17]
 
+### Added
+
+- **[2026-12-17]** **全引擎語音讀法表（`TTS_SPOKEN.md`）**：後台「語音 → 聲音試聽」新增 [語音讀法表](frontend/admin/src/components/TtsSpokenEditor.tsx)，可依專案設定 `TTS_SPOKEN.md`（每行「`原文 = 念法`」，最多 500 條，不進知識索引）；Brain 新增 `GET /brain/internal/tts-spoken` 供 Backend 快取 60 秒。`/v1/audio/speech` 與 `/api/v1/tts/stream` 送往所有 TTS 引擎前會依 ASCII 詞界與長詞優先改寫讀法，並保留畫面與對話紀錄原文；走正規化引擎（IndexTTS）時僅對未改寫的含數字片段做文字正規化，避免吃掉空白或破壞英文念法，快取鍵亦帶入讀法表版本並在查詢失敗時略過寫入快取。 比對區分大小寫；含 `{ } |` 的行會略過；查表失敗只記 10 秒，期間沿用上次成功取到的表（從未取到才照原文），且音檔快取鍵沿用替換後的文字，不受表版本影響。
+
 ### Fixed
 
 - **[2026-12-17]** **回答附的網址也要先判斷相關**：[附件選擇](brain/api/core/reference_media.py) 的候選改為「有圖或有網址」的 QA，只有網址的 QA 也交給決策模型判斷是否回答了問題，無關問題（如問天氣）不會再退回最近那筆引用的網址；決策選了別筆或不附時，[收尾](brain/api/core/chat_service.py) 連同引用清單的 `url`、`source_url` 一起拿掉，官方前台與後台對話測試不會再從引用撿到連結（VH-468）。檢索結果裡沒有 `image_id` 欄位的列（沒有圖的 QA）也能當候選，不會出錯。
 - **[2026-12-17]** **前台語音辨識與語音合成選單把離線引擎顯示為停用**：後端新增 `offline`（`GET/PUT /api/v1/settings/my-asr-provider` 與 `/api/v1/me/capabilities` 的 `asr`）與 `available`（`GET /api/v1/tts/providers` 三種身分的各供應商項目），依背景探測與斷路器狀態標記目前離線或冷卻中的引擎；官方前台設定視窗開啟時重抓這兩份狀態，將離線選項標為「（離線）」並停用點擊與鍵盤選取，目前偏好剛好離線時保留偏好並在選單下方顯示「這個引擎目前離線，暫時改用備援。」。
+- **[2026-12-17]** **動作人物在交接失敗後不再停在暫停**：[動作播放器](frontend/shared/avatar/motion/motion-controller.js) 在片段結尾暫停舊影片準備循環時，若這次交接被新的切換取代、而新的切換又在取影片或等畫面時失敗，原本沒有任何地方會恢復播放，畫面停到前端看門狗約 2 秒後才補播放。現在最新一次轉場結束（不論成功或失敗）都會恢復仍是目前來源的暫停影片；只影響 HCIOT 動作人物，回歸測試在 [avatar-motion-controller.test.mjs](frontend/app/src/__tests__/avatar-motion-controller.test.mjs)。
 
 ### Removed
 

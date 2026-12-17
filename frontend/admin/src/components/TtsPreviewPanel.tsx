@@ -11,6 +11,7 @@ import {
 } from "../api/tts";
 import Select from "./Select";
 import TtsPronunciationEditor from "./TtsPronunciationEditor";
+import TtsSpokenEditor from "./TtsSpokenEditor";
 
 const SAMPLE_TEXT = "你好，歡迎使用 openVman。這是一段語音試聽，請確認聲音與語速是否合適。";
 const VOXCPM = "voxcpm";
@@ -281,7 +282,8 @@ export default function TtsPreviewPanel() {
           />
         )}
       </form>
-      <div className="pt-6">
+      <div className="flex flex-col gap-6 pt-6">
+        <TtsSpokenEditor key={`spoken-${projectId}`} projectId={projectId} />
         <TtsPronunciationEditor key={projectId} projectId={projectId} />
       </div>
     </>

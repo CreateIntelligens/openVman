@@ -446,6 +446,20 @@ def internal_tts_pronunciation(project_id: str = "default"):
     }
 
 
+@chat_router.get(
+    "/brain/internal/tts-spoken",
+    summary="專案語音讀法替換表（供 TTS 合成前改寫念法）",
+)
+def internal_tts_spoken(project_id: str = "default"):
+    from core.tts_pronunciation import load_spoken
+
+    entries, version = load_spoken(project_id)
+    return {
+        "entries": [{"source": source, "spoken": spoken} for source, spoken in entries],
+        "version": version,
+    }
+
+
 @chat_router.post(
     "/brain/internal/asr-judge",
     summary="串流辨識定稿與暫定字幕二選一",

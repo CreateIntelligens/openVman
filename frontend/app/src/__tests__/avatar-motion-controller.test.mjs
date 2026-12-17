@@ -201,6 +201,34 @@ test("a failed end-of-segment handoff resumes the held clip", async () => {
   } finally { player.dispose(); }
 });
 
+test("a held clip resumes when a switch that superseded its handoff fails", async () => {
+  const video = new Video();
+  let failSwitch;
+  const player = new MotionSegmentPlayer(video, segments, {
+    acquireVideo: (state, signal) => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(new DOMException("取消", "AbortError")), { once: true });
+      if (state === "speaking") failSwitch = () => reject(new Error("decoder lost"));
+    }),
+    activateVideo() {},
+    onError() {},
+  });
+  try {
+    player.state = "thinking";
+    video.paused = false;
+    video.time = segments.thinking.end - 0.01;
+    player.tick();
+    assert.equal(video.paused, true, "the loop handoff holds the outgoing clip");
+    const switched = player.setState("speaking");
+    // 先讓被取代的循環交接收完「已取消」，新的切換才失敗：實際上取影片要花時間。
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    failSwitch();
+    await assert.rejects(switched, /decoder lost/);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(player.transitioning, false);
+    assert.equal(video.paused, false, "the held clip must not stay frozen once no handoff is left");
+  } finally { player.dispose(); }
+});
+
 test("a manually paused segment does not count as finished", async () => {
   const video = new Video();
   const player = new MotionSegmentPlayer(video, segments);
