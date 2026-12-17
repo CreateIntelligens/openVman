@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 
 from app.config import get_tts_config
+from app.engine_availability import is_engine_available
 from app.providers.cosyvoice_adapter import COSYVOICE_DEFAULT_VOICE, COSYVOICE_PROVIDER_NAME
 from app.providers.indextts_adapter import (
     INDEXTTS_NURSE_PROVIDER_NAME,
@@ -377,6 +378,7 @@ def _grouped(
         {
             "id": provider,
             "name": PROVIDER_NAMES.get(provider, provider),
+            "available": is_engine_available("tts", provider),
             "default_voice": _default_for(provider, default_voice, [v for v, _ in items]),
             "voices": [v for v, _ in items],
             "voice_items": [{"id": v, "label": label} for v, label in items],
@@ -396,6 +398,7 @@ def _grouped_scoped(
         {
             "id": provider,
             "name": PROVIDER_NAMES.get(provider, provider),
+            "available": is_engine_available("tts", provider),
             "default_voice": _default_for(provider, default_voice, [v for v, _, _ in items]),
             "voices": [v for v, _, _ in items],
             "in_project_scope": any(in_scope for _, in_scope, _ in items),
@@ -464,6 +467,7 @@ def embed_tts_providers(
                 key.default_tts_provider,
                 key.default_tts_provider,
             ),
+            "available": is_engine_available("tts", key.default_tts_provider),
             "default_voice": key.default_tts_voice,
             "voices": [key.default_tts_voice] if key.default_tts_voice else [],
             "voice_items": [

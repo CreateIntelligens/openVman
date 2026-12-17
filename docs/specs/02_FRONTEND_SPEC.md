@@ -385,6 +385,8 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 
 知識庫、個性、人物、聲音、語音引擎與語音辨識的自訂選單都提供各自的無障礙名稱，不以目前選取值或共用的「選擇選項」代替欄位名稱。
 
+開啟設定視窗時會重抓一次 `GET /api/v1/tts/providers`（含 `available`）與 `GET /api/v1/settings/my-asr-provider`（含 `offline`），不做背景輪詢。離線或冷卻中的引擎在 `CustomSelect` 裡顯示為「（離線）」且停用（不可點擊、鍵盤上下鍵／Home／End／字首搜尋會跳過）；若使用者目前儲存的偏好剛好離線，選單照常顯示該選項但不自動覆蓋偏好，並在選單下方顯示「這個引擎目前離線，暫時改用備援。」。
+
 #### 11.6 後台試用交接
 
 後台 Avatar 頁人物的「試用」與背景的「使用」不直接寫前台的偏好鍵（登入後會被伺服器端偏好與專案別偏好蓋掉），而是以 `frontend/shared/avatar/adminHandoff.ts` 在同源 localStorage 留一筆一次性指令 `avatar.admin_handoff`：`{ v: 1, accountId, projectId?, characterId?, backgroundId?, backgroundUrl?, createdAt }`。`projectId` 是資源的 `owner_project_id`（全域資源不帶）。之後以新分頁開前台（公開前綴下開 `/openvman/`）。不用網址參數：nginx 轉址會丟掉 query，網址也能被第三方偽造。

@@ -259,6 +259,7 @@ def test_scoped_admin_lists_and_resolves_only_voices_in_scope(
     response = asyncio.run(admin.get_tts_providers(current, runtime))
     assert json.loads(response.body) == [{
         "id": "cosyvoice", "name": PROVIDER_NAMES["cosyvoice"],
+        "available": True,
         "default_voice": "cosy-a", "voices": ["cosy-a"],
         "voice_items": [{"id": "cosy-a", "label": "cosy-a"}],
     }]

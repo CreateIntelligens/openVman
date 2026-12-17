@@ -362,6 +362,20 @@ export function useAvatarBootstrap({ settings, chat: getChat }: AvatarBootstrapO
     }
   }
 
+  /** 開啟設定視窗時只更新 TTS 可用狀態，不覆蓋使用者已存的偏好（包含暫時離線的選擇）。 */
+  async function refreshTtsProviders(): Promise<void> {
+    try {
+      const projectId = settings.projectId;
+      const res = projectId
+        ? await apiFetch(`/api/v1/tts/providers?project_id=${encodeURIComponent(projectId)}`)
+        : await apiFetch("/api/v1/tts/providers");
+      if (!res.ok) return;
+      ttsProviders.value = await res.json() as TtsProvider[];
+    } catch {
+      // 狀態抓不到時保留既有清單，不清空目前設定畫面。
+    }
+  }
+
   async function fetchBackgrounds(): Promise<void> {
     try {
       const projectId = settings.projectId;
@@ -452,6 +466,7 @@ export function useAvatarBootstrap({ settings, chat: getChat }: AvatarBootstrapO
     fetchInitialProjectData,
     fetchPersonas,
     fetchTtsProviders,
+    refreshTtsProviders,
     fetchBackgrounds,
     preferSaved,
     stageBackgroundFitStyle,

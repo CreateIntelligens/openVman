@@ -432,10 +432,11 @@ def test_tts_providers_include_indextts_when_configured(monkeypatch):
     ))
 
     assert _get_tts_provider_payload(module) == [
-        {"id": "auto", "name": "自動", "default_voice": "", "voices": []},
+        {"id": "auto", "name": "自動", "default_voice": "", "voices": [], "available": True},
         {
             "id": "indextts",
             "name": "IndexTTS",
+            "available": True,
             "default_voice": "hayley",
             "voices": ["jay", "hayley"],
             "voice_items": [
@@ -446,6 +447,7 @@ def test_tts_providers_include_indextts_when_configured(monkeypatch):
         {
             "id": "edge-tts",
             "name": "Edge TTS",
+            "available": True,
             "default_voice": "zh-TW-HsiaoChenNeural",
             "voices": ["zh-TW-HsiaoChenNeural", "zh-TW-YunJheNeural", "zh-CN-XiaoyiNeural"],
             "voice_items": [
@@ -510,10 +512,11 @@ def test_tts_providers_lists_googles_gemini_voices_when_the_relay_is_set(monkeyp
 
     # 直連與轉接用同一組 Google 聲音，不再向轉接服務查清單。
     assert _get_tts_provider_payload(module) == [
-        {"id": "auto", "name": "自動", "default_voice": "", "voices": []},
+        {"id": "auto", "name": "自動", "default_voice": "", "voices": [], "available": True},
         {
             "id": "gemini-tts",
             "name": "Gemini TTS",
+            "available": True,
             "default_voice": "Kore",
             "voices": list(GEMINI_PREBUILT_VOICES),
         },
@@ -1261,10 +1264,11 @@ def test_tts_providers_includes_voxcpm_when_configured(monkeypatch):
     ))
 
     assert _get_tts_provider_payload(module) == [
-        {"id": "auto", "name": "自動", "default_voice": "", "voices": []},
+        {"id": "auto", "name": "自動", "default_voice": "", "voices": [], "available": True},
         {
             "id": "voxcpm",
             "name": "VoxCPM",
+            "available": True,
             # 預設聲音是 Hayley（voxcpm2-cosy-young-female-02）；上游清單沒列時補在最前面。
             "default_voice": "voxcpm2-cosy-young-female-02",
             "voices": [
@@ -1324,10 +1328,11 @@ def test_tts_providers_includes_cosyvoice_when_configured(monkeypatch):
     ))
 
     assert _get_tts_provider_payload(module) == [
-        {"id": "auto", "name": "自動", "default_voice": "", "voices": []},
+        {"id": "auto", "name": "自動", "default_voice": "", "voices": [], "available": True},
         {
             "id": "cosyvoice",
             "name": "CosyVoice",
+            "available": True,
             # 預設聲音是 Hayley（young-female-02）；上游清單沒列時補在最前面。
             "default_voice": "young-female-02",
             "voices": ["young-female-02", "young-male-02", "teen-female-01"],

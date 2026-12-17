@@ -5,7 +5,11 @@ export interface SelectOption {
   value: string;
   label: string;
   in_project_scope?: boolean;
+  disabled?: boolean;
 }
+
+export const OFFLINE_OPTION_SUFFIX = "（離線）";
+export const OFFLINE_ENGINE_NOTICE = "這個引擎目前離線，暫時改用備援。";
 
 export interface CharacterItem {
   id: string;
@@ -59,31 +63,64 @@ export function buildCharacterOptions(characters: CharacterItem[]): SelectOption
 }
 
 export function buildTtsProviderOptions(
-  ttsProviders: Array<{ id: string; name: string; in_project_scope?: boolean }>,
+  ttsProviders: Array<{
+    id: string;
+    name: string;
+    available?: boolean;
+    in_project_scope?: boolean;
+  }>,
 ): SelectOption[] {
-  return scopeFirst(ttsProviders.map((p) => ({
-    value: p.id,
-    label: p.name,
-    in_project_scope: p.in_project_scope,
-  })));
+  return scopeFirst(ttsProviders.map((p) => {
+    const offline = p.available === false;
+    return {
+      value: p.id,
+      label: offline ? `${p.name}${OFFLINE_OPTION_SUFFIX}` : p.name,
+      in_project_scope: p.in_project_scope,
+      ...(offline ? { disabled: true } : {}),
+    };
+  }));
 }
 
 export function buildAsrProviderOptions(
-  asrEngines: Array<{ id: string; label: string; in_project_scope?: boolean }>,
+  asrEngines: Array<{
+    id: string;
+    label: string;
+    in_project_scope?: boolean;
+    offline?: boolean;
+  }>,
   currentProvider?: string,
+  offlineIds: ReadonlyArray<string> = [],
 ): SelectOption[] {
-  const options = scopeFirst(asrEngines.map((e) => ({
-    value: e.id,
-    label: e.label,
-    in_project_scope: e.in_project_scope,
-  })));
+  const offlineSet = new Set(offlineIds);
+  const options = scopeFirst(asrEngines.map((e) => {
+    const offline = e.offline === true || offlineSet.has(e.id);
+    return {
+      value: e.id,
+      label: offline ? `${e.label}${OFFLINE_OPTION_SUFFIX}` : e.label,
+      in_project_scope: e.in_project_scope,
+      ...(offline ? { disabled: true } : {}),
+    };
+  }));
   if (!currentProvider || options.some((o) => o.value === currentProvider)) {
     return options;
   }
+  const currentOffline = offlineSet.has(currentProvider);
+  const baseLabel = ASR_ENGINE_LABELS[currentProvider] ?? currentProvider;
   return [
-    { value: currentProvider, label: ASR_ENGINE_LABELS[currentProvider] ?? currentProvider },
+    {
+      value: currentProvider,
+      label: currentOffline ? `${baseLabel}${OFFLINE_OPTION_SUFFIX}` : baseLabel,
+      ...(currentOffline ? { disabled: true } : {}),
+    },
     ...options,
   ];
+}
+
+export function isSelectedOptionOffline(
+  options: ReadonlyArray<Pick<SelectOption, "value" | "disabled">>,
+  value: string,
+): boolean {
+  return Boolean(value && options.some((o) => o.value === value && o.disabled === true));
 }
 
 export function buildTtsVoiceOptions(
