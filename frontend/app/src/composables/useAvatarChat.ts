@@ -71,8 +71,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
        let activeSourcePath: string | undefined = undefined
        let activeSourcePathContent: string | undefined = undefined
        let activeImageId: string | undefined = undefined
-       let activeContactImageId: string | undefined = undefined
-       let activeCatalogUrl: string | undefined = undefined
        let activeUrl: string | undefined = undefined
 
        let currentPersonaId = options.personaId ?? 'default'
@@ -190,10 +188,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
                      ?? optionalString(primary?.url)
                      ?? optionalString(primary?.source_url)
               if (imageId) activeImageId = imageId
-              const contactImageId = optionalString(data.contact_image_id)
-              if (contactImageId) activeContactImageId = contactImageId
-              const catalogUrl = optionalString(data.catalog_url)
-              if (catalogUrl) activeCatalogUrl = catalogUrl
               if (url) activeUrl = url
        }
 
@@ -209,24 +203,22 @@ export function useAvatarChat(options: ChatOptions = {}) {
 
        function consumeActiveMetadata(): Pick<
               ChatMessage,
-              'sourcePath' | 'sourcePathContent' | 'imageId' | 'contactImageId' | 'catalogUrl' | 'url' | 'projectId'
+              'sourcePath' | 'sourcePathContent' | 'imageId' | 'url' | 'projectId'
        > {
               const source: Pick<
                      ChatMessage,
-                     'sourcePath' | 'sourcePathContent' | 'imageId' | 'contactImageId' | 'catalogUrl' | 'url' | 'projectId'
+                     'sourcePath' | 'sourcePathContent' | 'imageId' | 'url' | 'projectId'
               > = {}
               if (activeSourcePath) source.sourcePath = activeSourcePath
               if (activeSourcePathContent) source.sourcePathContent = activeSourcePathContent
-              if (activeImageId) source.imageId = activeImageId
-              if (activeContactImageId) source.contactImageId = activeContactImageId
-              if (activeCatalogUrl) source.catalogUrl = activeCatalogUrl
-              if (activeImageId || activeContactImageId) source.projectId = currentProjectId
+              if (activeImageId) {
+                     source.imageId = activeImageId
+                     source.projectId = currentProjectId
+              }
               if (activeUrl) source.url = activeUrl
               activeSourcePath = undefined
               activeSourcePathContent = undefined
               activeImageId = undefined
-              activeContactImageId = undefined
-              activeCatalogUrl = undefined
               activeUrl = undefined
               return source
        }
@@ -422,8 +414,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
               activeSourcePath = sourcePath
               activeSourcePathContent = sourcePathContent
               activeImageId = undefined
-              activeContactImageId = undefined
-              activeCatalogUrl = undefined
               activeUrl = undefined
               if (currentMode === 'text') {
                      if (merge) {

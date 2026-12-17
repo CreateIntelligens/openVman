@@ -13,9 +13,10 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.config import get_tts_config
+from app.engine_availability import offline_engines
 
 from .asr_selection import (
     asr_user_choices as _asr_user_choices,
@@ -38,6 +39,8 @@ class MyAsrProviderProfile(_StrictModel):
     value: str
     effective: str
     allowed: list[str]
+    # allowed 裡目前探測離線或斷路器冷卻中的引擎 id；留在 allowed 讓前台顯示為停用。
+    offline: list[str] = Field(default_factory=list)
 
 
 class UpdateMyAsrProviderRequest(_StrictModel):
@@ -57,8 +60,9 @@ def get_my_asr_provider(
         permitted_asr_preference(runtime, account.user, stored)
         or get_tts_config().asr_provider
     )
+    offline = offline_engines("asr", allowed)
     return MyAsrProviderProfile(
-        value=stored, effective=effective, allowed=allowed,
+        value=stored, effective=effective, allowed=allowed, offline=offline,
     )
 
 

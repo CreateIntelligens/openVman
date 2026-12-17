@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.engine_availability import is_engine_available
 from app.http_client import SharedAsyncClient
 from app.providers.cosyvoice_adapter import (
     COSYVOICE_DEFAULT_VOICE,
@@ -416,5 +417,8 @@ async def build_tts_provider_catalog(cfg: Any) -> list[dict]:
             "voices": voices,
             "voice_items": voice_items(voices, EDGE_TTS_VOICE_LABELS),
         })
+
+    for provider in providers:
+        provider["available"] = is_engine_available("tts", str(provider["id"]))
 
     return providers

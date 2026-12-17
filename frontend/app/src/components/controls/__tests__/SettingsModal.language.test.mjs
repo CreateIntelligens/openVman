@@ -35,8 +35,8 @@ test("chat requests and the greeting read the language with URL priority", () =>
   assert.match(read("../../../App.vue"), /activeLockedLanguage\(settings\.lockedLanguage\)/);
 });
 
-test("the reply bubble shows a catalogue link only for http(s) urls, in a new tab", () => {
+test("the reply bubble shows the QA source link only for http(s) urls, in a new tab", () => {
   const panel = read("../../chat/ChatPanel.vue");
-  assert.match(panel, /v-if="safeHttpUrl\(msg\.catalogUrl\)"/);
-  assert.match(panel, /:href="safeHttpUrl\(msg\.catalogUrl\) \|\| undefined"\s+target="_blank"\s+rel="noopener noreferrer"\s*>\s*查看型錄/);
+  assert.match(panel, /v-if="safeHttpUrl\(msg\.url\)"/);
+  assert.match(panel, /:href="safeHttpUrl\(msg\.url\) \|\| undefined"\s+target="_blank"\s+rel="noopener noreferrer"\s*>\s*開啟相關連結/);
 });

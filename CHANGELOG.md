@@ -1,5 +1,16 @@
 # Changelog
 
+## [2026-12-17]
+
+### Fixed
+
+- **[2026-12-17]** **回答附的網址也要先判斷相關**：[附件選擇](brain/api/core/reference_media.py) 的候選改為「有圖或有網址」的 QA，只有網址的 QA 也交給決策模型判斷是否回答了問題，無關問題（如問天氣）不會再退回最近那筆引用的網址；決策選了別筆或不附時，[收尾](brain/api/core/chat_service.py) 連同引用清單的 `url`、`source_url` 一起拿掉，官方前台與後台對話測試不會再從引用撿到連結（VH-468）。檢索結果裡沒有 `image_id` 欄位的列（沒有圖的 QA）也能當候選，不會出錯。
+- **[2026-12-17]** **前台語音辨識與語音合成選單把離線引擎顯示為停用**：後端新增 `offline`（`GET/PUT /api/v1/settings/my-asr-provider` 與 `/api/v1/me/capabilities` 的 `asr`）與 `available`（`GET /api/v1/tts/providers` 三種身分的各供應商項目），依背景探測與斷路器狀態標記目前離線或冷卻中的引擎；官方前台設定視窗開啟時重抓這兩份狀態，將離線選項標為「（離線）」並停用點擊與鍵盤選取，目前偏好剛好離線時保留偏好並在選單下方顯示「這個引擎目前離線，暫時改用備援。」。
+
+### Removed
+
+- **[2026-12-17]** 移除專案層級的回覆附件（聯絡圖片、型錄網址）。Kiosk 已改用常駐 QR 卡片，官網也不需要在無關問題或公司介紹下顯示連結（VH-468、VH-469）。`/chat` 和 `/chat/stream` 的 `done` 不再帶 `contact_image_id`、`contact_image_kind`、`catalog_url`，保留命中 QA 的圖片與來源網址。移除後台設定入口及 `GET`、`PUT /knowledge/reply-links`。讀寫 `.kb_settings.json` 時忽略並保留舊鍵，清理未使用的 QA 圖片時不再保護只由專案設定引用的圖片。
+
 ## [2026-12-15]
 
 ### Added
