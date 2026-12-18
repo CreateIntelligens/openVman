@@ -22,9 +22,14 @@ _http = SharedAsyncClient(read=30)
 _STATE = "這是虛擬人櫃台攝影機目前的畫面。"
 
 
+def _clef_url(cfg: Any) -> str:
+    """VISION_CLEF_URL when set (empty turns Clef off here), otherwise the shared CLEF_URL."""
+    url = cfg.clef_url if cfg.vision_clef_url is None else cfg.vision_clef_url
+    return url.strip()
+
+
 def clef_enabled(cfg: Any = None) -> bool:
-    cfg = cfg or get_tts_config()
-    return bool((cfg.vision_clef_url or "").strip())
+    return bool(_clef_url(cfg or get_tts_config()))
 
 
 def _headers(cfg: Any) -> dict[str, str]:
@@ -52,7 +57,7 @@ async def detect_events_with_clef(
         },
     }
     resp = await (client or _http.get()).post(
-        cfg.vision_clef_url.strip(),
+        _clef_url(cfg),
         json=payload,
         headers=_headers(cfg),
         timeout=cfg.vision_clef_timeout_seconds,
@@ -78,7 +83,7 @@ async def probe_clef_health(
     cfg = cfg or get_tts_config()
     if not clef_enabled(cfg):
         return {"status": "disabled", "route": "disabled", "model": cfg.vision_clef_model}
-    parts = urlsplit(cfg.vision_clef_url.strip())
+    parts = urlsplit(_clef_url(cfg))
     health_url = f"{parts.scheme}://{parts.netloc}/health"
     try:
         resp = await (client or _http.get()).get(health_url, headers=_headers(cfg), timeout=3.0)

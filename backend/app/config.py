@@ -353,8 +353,8 @@ class TTSRouterConfig(BaseSettings):
     # --- 視覺事件改問 Clef ---
     # 攝影機每秒一幀，每個事件是一題是非題。2026-10-09 實測 33 張圖：Clef 每張 0.41 秒、
     # 抓到訪客 15/18、誤報 0/63；Gemini VLM 18/18 但每張 1.3 秒，跟不上每秒一幀，退居備援。
-    # 留空就只用 VLM。金鑰沿用 CLEF_API_KEY（自架端點不需要）。
-    vision_clef_url: str = "https://clef.create360.ai/v1/systemone"
+    # 沒設就沿用 CLEF_URL；明確設成空字串就只用 VLM。金鑰沿用 CLEF_API_KEY。
+    vision_clef_url: str | None = None
     vision_clef_model: str = "clef-flash"
     # Clef 第一次收圖曾花 16 秒載入影像模組，之後 0.4 秒；逾時太短會一直斷在第一張。
     vision_clef_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
@@ -552,6 +552,8 @@ class TTSRouterConfig(BaseSettings):
     # --- Jev (TypeSafe System One) ---
     typesafe_api_key: str = Field(default="", repr=False, validation_alias="TYPESAFE_API_KEY")
     jev_base_url: str = Field(default="https://api.typesafe.ai", validation_alias="JEV_BASE_URL")
+    # 完整網址（含路徑），例如 http://host:8890/v1/decision。沒設就跳過 Clef 主端點這一站。
+    clef_url: str = Field(default="", validation_alias="CLEF_URL")
     clef_api_key: str = Field(default="", repr=False, validation_alias="CLEF_API_KEY")
     openai_api_key: str = Field(default="", repr=False, validation_alias="OPENAI_API_KEY")
     # --- 主對話 LLM（Brain 實際呼叫；這裡只是後台「模型供應商」頁的部署預設值）---
