@@ -351,6 +351,7 @@ def _parse_runtime_configuration(body: Any) -> _ProviderConfiguration:
         raise DecisionProviderError("invalid decision provider configuration")
     providers: list[DecisionProvider] = []
     seen: set[str] = set()
+    skipped: set[str] = set()
     for raw in body["providers"]:
         if not isinstance(raw, dict):
             raise DecisionProviderError("invalid decision provider entry")
@@ -368,6 +369,12 @@ def _parse_runtime_configuration(body: Any) -> _ProviderConfiguration:
             raise DecisionProviderError("invalid decision provider configuration")
         endpoint = endpoint_value
         endpoint_valid = _endpoint_valid(hop_id, endpoint, expected[1])
+        if hop_id == "clef-primary" and not endpoint_valid:
+            # 網址是部署手填的（CLEF_URL），填錯只停用這一站，不拖垮其他供應商。
+            logger.warning("decision hop clef-primary skipped: CLEF_URL is not a valid endpoint")
+            seen.add(hop_id)
+            skipped.add(hop_id)
+            continue
         if (
             raw.get("provider") != provider
             or not endpoint_valid
@@ -379,7 +386,10 @@ def _parse_runtime_configuration(body: Any) -> _ProviderConfiguration:
             raise DecisionProviderError("invalid decision provider configuration")
         seen.add(hop_id)
         providers.append(DecisionProvider(hop_id, provider, endpoint, model, api_key, required))
-    if body.get("order") != [provider.id for provider in providers]:
+    order = body.get("order")
+    if not isinstance(order, list) or [
+        hop_id for hop_id in order if hop_id not in skipped
+    ] != [provider.id for provider in providers]:
         raise DecisionProviderError("provider order does not match provider entries")
     return _ProviderConfiguration(tuple(providers))
 

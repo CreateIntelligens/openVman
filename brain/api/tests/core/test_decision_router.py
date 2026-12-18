@@ -324,9 +324,17 @@ def _clef_body(endpoint):
     "http://user:pw@clef.test/v1/decision", "http://clef.test/v1/decision?next=x",
     "http://[broken/v1/decision",
 ])
-def test_runtime_configuration_rejects_malformed_clef_endpoint(endpoint):
-    with pytest.raises(router.DecisionProviderError):
-        router._parse_runtime_configuration(_clef_body(endpoint))
+def test_malformed_clef_endpoint_only_drops_the_clef_hop(endpoint):
+    body = _clef_body(endpoint)
+    body["order"].append("openai")
+    body["providers"].append({
+        "id": "openai", "provider": "openai", "endpoint": _hop("openai").endpoint,
+        "model": "gpt-6-luna", "api_key": "k", "credential_required": True,
+    })
+
+    config = router._parse_runtime_configuration(body)
+
+    assert [hop.id for hop in config.providers] == ["openai"]
 
 
 @pytest.mark.parametrize("endpoint", [
