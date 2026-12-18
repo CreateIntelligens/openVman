@@ -37,3 +37,11 @@ def test_token_stays_in_the_root_only_file():
     assert "include /etc/nginx/embedding-secrets/lan-token.map;" in config
     assert "default $http_authorization;" in config
     assert "proxy_set_header Authorization $embedding_authorization;" in config
+
+
+def test_only_the_embedding_paths_get_the_token():
+    blocks = re.findall(r"location ([^{]+) \{(.*?)\}", _directives(LOCATION), re.S)
+
+    assert [path for path, _ in blocks] == ["= /api/embedding", "^~ /api/embedding/"]
+    # 兩段要一起改，不然同一個服務的兩種路徑會有不同的限速或驗證。
+    assert blocks[0][1] == blocks[1][1]
