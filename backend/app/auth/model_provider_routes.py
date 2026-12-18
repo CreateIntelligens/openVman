@@ -373,10 +373,14 @@ def _decision_runtime(runtime: AuthRuntime) -> dict[str, Any]:
         if hop_id not in settings.enabled:
             continue
         hop = DECISION.hop(hop_id)
+        endpoint = hop_endpoint(runtime.config, DECISION, hop)
+        if not endpoint:
+            # 部署沒設這一站的網址（CLEF_URL）；送空值過去 Brain 會拒絕整份設定。
+            continue
         providers.append({
             "id": hop.id,
             "provider": hop.credential_id,
-            "endpoint": hop_endpoint(runtime.config, DECISION, hop),
+            "endpoint": endpoint,
             "model": hop.model,
             "api_key": _credential_value(runtime, hop.credential_id),
             "credential_required": hop.credential_required,

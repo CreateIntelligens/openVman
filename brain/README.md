@@ -404,7 +404,7 @@ Brain 以 `core/decision_router.py` 將 typed decisions 送到管理者設定的
 
 | Hop | 端點／model | 驗證與 contract |
 |---|---|---|
-| Clef 主 | `https://decision-primary.example.com/v1/systemone`、`clef-flash` | 選填 Bearer key；System One JSON 的 `state`、`questions`，支援 `noul`／`choice`／`score`，回應為 `answers` 與 `usage` |
+| Clef 主 | Backend 的 `CLEF_URL`（例如 `http://decision-primary.example.com:8890/v1/decision`，路徑為 `/v1/decision` 或 `/v1/systemone`；沒設就跳過）、`clef-flash` | 選填 Bearer key；System One JSON 的 `state`、`questions`，支援 `noul`／`choice`／`score`，回應為 `answers` 與 `usage` |
 | Clef 備援 | `https://decision-fallback.example.com/v1/systemone`、`clef-flash` | 與 Clef 主端點共用 key 與 contract |
 | Jev | `${JEV_BASE_URL}/v1/systemone`、`jev-latest` | `Authorization: Bearer TYPESAFE_API_KEY`；沿用 System One request／response |
 | OpenAI Decisions | `https://api.openai.com/v1/decisions`、`gpt-6-luna` | `Authorization: Bearer OPENAI_API_KEY`；`input` 加 `questions[]`，`noul` 轉成 `predicate`，支援 `choice`／`score`，解析 `answers[]`；[官方文件](https://developers.openai.com/api/docs/guides/decisions)目前標示 public beta |
@@ -565,7 +565,7 @@ Brain 由 compose 讀取根目錄 `.env`，完整清單與預設值見 `brain/ap
 | 檢索 | `RAG_KNOWLEDGE_TOP_K`、`RAG_MEMORY_TOP_K`、`EMBEDDING_THRESHOLDS`、`RAG_RRF_K`、`KNOWLEDGE_SEARCH_MERGE_LIMIT`、`KNOWLEDGE_SEARCH_TIMEOUT_SECONDS`、`KNOWLEDGE_GRAPH_TIMEOUT_SECONDS`、`CHUNK_CHAR_LIMIT`、`CHUNK_OVERLAP_RATIO` |
 | Agent | `AGENT_LOOP_MAX_ROUNDS`、`CHAT_FORCE_KNOWLEDGE_SEARCH`、`CHAT_PREFETCH_KNOWLEDGE_SEARCH`、`CHAT_PREFETCH_KNOWLEDGE_ALWAYS`、`CHAT_MAX_FOLLOWUP_TOOL_ROUNDS`、`CHAT_ANSWER_PASS_EXCLUDES_KNOWLEDGE_SEARCH`、`CHAT_TURN_BUDGET_SECONDS`、`TOOL_CALL_TIMEOUT_SECONDS`、`TOOL_DOCUMENT_CHAR_LIMIT` |
 | 記憶 | `SHORT_TERM_MEMORY_ROUNDS`、`MAX_SESSION_ROUNDS`、`MAX_SESSION_TTL_MINUTES`、`AUTO_RECALL_ENABLED`、`DREAMING_ENABLED`、`DREAMING_CRON`、`DREAMING_TIMEZONE`、`SESSION_BACKUP_ENABLED`、`SESSION_BACKUP_HOUR`、`SESSION_BACKUP_KEEP` |
-| 決策供應鏈 | `CLEF_API_KEY`（選填）、`TYPESAFE_API_KEY`、`JEV_BASE_URL`、`OPENAI_API_KEY`、`JEV_MEMORY_GATE_ENABLED`、`JEV_LANGUAGE_ENABLED`、`JEV_GATE_TIMEOUT_SECONDS`、`AUTO_RECALL_USE_JEV_FILTER`、`ASR_FINAL_JUDGE_ENABLED` |
+| 決策供應鏈 | `CLEF_URL`（Backend 讀）、`CLEF_API_KEY`（選填）、`TYPESAFE_API_KEY`、`JEV_BASE_URL`、`OPENAI_API_KEY`、`JEV_MEMORY_GATE_ENABLED`、`JEV_LANGUAGE_ENABLED`、`JEV_GATE_TIMEOUT_SECONDS`、`AUTO_RECALL_USE_JEV_FILTER`、`ASR_FINAL_JUDGE_ENABLED` |
 | 每輪決策 | `TURN_DECISIONS_ENABLED`、`TURN_DECISIONS_RETRIEVAL_ENABLED`、`TURN_DECISIONS_LANGUAGE_ENABLED`、`TURN_DECISIONS_TONE_ENABLED`、`TURN_DECISIONS_PREVIOUS_PICTURE_ENABLED`、`TURN_DECISIONS_TIMEOUT_SECONDS`、`TURN_DECISIONS_HOP_TIMEOUT_SECONDS`、`TURN_DECISIONS_NOUL_*`、`TURN_DECISIONS_CHOICE_*` |
 | 網路工具 | `URL2MD_SEARCH_ENABLED`、`URL2MD_READ_ENABLED`、`URL2MD_BASE_URLS`、`URL2MD_TOTAL_BUDGET_S`、`URL2MD_CIRCUIT_COOLDOWN_S`、`REDIS_URL`、`WEB_SEARCH_BLOCKED_DOMAINS`（結果重排門檻在 `EMBEDDING_THRESHOLDS`） |
 | Wiki | `WIKI_PUBLISH_ENABLED`、`WIKI_API_BASE_URL`、`WIKI_PUBLISH_MAX_CHARS` |

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -80,7 +81,14 @@ def test_internal_enrich_brain_timeout_is_shorter_than_gateway_forward_timeout()
     assert internal_routes._http._timeout.read < forward._http._timeout.read
 
 
-def test_internal_model_provider_route_requires_token_and_returns_enabled_hops(tmp_path):
+@pytest.mark.parametrize(("clef_url", "expected"), [
+    (" http://clef.test:8890/v1/decision ", ["openai", "clef-primary"]),
+    ("", ["openai"]),
+])
+def test_internal_model_provider_route_requires_token_and_returns_enabled_hops(
+    tmp_path, monkeypatch, clef_url, expected,
+):
+    monkeypatch.setenv("CLEF_URL", clef_url)
     from app.auth.model_provider_repository import CategoryUpdate
     from app.auth.runtime import build_auth_runtime
     from app.config import TTSRouterConfig
@@ -127,8 +135,11 @@ def test_internal_model_provider_route_requires_token_and_returns_enabled_hops(t
     assert rejected.status_code == 403
     assert response.status_code == 200
     decision = response.json()["decision"]
-    assert decision["order"] == ["openai", "clef-primary"]
-    assert [hop["id"] for hop in decision["providers"]] == ["openai", "clef-primary"]
+    # 沒設 CLEF_URL 就不送這一站：送空網址過去，Brain 會拒絕整份設定。
+    assert decision["order"] == expected
+    assert [hop["id"] for hop in decision["providers"]] == expected
+    if clef_url:
+        assert decision["providers"][1]["endpoint"] == "http://clef.test:8890/v1/decision"
     assert decision["providers"][0]["api_key"] == "openai-secret"
     # 只存了決策：主對話仍照 .env，但後台存的 OpenAI key 要一起生效。
     assert response.json()["chat_llm"] == {
