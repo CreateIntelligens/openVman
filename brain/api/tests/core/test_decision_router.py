@@ -11,6 +11,8 @@ import pytest
 from core import decision_router as router
 from core import model_provider_config
 
+_CLEF_URL = "http://clef.internal.test:8890/v1/decision"
+
 
 def _config(providers):
     return router._ProviderConfiguration(tuple(providers))
@@ -18,6 +20,7 @@ def _config(providers):
 
 def _hop(hop_id, *, api_key="key"):
     provider, endpoint, model, required = router._EXPECTED_HOPS[hop_id]
+    endpoint = endpoint or _CLEF_URL
     return router.DecisionProvider(hop_id, provider, endpoint, model, api_key, required)
 
 
@@ -309,18 +312,52 @@ def test_provider_http_transport_enforces_wall_clock_deadline():
     assert monotonic() - started < 0.15
 
 
-def test_runtime_configuration_rejects_arbitrary_endpoint():
-    body = {"order": ["clef-primary"], "providers": [{
-        "id": "clef-primary", "provider": "clef", "endpoint": "https://example.invalid",
+def _clef_body(endpoint):
+    return {"order": ["clef-primary"], "providers": [{
+        "id": "clef-primary", "provider": "clef", "endpoint": endpoint,
         "model": "clef-flash", "api_key": "", "credential_required": False,
+    }]}
+
+
+@pytest.mark.parametrize("endpoint", [
+    "", "https://example.invalid", "ftp://clef.test/v1/decision", "/v1/decision",
+    "http://user:pw@clef.test/v1/decision", "http://clef.test/v1/decision?next=x",
+    "http://[broken/v1/decision",
+])
+def test_malformed_clef_endpoint_only_drops_the_clef_hop(endpoint):
+    body = _clef_body(endpoint)
+    body["order"].append("openai")
+    body["providers"].append({
+        "id": "openai", "provider": "openai", "endpoint": _hop("openai").endpoint,
+        "model": "gpt-6-luna", "api_key": "k", "credential_required": True,
+    })
+
+    config = router._parse_runtime_configuration(body)
+
+    assert [hop.id for hop in config.providers] == ["openai"]
+
+
+@pytest.mark.parametrize("endpoint", [
+    _CLEF_URL, "https://clef.test/v1/decision", "https://clef.test/v1/systemone",
+])
+def test_runtime_configuration_accepts_the_deployed_clef_endpoint(endpoint):
+    config = router._parse_runtime_configuration(_clef_body(endpoint))
+
+    assert [hop.endpoint for hop in config.providers] == [endpoint]
+
+
+def test_runtime_configuration_still_pins_vendor_endpoints():
+    body = {"order": ["openai"], "providers": [{
+        "id": "openai", "provider": "openai", "endpoint": "https://evil.test/v1/decisions",
+        "model": "gpt-6-luna", "api_key": "k", "credential_required": True,
     }]}
 
     with pytest.raises(router.DecisionProviderError):
         router._parse_runtime_configuration(body)
 
 
-def test_clef_request_uses_fixed_endpoint_model_and_bearer_key(monkeypatch):
-    request = httpx.Request("POST", "https://clef.create360.ai/v1/systemone")
+def test_clef_request_uses_configured_endpoint_model_and_bearer_key(monkeypatch):
+    request = httpx.Request("POST", _CLEF_URL)
     response = httpx.Response(200, request=request, json={"answers": {}})
     captured = {}
 
@@ -334,7 +371,7 @@ def test_clef_request_uses_fixed_endpoint_model_and_bearer_key(monkeypatch):
     body = router._call_provider(hop, "state", {"q": {"type": "noul"}}, timeout=0.4)
 
     assert body == {"answers": {}}
-    assert captured["url"] == "https://clef.create360.ai/v1/systemone"
+    assert captured["url"] == _CLEF_URL
     assert captured["json"]["model"] == "clef-flash"
     assert captured["headers"]["Authorization"] == "Bearer clef-secret"
     assert captured["timeout"] == 0.4
@@ -387,7 +424,7 @@ def test_provider_usage_tracks_hop_and_never_includes_decision_input(monkeypatch
 
 def test_runtime_order_and_provider_fallback_work_end_to_end_with_mocked_services(monkeypatch):
     providers = [
-        {"id": hop_id, "provider": expected[0], "endpoint": expected[1],
+        {"id": hop_id, "provider": expected[0], "endpoint": expected[1] or _CLEF_URL,
          "model": expected[2], "api_key": "g-key" if hop_id == "gemini" else "",
          "credential_required": expected[3]}
         for hop_id, expected in router._EXPECTED_HOPS.items()
@@ -404,7 +441,7 @@ def test_runtime_order_and_provider_fallback_work_end_to_end_with_mocked_service
             assert request.headers["x-goog-api-key"] == "g-key"
             assert "authorization" not in request.headers
             return httpx.Response(503, json={"error": "unavailable"})
-        if request.url.host == "clef.create360.ai":
+        if request.url.host == "clef.internal.test":
             return httpx.Response(503, json={"detail": "unavailable"})
         if request.url.host == "clef.aiurl.tw":
             return httpx.Response(200, json={
@@ -427,7 +464,7 @@ def test_runtime_order_and_provider_fallback_work_end_to_end_with_mocked_service
     assert result.hop_id == "clef-backup"
     assert result.answers["q"]["noul"] == 0.91
     assert [url.split("/")[2] for url in attempts] == [
-        "generativelanguage.googleapis.com", "clef.create360.ai", "clef.aiurl.tw",
+        "generativelanguage.googleapis.com", "clef.internal.test:8890", "clef.aiurl.tw",
     ]
     assert [event["raw"]["hop_id"] for event in usage] == ["gemini", "clef-primary", "clef-backup"]
 

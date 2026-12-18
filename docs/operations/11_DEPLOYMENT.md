@@ -44,7 +44,7 @@ Backend 啟動時記一筆 ERROR，`/healthz` 的 `dependencies.model_provider_k
 不會自動產生新值；請從 `.env` 備份找回原值。只靠 watchtower 部署的機器不會跑這支腳本，新部署要手動跑一次確認 `.env` 有這個值。repo 內沒有備份 `.env` 與 `data/auth/` 的排程，兩者必須由主機層一起備份、一起還原。
 主對話若套用後台設定後沒有任何一家有可用 key，Brain 也會改照 `LLM_FALLBACK_CHAIN` 跑，不會整個停掉。Grafana 預設不開放匿名瀏覽，每個部署都必須有唯一密碼。
 
-模型供應商由 ROOT 在 Admin「System → 模型供應商」管理。key 每家一把：Clef 讀 `CLEF_API_KEY`（可選）、
+模型供應商由 ROOT 在 Admin「System → 模型供應商」管理。key 每家一把：Clef 讀 `CLEF_API_KEY`（可選，網址由 `CLEF_URL` 指定，只有 Backend 會讀，改完重建 backend 與 gateway-worker；沒設就跳過 Clef 主端點）、
 Jev 讀 `TYPESAFE_API_KEY`、OpenAI 讀 `OPENAI_API_KEY`（決策與主對話共用）、Gemini／Groq 讀
 `GEMINI_API_KEY`／`GROQ_API_KEY`。Admin 設定覆寫環境預設，清除 Admin key 會停用該 key，
 「移除後台金鑰，改用 .env」會移除覆寫。每個類別只在 ROOT 實際改了那一區並儲存後才改照後台設定（只改決策時主對話不受影響）；

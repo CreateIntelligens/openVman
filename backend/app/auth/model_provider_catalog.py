@@ -72,8 +72,8 @@ DECISION: Final = ModelCategory(
             "gemini-decision-1", True,
         ),
         ProviderHop(
-            "clef-primary", "clef", "Clef 主端點",
-            "https://clef.create360.ai/v1/systemone", "clef-flash", False,
+            # 端點來自 CLEF_URL（見 hop_endpoint），沒設就不會送給 Brain。
+            "clef-primary", "clef", "Clef 主端點", "", "clef-flash", False,
         ),
         # 備援端點是 CPU 機器，一次判斷要好幾秒，必定超過每站時限、還吃掉後面 Jev 的時間；
         # 2026-10-13 測試者按「改回部署設定」把它打開後，每輪判斷都退回 baseline。預設不啟用。
@@ -141,6 +141,8 @@ def hop_endpoint(config: TTSRouterConfig, category: ModelCategory, hop: Provider
     if category is DECISION and hop.id == "jev":
         base = config.jev_base_url.strip().rstrip("/") or "https://api.typesafe.ai"
         return base if base.endswith("/v1/systemone") else f"{base}/v1/systemone"
+    if category is DECISION and hop.id == "clef-primary":
+        return config.clef_url.strip()
     return hop.endpoint
 
 

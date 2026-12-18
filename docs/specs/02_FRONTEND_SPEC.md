@@ -305,7 +305,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 ### 9. 鏡頭與視覺輸入
 
 * 鏡頭按鈕依 `GET /api/v1/vision/health` 的 `available` 決定是否顯示（前台在 `useAvatarCamera.ts`，後台在 `useVisionAvailable.ts`）。問到結果之前與 401／403 都不顯示（前台遇 401／403 稍候重問一次），`available: false` 不顯示，5xx 與網路錯誤 fail-open。不可用時是整個不出現，不是停用。
-* `available` 先看 Clef（`VISION_CLEF_URL` 的 `/health`），Clef 不通且有設定 VLM 時才看 VLM；兩者都沒有就是 `false`。
+* `available` 先看 Clef（`VISION_CLEF_URL`，沒設就用 `CLEF_URL`，問同一台的 `/health`），Clef 不通且有設定 VLM 時才看 VLM；兩者都沒有就是 `false`。
 * 開啟後 `useWebcamCapture` 每秒擷取一張畫面。文字模式送 `POST /api/v1/vision/describe`（`frame_base64`），關閉鏡頭時送 `POST /api/v1/vision/reset`；Live 模式改以 WebSocket 事件 `client_video_frame` 傳送。前台沒有 HTTP 檔案上傳流程。
 * 視覺事件觸發的回答與一般回答走同一個句子佇列與播放流程。
 

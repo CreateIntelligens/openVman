@@ -11,7 +11,12 @@ import pytest
 from app.config import TTSRouterConfig, get_tts_config
 from app.gateway.plugins.camera_live import CameraLivePlugin
 from app.gateway.plugins.vision_events import EVENT_DEFINITIONS
-from app.gateway.vision_clef import detect_events_with_clef, probe_clef_health
+from app.gateway.vision_clef import (
+    _clef_url,
+    clef_enabled,
+    detect_events_with_clef,
+    probe_clef_health,
+)
 
 _CLEF_URL = "https://clef.example.test/v1/systemone"
 
@@ -163,3 +168,20 @@ def test_vision_health_prefers_clef_then_vlm(clef, vlm, expected):
             patch("app.gateway.routes_vision.probe_vlm_health", new_callable=AsyncMock, return_value=vlm):
         data = TestClient(app).get("/api/v1/vision/health").json()
     assert (data["available"], data["route"]) == expected
+
+
+@pytest.mark.parametrize(("vision_url", "shared_url", "expected"), [
+    (None, _CLEF_URL, _CLEF_URL),
+    ("https://vision.example.test/v1/decision", _CLEF_URL, "https://vision.example.test/v1/decision"),
+    ("", _CLEF_URL, ""),
+    (None, "", ""),
+])
+def test_vision_uses_the_shared_clef_url_unless_overridden(monkeypatch, vision_url, shared_url, expected):
+    monkeypatch.delenv("VISION_CLEF_URL", raising=False)
+    monkeypatch.setenv("CLEF_URL", shared_url)
+    if vision_url is not None:
+        monkeypatch.setenv("VISION_CLEF_URL", vision_url)
+    cfg = TTSRouterConfig(_env_file=None)
+
+    assert _clef_url(cfg) == expected
+    assert clef_enabled(cfg) is bool(expected)

@@ -654,7 +654,9 @@ SESSION_BACKUP_HOUR=3
 SESSION_BACKUP_KEEP=30
 
 # === 決策供應鏈（部署預設；後台可設定排序並覆寫金鑰） ===
-# Clef 主端點與備援端點固定在程式設定。兩端共用選填的 Clef API key。
+# Clef 主端點由 CLEF_URL 指定（完整網址，路徑為 /v1/decision 或 /v1/systemone），沒設就跳過這一站；
+# 備援端點固定在程式設定。兩端共用選填的 Clef API key。
+# CLEF_URL=
 # CLEF_API_KEY=
 TYPESAFE_API_KEY=
 JEV_BASE_URL=https://api.typesafe.ai
