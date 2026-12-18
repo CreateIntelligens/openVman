@@ -38,6 +38,8 @@ Embedding 使用 `EMBEDDING_SERVICE_TOKEN`，未設定時沿用 `GATEWAY_INTERNA
 
 [現有 edge 設定](../../frontend/admin/nginx/http.d/default.conf)將 embedding 與 VLM 路徑轉發至內部服務，並轉送 Authorization。不要為共用功能另開推論服務的 host port。
 
+主機 nginx 可以設定成內網呼叫 `/api/embedding` 免帶 token，公網照舊要帶，前提與安裝步驟見 [Native nginx 說明](../../infra/nginx/native/README.md#embedding-without-a-token-on-the-lan)。輪替 `EMBEDDING_DEV_BEARER_TOKEN` 時，主機上的 `lan-token.map` 要一起換。
+
 | 用途 | 路徑 |
 |------|------|
 | Embedding 自訂介面 | `POST /api/embedding`，轉發至 `/embed` |

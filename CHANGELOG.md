@@ -2,6 +2,10 @@
 
 ## [2026-12-18]
 
+### Added
+
+- **[2026-12-18]** **內網呼叫 `/api/embedding` 免帶 token**：主機 nginx 依來源 IP 判斷，內網請求沒帶 Authorization 時自動補上，公網照舊要 token，自己帶 token 的請求不受影響；免 token 的請求合計每秒 2 個。設定檔為 [embedding-lan.conf](infra/nginx/native/embedding-lan.conf) 與 [embedding-lan-location.conf](infra/nginx/native/embedding-lan-location.conf)，安裝步驟與前提見 [Native nginx 說明](infra/nginx/native/README.md)。
+
 ### Changed
 
 - **[2026-12-18]** **Clef 主端點改由 `CLEF_URL` 設定**：[供應商目錄](backend/app/auth/model_provider_catalog.py)、[決策路由](brain/api/core/decision_router.py) 與 [鏡頭判讀](backend/app/gateway/vision_clef.py) 不再寫死網址。`CLEF_URL` 填完整網址（`/v1/decision` 或 `/v1/systemone`，可用內網 http），沒設就跳過 Clef 主端點；鏡頭判讀的 `VISION_CLEF_URL` 沒設時沿用 `CLEF_URL`，設成空字串則只用 VLM。Brain 對這一站只檢查網址格式，填錯時只跳過這一站並記警告，其他廠商端點照舊固定。既有部署要在 `.env` 補上 `CLEF_URL`，否則 Clef 這一站會停用。

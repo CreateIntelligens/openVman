@@ -48,6 +48,47 @@ request, and keep the proxied app working under that prefix (relative asset
 URLs). The `$openvman_connection_upgrade` map from this vhost is available for
 WebSocket upgrades.
 
+## Embedding without a token on the LAN
+
+`https://<PUBLIC_DOMAIN>/api/embedding` needs a Bearer token from the internet
+but not from the LAN. The host nginx checks the source address and adds the
+token itself when a LAN request has no `Authorization` header; a request that
+brings its own token is passed through unchanged, so a wrong one still gets 401.
+
+This relies on internet clients reaching this host with their real address.
+Check `access.log` first: LAN users who open the public URL show up as the
+office router, while scanners must show public addresses. If the router rewrites
+internet clients to a LAN address, do not install this.
+
+| File in this directory | Install as |
+| --- | --- |
+| `embedding-lan.conf` | `/etc/nginx/conf.d/01-embedding-lan.conf` |
+| `embedding-lan-location.conf` | `/etc/nginx/openvman-extra/embedding.conf` |
+
+1. Replace the example LAN range and host address in `embedding-lan.conf`. The
+   `01-` prefix matters: the file must load after any `map_hash_bucket_size`
+   setting, or nginx reports that directive as a duplicate.
+2. Write the token to a root-only file, never into the two files above. It holds
+   one line, `"1:" "Bearer <token>";`. Use `EMBEDDING_DEV_BEARER_TOKEN` so it can
+   be revoked without touching production callers, and update this file whenever
+   that token is rotated.
+
+   ```sh
+   sudo install -d -m 0700 /etc/nginx/embedding-secrets
+   sudo install -m 0600 /dev/null /etc/nginx/embedding-secrets/lan-token.map
+   sudoedit /etc/nginx/embedding-secrets/lan-token.map
+   ```
+
+3. Run `sudo nginx -t && sudo systemctl reload nginx`.
+4. Without a token, expect 200 from the LAN and 401 from outside it. Test the
+   outside case from a network that does not leave through the office router.
+
+Tokenless requests share 2 requests per second with a queue of 10, then get 429.
+They go to the Docker edge through the host's LAN address instead of `127.0.0.1`
+because the edge limits by source address; sharing `127.0.0.1` would use up the
+quota of callers that do send a token. To turn this off, delete the two
+installed files and reload nginx.
+
 ## Clef-Flash API domain
 
 In this example, `decision-primary.example.com` points to `203.0.113.10`. The host nginx serves the
