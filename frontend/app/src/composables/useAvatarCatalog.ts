@@ -16,6 +16,7 @@ import {
        DEFAULT_AVATAR_CATALOG_ENDPOINT,
        createLatestRequestGuard,
        parseAvatarCatalog,
+       applyMouthEngines,
        fetchErrorMessage,
        type AvatarCharacter,
 } from './useAvatarCatalogCore'
@@ -63,7 +64,13 @@ export function useAvatarCatalog(options: AvatarCatalogOptions = {}): AvatarCata
                      }
                      const body = await res.json().catch(() => null)
                      if (!guard.isLatest(ticket)) return
-                     characters.value = parseAvatarCatalog(body)
+                     const parsed = parseAvatarCatalog(body)
+                     // 嘴型設定在獨立端點（`GET /api/v1/avatar` 的格式不變）；取不到就全部維持原版。
+                     const engines = await doFetch(`${endpoint.split('?')[0]}/mouth-engines${url.slice(url.indexOf('?') > -1 ? url.indexOf('?') : url.length)}`)
+                            .then((r) => (r.ok ? r.json() : null))
+                            .catch(() => null)
+                     if (!guard.isLatest(ticket)) return
+                     characters.value = applyMouthEngines(parsed, engines)
               } catch (err) {
                      if (guard.isLatest(ticket)) error.value = fetchErrorMessage(err)
               } finally {

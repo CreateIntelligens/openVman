@@ -1,5 +1,6 @@
 import { apiFetch } from '../api/http'
 import { createClientId } from './avatarChatTypes'
+import { activeAvatarVideo } from './activeAvatarVideo'
 
 export type ClientEvent =
   | 'page_open' | 'load_failed' | 'load_retry'
@@ -86,7 +87,7 @@ export function rafFps(): number | null {
 }
 
 export function videoState(): ClientVideoState | null {
-  const video = globalThis.window?.characterVideo
+  const video = activeAvatarVideo()
   if (!video) return null
   return {
     paused: video.paused,

@@ -10,6 +10,7 @@
 |---|---|
 | `01.webm` | VP9、無音軌、25 fps。寬高與 `combined_data` 對應的原始影片一致（例：1014、local_01 為 720×1280，其他多為 1080×1920）。影格數必須等於 `json_data` 的筆數。可帶透明通道（`yuva420p`、WebM `alpha_mode=1`），舞台背景會從人物後方透出；Safari 不支援 VP9 透明，會顯示成黑底，展示機台要用 Chrome 或 Edge |
 | `combined_data.json.gz` | 由素材製作管線產出的資料檔，內含 `json_data`（每格一筆）。`json_data` 筆數＝影片影格數 |
+| `render_data.json.gz`（選用） | 實驗嘴型引擎的資料（`openvman.render.v2`），從人物自己的 `01.webm` 產生。沒有這個檔的人物只能用原版引擎 |
 | `meta.json` | 由 backend 上傳時寫入（`label`、`created_at`、`updated_at`），不要手寫 |
 
 資料夾內不要放其他檔案（備份、`.orig`、暫存）：同一個路由會照人物的權限提供資料夾裡的任何檔案。
@@ -37,6 +38,15 @@
 - 帶 `project_id`：建成該專案的專屬人物，只有能讀該專案的帳號（與綁定該專案的 Embed key）看得到、下載得到；公開的 `GET /api/v1/characters` 不列。
 - 不帶：全域人物，照帳號授權。
 - 不要直接把檔案複製進 `data/avatar/`，也不要改 Auth DB 的 `resources` 來「讓檔案拿得到 200」：前者不會登錄資源，後者會把專案專屬人物變成任何人（含未登入）都能下載。要替換素材就用同一個 `char_id` 與 `project_id` 重新上傳。
+
+## 嘴型引擎（原版／實驗）
+
+每個人物預設用原版引擎。管理者可在後台人物卡片的「嘴型」選單改成「實驗」，改用 `frontend/shared/avatar-engine` 的自產嘴型；沒有 `render_data.json.gz` 時選單停用。
+
+- API：`PUT /api/v1/avatar/{char_id}/mouth-engine`，body `{"engine": "original" | "experimental"}`；權限與改名相同。沒有或驗證不過實驗資料時回 409。兩個狀態欄位 `has_render_data`、`mouth_engine` 由新端點 `GET /api/v1/avatar/mouth-engines`（可帶 `project_id`，可見範圍與人物清單相同）提供；`GET /api/v1/avatar` 與其他既有端點的回應不變。
+- 設定存在人物的 `meta.json`；實驗資料被刪掉時自動回到原版。
+- 只影響 openVman 自己的前台與後台「試用」。嵌入客戶網頁的 SDK 這個階段一律用原版。
+- 有動作素材的人物（例如醫院專案的 hciot-motion）一律用原版。
 
 ## 驗收
 

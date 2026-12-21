@@ -1,4 +1,4 @@
-import type { AvatarCharacter } from "../../api";
+import type { AvatarCharacter, MouthEngine } from "../../api";
 import { ResourceSourceBadge } from "./ResourceSourceBadge";
 import { FileDropField, ScopeField, TextField } from "./UploadFields";
 import {
@@ -40,6 +40,8 @@ type CharactersPanelProps = {
   onTry: (character: AvatarCharacter) => void;
   onRename: (character: AvatarCharacter) => void;
   onDelete: (charId: string) => void;
+  /** 切換嘴型引擎；沒給就不顯示選單。 */
+  onMouthEngineChange?: (character: AvatarCharacter, engine: MouthEngine) => void;
   /** 能上傳、改名、刪除；一般帳號只有清單。 */
   canManage: boolean;
 };
@@ -63,6 +65,7 @@ export default function CharactersPanel({
   onTry,
   onRename,
   onDelete,
+  onMouthEngineChange,
   canManage,
 }: CharactersPanelProps) {
   return (
@@ -188,6 +191,22 @@ export default function CharactersPanel({
                   {" · "}
                   {formatSize(character.size_bytes)}
                 </p>
+                {canManage && onMouthEngineChange && (
+                  <label className="flex flex-wrap items-center gap-2 text-xs text-content-subtle">
+                    嘴型
+                    <select
+                      value={character.mouth_engine ?? "original"}
+                      disabled={!character.has_render_data}
+                      onChange={(event) =>
+                        onMouthEngineChange(character, event.target.value as MouthEngine)}
+                      className="rounded border border-border bg-surface px-1 py-0.5 text-content disabled:opacity-60"
+                    >
+                      <option value="original">原版</option>
+                      <option value="experimental">實驗</option>
+                    </select>
+                    {!character.has_render_data && <span>（還沒有實驗嘴型資料）</span>}
+                  </label>
+                )}
               </div>
               <div className={cardActionsClassName}>
                 <button

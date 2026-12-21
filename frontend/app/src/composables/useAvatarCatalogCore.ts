@@ -18,6 +18,8 @@ export interface AvatarCharacter {
        size_bytes: number
        updated_at: string
        in_project_scope?: boolean
+       /** Set by applyMouthEngines from `GET /api/v1/avatar/mouth-engines`; the catalog list itself never carries it. */
+       mouth_engine?: 'experimental'
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -51,6 +53,21 @@ export function parseAvatarCatalog(body: unknown): AvatarCharacter[] {
        return list
               .map(normalizeCharacter)
               .filter((c): c is AvatarCharacter => c !== null)
+}
+
+/**
+ * Mark the characters an admin switched to the experimental engine.
+ * Reads `GET /api/v1/avatar/mouth-engines` (`{ engines: { [char_id]: { mouth_engine } } }`);
+ * a missing or malformed body leaves every character on the original engine.
+ */
+export function applyMouthEngines(characters: AvatarCharacter[], body: unknown): AvatarCharacter[] {
+       const engines = asRecord(asRecord(body).engines)
+       return characters.map((character) => {
+              const info = asRecord(engines[character.char_id])
+              return info.mouth_engine === 'experimental' && info.has_render_data === true
+                     ? { ...character, mouth_engine: 'experimental' as const }
+                     : character
+       })
 }
 
 /** Build a human-readable error message from an HTTP response or thrown error. */

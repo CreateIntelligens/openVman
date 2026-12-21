@@ -5,12 +5,13 @@
 
 ## 素材包格式
 
-每個角色在 `data/avatar/<char_id>/` 有兩個檔案：
+每個角色在 `data/avatar/<char_id>/` 有兩個檔案，另有一個選用的實驗嘴型資料：
 
 | 檔案 | 內容 |
 |---|---|
 | `01.webm` | VP9、25 fps、無聲；來源有透明通道時輸出 `yuva420p`（WebM `alpha_mode=1`），否則 `yuv420p`。右上角 4×4 像素是幀同步標記，灰階值 `(frame % 7) * 40`，透明素材上也強制不透明，前台 runtime 靠它從畫面反推幀序 |
 | `combined_data.json.gz` | `json_data`：每幀一列，16 個姿態矩陣值接 209 個變形點的 (x, y)，座標在 180 方格內；`combined_data`：Base64(IV ‖ AES-128-CBC(內層 JSON))，內層有共用的臉部模板（465 點）、每幀嘴部裁切框、幀數 |
+| `render_data.json.gz`（選用） | 實驗嘴型引擎用的 `openvman.render.v2`：從產好的 `01.webm` 以 MediaPipe 逐幀追蹤的內外唇環（各 20 點）與裁切框。後台排的轉換工作不產生它（追蹤時間約與整個轉換相當，10 秒影片約多 2 分鐘）；要用實驗嘴型的人物才手動補產生。原版引擎不讀它 |
 
 內層 JSON 的 `uid` 以 `vman_` 開頭。姿態矩陣是模板前 209 點到該幀標準化變形點的最小平方仿射解，
 所以模板不必貼合每個人的臉，矩陣會吸收差異。
@@ -71,6 +72,18 @@ docker compose exec avatar-pipeline \
 
 產出的 `01.webm` 與 `combined_data.json.gz` 複製到 `data/avatar/<char_id>/` 並在後台登錄即可；
 或直接在管理後台「虛擬人 → 從影片或圖片產生人物」上傳，backend 會自動排程與登錄。
+手動執行時加 `--render-data` 會在最後另外產生 `render_data.json.gz`，失敗只記警告；
+轉換工作的輸出目錄有這個檔時，backend 驗證後一併存下。
+
+既有人物要用實驗嘴型，只需從它自己的影片補產生實驗資料，不重寫影片或 `combined_data`：
+
+```bash
+docker compose exec avatar-pipeline \
+  python -m pipeline.video_lips --video /data/avatar/<char_id>/01.webm \
+  --output /data/avatar/<char_id>/render_data.json.gz
+```
+
+產生後到後台人物卡片把「嘴型」切成「實驗」；切換時 backend 會先驗證這個檔。
 
 ## 測試
 

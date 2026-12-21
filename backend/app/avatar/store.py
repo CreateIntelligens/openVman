@@ -3,12 +3,14 @@
 Layout (under base_dir):
     {char_id}/01.webm
     {char_id}/combined_data.json.gz
-    {char_id}/meta.json   -> {"label", "created_at", "updated_at"}
+    {char_id}/render_data.json.gz  -> optional, experimental mouth engine only
+    {char_id}/meta.json   -> {"label", "created_at", "updated_at", "mouth_engine"?}
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -16,11 +18,24 @@ import time
 from pathlib import Path
 from typing import Any
 
+from app.avatar.render_sidecar import (
+    RENDER_FILENAME,
+    RenderDataError,
+    normalize_render_data,
+    write_render_data,
+)
 from app.avatar.validation import InvalidCharId, normalize_char_id
+
+logger = logging.getLogger(__name__)
 
 VIDEO_FILENAME = "01.webm"
 DATA_FILENAME = "combined_data.json.gz"
 META_FILENAME = "meta.json"
+MOUTH_ENGINE_ORIGINAL = "original"
+MOUTH_ENGINE_EXPERIMENTAL = "experimental"
+MOUTH_ENGINES = (MOUTH_ENGINE_ORIGINAL, MOUTH_ENGINE_EXPERIMENTAL)
+# 實驗嘴型資料只是附加檔，上限與 combined_data 同級即可。
+RENDER_DATA_LIMIT = 256 * 1024 * 1024
 
 
 class CharacterExists(ValueError):
@@ -29,6 +44,10 @@ class CharacterExists(ValueError):
 
 class CharacterNotFound(ValueError):
     """char_id 不存在。"""
+
+
+class RenderDataMissing(ValueError):
+    """角色沒有可用的實驗嘴型資料，不能切到實驗引擎。"""
 
 
 def _now() -> str:
@@ -82,6 +101,7 @@ class AvatarStore:
         label: str,
         video_bytes: bytes,
         data_bytes: bytes,
+        render_data_bytes: bytes | None = None,
     ) -> dict[str, Any]:
         cid = normalize_char_id(char_id)
         target = self._dir(cid)
@@ -92,6 +112,8 @@ class AvatarStore:
         try:
             (tmp / VIDEO_FILENAME).write_bytes(video_bytes)
             (tmp / DATA_FILENAME).write_bytes(data_bytes)
+            if render_data_bytes is not None:
+                self._keep_render_data(tmp, cid, render_data_bytes)
             now = _now()
             self._write_meta(
                 tmp,
@@ -135,6 +157,35 @@ class AvatarStore:
         self._write_meta(path, meta)
         return self._summary(path)
 
+    def set_mouth_engine(self, char_id: str, engine: str) -> dict[str, Any]:
+        cid = normalize_char_id(char_id)
+        if engine not in MOUTH_ENGINES:
+            raise ValueError(f"不支援的嘴型引擎：{engine}")
+        path = self._dir(cid)
+        if not path.is_dir():
+            raise CharacterNotFound(f"角色不存在：{cid}")
+        if engine == MOUTH_ENGINE_EXPERIMENTAL:
+            # 產製 CLI 可能直接寫進目錄，所以切換時才是第一次驗證的機會。
+            sidecar = path / RENDER_FILENAME
+            if not sidecar.is_file():
+                raise RenderDataMissing(f"角色沒有實驗嘴型資料：{cid}")
+            try:
+                normalize_render_data(sidecar.read_bytes(), limit=RENDER_DATA_LIMIT)
+            except RenderDataError as exc:
+                raise RenderDataMissing(str(exc)) from exc
+        meta = self._read_meta(path)
+        meta["mouth_engine"] = engine
+        meta["updated_at"] = _now()
+        self._write_meta(path, meta)
+        return self._mouth_info(path)
+
+    def _keep_render_data(self, path: Path, cid: str, data: bytes) -> None:
+        """Store a valid sidecar; an invalid one is dropped, never failing the character."""
+        try:
+            write_render_data(path, normalize_render_data(data, limit=RENDER_DATA_LIMIT))
+        except RenderDataError:
+            logger.warning("avatar_render_data_skipped char_id=%s", cid)
+
     def _summary(self, path: Path) -> dict[str, Any]:
         meta = self._read_meta(path)
         video = path / VIDEO_FILENAME
@@ -150,6 +201,36 @@ class AvatarStore:
             "has_data": data.exists(),
             "size_bytes": size,
             "updated_at": meta.get("updated_at", ""),
+        }
+
+    def mouth_info(self, char_id: str) -> dict[str, Any]:
+        """The extra mouth-engine fields, kept out of the character summary on purpose.
+
+        現有端點的回應格式不能動，所以這兩個欄位只由新端點 `/api/v1/avatar/mouth-engines` 提供。
+        """
+        cid = normalize_char_id(char_id)
+        path = self._dir(cid)
+        if not path.is_dir():
+            raise CharacterNotFound(f"角色不存在：{cid}")
+        return self._mouth_info(path)
+
+    def list_mouth_info(self) -> dict[str, dict[str, Any]]:
+        return {
+            path.name: self._mouth_info(path)
+            for path in sorted(self._base.iterdir())
+            if path.is_dir() and not path.name.startswith(".")
+        }
+
+    def _mouth_info(self, path: Path) -> dict[str, Any]:
+        has_render_data = (path / RENDER_FILENAME).is_file()
+        return {
+            "has_render_data": has_render_data,
+            # 沒有附加檔時一律回原版，避免 meta 留著舊設定卻載不到資料。
+            "mouth_engine": (
+                MOUTH_ENGINE_EXPERIMENTAL
+                if has_render_data and self._read_meta(path).get("mouth_engine") == MOUTH_ENGINE_EXPERIMENTAL
+                else MOUTH_ENGINE_ORIGINAL
+            ),
         }
 
     def _read_meta(self, path: Path) -> dict[str, Any]:

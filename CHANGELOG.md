@@ -6,6 +6,7 @@
 
 - **[2026-12-21]** **展示模式開始畫面加上離開方法的提醒**：[開始畫面](frontend/app/src/components/StartOverlay.vue) 在「點一下開始對話」卡片最下方用小字顯示「按住鎖頭旁的文字 3 秒、輸入密碼，就可以切回一般模式」，現場人員不用再找鎖頭的說明。後台帳號勾選的展示模式解鎖只叫出設定，改顯示「就可以叫出設定」；壓測帳號按住標題沒有作用，不顯示（VH-475）。
 - **[2026-12-21]** **內網呼叫 `/api/embedding` 免帶 token**：主機 nginx 依來源 IP 判斷，內網請求沒帶 Authorization 時自動補上，公網照舊要 token，自己帶 token 的請求不受影響；免 token 的請求合計每秒 2 個。設定檔為 [embedding-lan.conf](infra/nginx/native/embedding-lan.conf) 與 [embedding-lan-location.conf](infra/nginx/native/embedding-lan-location.conf)，安裝步驟與前提見 [Native nginx 說明](infra/nginx/native/README.md)。
+- **[2026-12-21]** **人物嘴型可切換成實驗引擎（預設仍是原版）**：每個人物多一個「嘴型」設定，管理者在後台人物卡片切成「實驗」後，openVman 前台與後台「試用」改用自產嘴型引擎（`frontend/shared/avatar-engine`）；其餘人物、嵌入客戶網頁的 SDK、有動作素材的人物都照舊用原版。實驗引擎只在有人物切到實驗時才下載。實驗引擎需要從人物自己的 `01.webm` 追蹤出的 `render_data.json.gz`：後台轉換工作預設不產生（追蹤約與整個轉換一樣久），要試用的人物用 `python -m pipeline.video_lips` 補產生，或手動轉換時加 `--render-data`。Backend 只新增兩個端點：`GET /api/v1/avatar/mouth-engines`（各人物的嘴型設定）與 `PUT /api/v1/avatar/{char_id}/mouth-engine`（切換；沒有或驗證不過實驗資料時不能切到實驗），既有端點的路徑與回應格式完全不動。切到實驗時前台不改 `window.characterVideo`、並清掉原版影片的來源，原版 runtime 不再在背後空轉（實測說話中主執行緒 720p 由 61% 降到 19%，與只跑實驗引擎相同）。原版 runtime、`combined_data` 產製與既有測試都沒有改動。
 
 ## [2026-12-18]
 

@@ -91,6 +91,13 @@ frontend/admin/public/models/
 # Git worktrees
 .worktree/
 
+# 由 frontend/app/scripts/prepare-avatar-engine.mjs 從 frontend/shared/avatar-engine 產生。
+frontend/app/public/avatar-engine/
+
+# 實驗嘴型模型的明文權重不進公開 repo，只放加密後的 mouth-model.wasm。
+*.onnx
+!frontend/admin/public/vad/*.onnx
+
 # 由 scripts/render-native-nginx.sh 產生，內容依機器而異
 infra/nginx/native/openvman.conf
 

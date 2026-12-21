@@ -62,6 +62,7 @@
               :motion-state="wasm.motionState.value"
               :motion-transitioning="wasm.motionSnapshot.value.transitioning"
               :motion-pending="wasm.motionSnapshot.value.cache?.pending ?? 0"
+              :mouth-engine="wasm.activeEngine.value"
             />
             <TapPrompt
               v-if="mediaPrompt && started && !fatalError"

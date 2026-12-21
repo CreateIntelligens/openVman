@@ -42,6 +42,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--quiet", action="store_true", help="suppress per-frame progress lines",
     )
+    parser.add_argument(
+        "--render-data", action="store_true",
+        help="also track render_data.json.gz for the experimental mouth engine",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -54,12 +58,13 @@ def main(argv: list[str] | None = None) -> int:
             loop_mode=args.loop,
             seam_threshold=args.seam_threshold,
             progress=None if args.quiet else _emit,
+            render_data=args.render_data,
         )
     except (VideoProcessingError, ValueError, FileNotFoundError, RuntimeError) as exc:
         print(json.dumps({"stage": "failed", "error": str(exc)}), flush=True)
         return 1
 
-    print(json.dumps({
+    done = {
         "stage": "done",
         "frame_count": result.frame_count,
         "width": result.width,
@@ -69,7 +74,10 @@ def main(argv: list[str] | None = None) -> int:
         "ping_pong": result.ping_pong,
         "video": str(result.video_path),
         "data": str(result.data_path),
-    }), flush=True)
+    }
+    if args.render_data:
+        done["render_data"] = str(result.render_data_path) if result.render_data_path else None
+    print(json.dumps(done), flush=True)
     return 0
 
 

@@ -27,9 +27,11 @@ from app.auth.resources import (
 from app.auth.runtime import AuthRuntime, get_auth_runtime
 from app.avatar import jobs as avatar_jobs
 from app.avatar.store import (
+    MOUTH_ENGINES,
     AvatarStore,
     CharacterExists,
     CharacterNotFound,
+    RenderDataMissing,
 )
 from app.avatar.validation import (
     InvalidCharId,
@@ -74,6 +76,10 @@ class RenameRequest(BaseModel):
 
 class UpdateLabelRequest(BaseModel):
     label: str = Field(..., min_length=1)
+
+
+class UpdateMouthEngineRequest(BaseModel):
+    engine: str = Field(..., description="original（預設）或 experimental")
 
 
 def _normalize_char_id_or_400(char_id: str) -> str:
@@ -459,6 +465,69 @@ async def update_character_label(
     except CharacterNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"status": "ok", "character": character}
+
+
+def _visible_character_ids(
+    runtime: AuthRuntime, current: CurrentAccount, project_id: str | None,
+) -> set[str]:
+    """Same visibility as `GET /api/v1/avatar`, so this endpoint never shows more."""
+    if project_id:
+        try:
+            resolve_resource(
+                runtime.resources, current.user, ResourceType.PROJECT, project_id,
+                access=ResourceAccess.READ,
+            )
+        except ResourceNotFoundError:
+            raise HTTPException(
+                status_code=404, detail=f"專案不存在或無權限存取：{project_id}",
+            )
+        return {
+            entry.resource_id
+            for entry in effective_project_resources(
+                runtime, current.user, project_id, ResourceType.AVATAR_CHARACTER
+            )
+        }
+    return set(unscoped_resource_sources(runtime, current.user, ResourceType.AVATAR_CHARACTER))
+
+
+@router.get("/api/v1/avatar/mouth-engines", summary="列出各 Avatar 角色的嘴型引擎設定")
+async def list_mouth_engines(
+    project_id: str | None = None,
+    current: CurrentAccount = Depends(get_current_account),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+):
+    """每個看得到的角色用哪個嘴型引擎。
+
+    獨立端點：`GET /api/v1/avatar` 的回應格式不變，舊的呼叫方不受影響。
+    """
+    visible = _visible_character_ids(runtime, current, project_id)
+    return {
+        "engines": {
+            char_id: info
+            for char_id, info in get_store().list_mouth_info().items()
+            if char_id in visible
+        }
+    }
+
+
+@router.put("/api/v1/avatar/{char_id}/mouth-engine", summary="切換 Avatar 角色嘴型引擎")
+async def update_character_mouth_engine(
+    char_id: str,
+    payload: UpdateMouthEngineRequest,
+    _admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+):
+    cid = _normalize_char_id_or_400(char_id)
+    _ensure_may_change_character(runtime, _admin, cid)
+    if payload.engine not in MOUTH_ENGINES:
+        raise HTTPException(status_code=400, detail=f"engine 只能是 {', '.join(MOUTH_ENGINES)}")
+    try:
+        info = get_store().set_mouth_engine(cid, payload.engine)
+    except CharacterNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RenderDataMissing as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"status": "ok", "char_id": cid, **info}
 
 
 @router.post("/api/v1/avatar/{char_id}/rename", summary="重命名 Avatar 角色")

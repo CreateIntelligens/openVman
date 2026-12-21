@@ -12,6 +12,11 @@ A bundle is the pair the avatar runtime loads from ``data/avatar/<id>/``:
   flattened 4×4 pose matrix followed by the 209 warp landmarks (x, y) in
   the 180-square; ``combined_data`` is the AES-128-CBC encrypted inner JSON
   with the face template, per-frame mouth crops and the frame count.
+* ``render_data.json.gz`` — only with ``render_data=True`` (CLI ``--render-data``):
+  input for the experimental mouth engine (``openvman.render.v2``), tracked from
+  the finished ``01.webm``. Off by default because tracking takes about as long
+  again as the bundle; the two files above are produced exactly as before either
+  way, and a failure here leaves the bundle usable with the original engine.
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -51,6 +57,10 @@ from .frames import (
     write_ping_pong,
 )
 from .landmarks import extract_landmarks
+from .video_lips import generate_video_lips, write_video_lips
+
+logger = logging.getLogger(__name__)
+RENDER_DATA_FILENAME = "render_data.json.gz"
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
 FACE_TEMPLATE_PATH = ASSETS_DIR / "face_template.json"
@@ -81,6 +91,8 @@ class BundleResult:
     #: Mean grey difference between the source's first and last frame.
     seam_difference: float = 0.0
     ping_pong: bool = False
+    #: Experimental engine input, or None when not requested or tracking failed.
+    render_data_path: Path | None = None
 
 
 class BundleKeyError(ValueError):
@@ -232,6 +244,7 @@ def build_bundle(
     loop_mode: str = "auto",
     seam_threshold: float = LOOP_SEAM_THRESHOLD,
     progress: StageCallback | None = None,
+    render_data: bool = False,
 ) -> BundleResult:
     input_video = Path(input_video)
     output_dir = Path(output_dir)
@@ -308,6 +321,10 @@ def build_bundle(
             json.dump(outer, handle, separators=(",", ":"))
         shutil.move(tmp_data, data_path)
 
+    render_data_path = (
+        write_render_sidecar(video_path, output_dir, report) if render_data else None
+    )
+
     return BundleResult(
         video_path=video_path,
         data_path=data_path,
@@ -317,4 +334,30 @@ def build_bundle(
         has_alpha=info.has_alpha,
         seam_difference=round(seam, 2),
         ping_pong=ping_pong,
+        render_data_path=render_data_path,
     )
+
+
+def write_render_sidecar(
+    video_path: Path,
+    output_dir: Path,
+    report: Callable[..., None] | None = None,
+) -> Path | None:
+    """Track the finished video for the experimental engine, without failing the bundle.
+
+    It reads only ``01.webm``, after the original outputs are written, so the
+    original engine's files are byte-identical whether or not this succeeds.
+    """
+    output = Path(output_dir) / RENDER_DATA_FILENAME
+    try:
+        if report:
+            report("render_data")
+        payload = generate_video_lips(
+            video_path,
+            progress=(lambda done: report("render_data", done, 0)) if report else None,
+        )
+        return write_video_lips(output, payload)
+    except Exception:  # noqa: BLE001 - 實驗引擎的資料失敗不能拖垮原版人物
+        logger.warning("render_data sidecar skipped for %s", video_path, exc_info=True)
+        output.unlink(missing_ok=True)
+        return None
