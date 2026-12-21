@@ -182,6 +182,7 @@
       v-if="!started"
       :title="stageTitle"
       :can-speak="activeAsr.isSupported.value"
+      :unlock-hint="startUnlockHint"
       @start="handleVisitorStart"
       @unlock-request="!visitor.loadtest.value && (showUnlock = true)"
     />
@@ -340,6 +341,14 @@ const stageTitle = computed(() => {
 });
 // 只有訪客模式要先點一下：瀏覽器沒被點過不肯出聲，來賓也需要一個明確的開始。
 const started = ref(!visitor.kiosk.value);
+// 開始畫面告訴現場人員怎麼離開展示模式。後台帳號勾選的關不掉，解鎖只叫出設定；
+// 壓測帳號按住標題沒有作用，就不顯示。
+const startUnlockHint = computed(() => {
+  if (visitor.loadtest.value) return "";
+  return visitor.kioskSource.value === "account"
+    ? "按住鎖頭旁的文字 3 秒、輸入密碼，就可以叫出設定"
+    : "按住鎖頭旁的文字 3 秒、輸入密碼，就可以切回一般模式";
+});
 // 指定了語言才播開場白：人物就緒（訪客模式還要點過開始）後播一次，語言或人設換了再播一次。
 const greeting = useAvatarGreeting({
   current: () => {
