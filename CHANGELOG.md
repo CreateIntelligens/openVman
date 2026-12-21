@@ -5,6 +5,7 @@
 ### Added
 
 - **[2026-12-21]** **展示模式開始畫面加上離開方法的提醒**：[開始畫面](frontend/app/src/components/StartOverlay.vue) 在「點一下開始對話」卡片最下方用小字顯示「按住鎖頭旁的文字 3 秒、輸入密碼，就可以切回一般模式」，現場人員不用再找鎖頭的說明。後台帳號勾選的展示模式解鎖只叫出設定，改顯示「就可以叫出設定」；壓測帳號按住標題沒有作用，不顯示（VH-475）。
+- **[2026-12-21]** **內網呼叫 `/api/embedding` 免帶 token**：主機 nginx 依來源 IP 判斷，內網請求沒帶 Authorization 時自動補上，公網照舊要 token，自己帶 token 的請求不受影響；免 token 的請求合計每秒 2 個。設定檔為 [embedding-lan.conf](infra/nginx/native/embedding-lan.conf) 與 [embedding-lan-location.conf](infra/nginx/native/embedding-lan-location.conf)，安裝步驟與前提見 [Native nginx 說明](infra/nginx/native/README.md)。
 
 ## [2026-12-18]
 
