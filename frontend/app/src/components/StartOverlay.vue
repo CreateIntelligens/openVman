@@ -6,6 +6,8 @@ defineProps<{
   title: string
   /** 能收音才提示「直接說話」，不然只說可以打字。 */
   canSpeak: boolean
+  /** 給現場人員的解鎖說明，空字串就不顯示（壓測帳號按住也解不開）。 */
+  unlockHint: string
 }>()
 
 const emit = defineEmits<{
@@ -44,6 +46,7 @@ function handleClick(): void {
       <span class="start-overlay__hint">
         {{ canSpeak ? "點完就可以直接說話，也可以打字問我" : "點完就可以打字問我" }}
       </span>
+      <span v-if="unlockHint" class="start-overlay__unlock-hint">{{ unlockHint }}</span>
     </span>
   </button>
 </template>
@@ -110,6 +113,13 @@ function handleClick(): void {
 .start-overlay__hint {
   color: var(--text-soft);
   font-size: 0.95rem;
+}
+
+.start-overlay__unlock-hint {
+  margin-top: 0.5rem;
+  color: var(--text-soft);
+  font-size: 0.8rem;
+  opacity: 0.85;
 }
 
 .start-overlay:focus-visible .start-overlay__cta {

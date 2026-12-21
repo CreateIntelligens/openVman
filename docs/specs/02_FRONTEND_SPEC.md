@@ -376,7 +376,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 `useVisitorMode` 整頁共用。帳號的 `kiosk`（後台勾選，前台關不掉）、網址的 `?kiosk=1`，或 localStorage `openvman.kiosk` 的舊紀錄任一成立即生效。網址參數優先：`?kiosk=1` 只在網址帶著時生效、不寫入 localStorage；控制列的「展示模式」鈕也是以 `history.replaceState` 把目前網址換成帶 `?kiosk=1` 的（換不了才退回寫 localStorage）；`?kiosk=0` 關閉並清掉 localStorage。2026-12-14 以前 `?kiosk=1` 與設定裡的切換會寫入 localStorage，那些紀錄照樣生效，解鎖一次才清掉。展示模式下標題旁（控制列與開始畫面）顯示鎖頭；一般模式控制列顯示「展示模式」鈕，第一次按先說明怎麼回來，再按「確定切換」才生效（帳號固定或壓測時不顯示）：
 
 * 藏起設定鈕、帳號與登出。長按標題 3 秒開 `UnlockDialog`，以 `POST /api/v1/auth/verify-password` 核對目前帳號密碼；密碼錯回 400（401 會被當成登入過期而登出機台）。裝置上開啟的訪客模式解鎖後直接結束，並以 `history.replaceState` 拿掉網址上的 `kiosk` 參數，重新整理不會回到展示模式；帳號的 `kiosk` 只暫時叫出設定與登出，重新整理後又藏起來。
-* `StartOverlay` 先要來賓點一下。前台在該次手勢內嘗試播放影片並啟用 AudioContext，接著建立連線，能收音時啟動麥克風。非訪客模式不顯示。
+* `StartOverlay` 先要來賓點一下。卡片最下方用小字提醒現場人員：「按住鎖頭旁的文字 3 秒、輸入密碼，就可以切回一般模式」（後台帳號勾選的展示模式改為「就可以叫出設定」，壓測帳號不顯示）。前台在該次手勢內嘗試播放影片並啟用 AudioContext，接著建立連線，能收音時啟動麥克風。非訪客模式不顯示。
 * `useIdleReset`：虛擬人沒在回答，且 2 分鐘沒有點擊、按鍵、觸控、新訊息或辨識活動時，關麥克風、`resetForNextVisitor()`（停止回答、斷線、清空訊息）並回到開始畫面。
 
 #### 11.5 設定視窗
