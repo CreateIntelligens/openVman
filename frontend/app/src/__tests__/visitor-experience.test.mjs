@@ -239,6 +239,15 @@ test("a locked kiosk shows a lock beside the title on both screens", () => {
   assert.match(read("../components/StartOverlay.vue"), /start-overlay__lock[\s\S]*?按住標題 3 秒解鎖/);
 });
 
+test("the start screen tells staff how to leave kiosk mode", () => {
+  const overlay = read("../components/StartOverlay.vue");
+  assert.match(overlay, /<span v-if="unlockHint" class="start-overlay__unlock-hint">\{\{ unlockHint \}\}<\/span>/);
+  assert.match(app, /<StartOverlay[^>]*:unlock-hint="startUnlockHint"/);
+  assert.match(app, /if \(visitor\.loadtest\.value\) return "";/);
+  assert.match(app, /按住鎖頭旁的文字 3 秒、輸入密碼，就可以切回一般模式/);
+  assert.match(app, /kioskSource\.value === "account"[\s\S]*?就可以叫出設定/);
+});
+
 test("unlocking a device kiosk ends kiosk mode for good", async () => {
   const { visitor, storage } = await visitorMode();
   assert.equal(visitor.kiosk.value, true);
