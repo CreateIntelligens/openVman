@@ -6,6 +6,8 @@ import ConfirmModal from "../components/ConfirmModal";
 import ProjectFeaturesDialog, { PROJECT_FEATURE_OPTIONS } from "../components/projects/ProjectFeaturesDialog";
 import ProjectGeminiCredentialDialog from "../components/projects/ProjectGeminiCredentialDialog";
 import ProjectPolicyDialog from "../components/projects/ProjectPolicyDialog";
+import TrialProjectsPanel from "../components/projects/TrialProjectsPanel";
+import SegmentedControl from "../components/SegmentedControl";
 import StatusAlert from "../components/StatusAlert";
 import VendorNameDialog from "../components/VendorNameDialog";
 import { useAuth } from "../context/AuthContext";
@@ -31,14 +33,18 @@ export default function Projects() {
     newProjectFeatures,
     newProjectLabel,
     newProjectVendor,
-    projects,
+    projects: allProjects,
+    refreshProjectList,
     setDeleteTargetId,
     setNewProjectFeatures,
     setNewProjectLabel,
     setNewProjectVendor,
+    setProjectId,
     setStatus,
     status,
   } = useProjectsAdmin();
+  const [view, setView] = useState<"projects" | "trials">("projects");
+  const projects = allProjects.filter((project) => !project.trial);
   const [policyTarget, setPolicyTarget] = useState<ProjectSummary | null>(null);
   const [geminiTarget, setGeminiTarget] = useState<ProjectSummary | null>(null);
   const [vendorTarget, setVendorTarget] = useState<ProjectSummary | null>(null);
@@ -143,23 +149,41 @@ export default function Projects() {
 
         {/* Project list */}
         <section className="rounded-3xl border border-border bg-surface dark:bg-surface-sunken/40 p-6 shadow-sm dark:shadow-none transition-all">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-[0.3em] text-content-subtle">
                 全部專案
               </p>
               <h3 className="card-title mt-2">專案列表</h3>
             </div>
-            <button
+            {canManageProjects && (
+              <SegmentedControl
+                label="專案類型"
+                options={[
+                  { id: "projects", label: "一般專案" },
+                  { id: "trials", label: "官網試用" },
+                ]}
+                value={view}
+                onChange={setView}
+              />
+            )}
+            {view === "projects" && <button
               onClick={() => void loadProjects()}
               disabled={loading}
               className="shrink-0 whitespace-nowrap rounded-lg border border-border px-4 py-2 text-xs text-content-muted hover:bg-surface-raised dark:hover:bg-surface-overlay hover:border-border-strong hover:text-content transition-all shadow-sm dark:shadow-none disabled:opacity-50"
             >
               {loading ? "載入中…" : "重新整理"}
-            </button>
+            </button>}
           </div>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {view === "trials" ? (
+            <div className="mt-6">
+              <TrialProjectsPanel
+                onDeleted={() => void refreshProjectList()}
+                onOpenProject={setProjectId}
+              />
+            </div>
+          ) : <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {projects.map((project) => (
               <div
                 key={project.project_id}
@@ -248,7 +272,7 @@ export default function Projects() {
                   : "目前沒有已授權的專案。"}
               </p>
             )}
-          </div>
+          </div>}
         </section>
       </div>
 

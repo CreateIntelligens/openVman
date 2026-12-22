@@ -1,0 +1,390 @@
+"""Website trial: the website server creates one, the visitor's browser uses it, admins clean up.
+
+對外契約在 contracts/schemas/http/v1/trial-*.schema.json，流程說明見
+docs/guides/website-trial.md。錯誤一律是 ``{"code", "detail"}``。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hmac
+import logging
+from collections.abc import Awaitable, Callable
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from starlette.datastructures import UploadFile as StarletteUploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.auth.client_ip import client_ip, rate_limit_ip
+from app.auth.dependencies import CurrentAccount, get_current_account, require_admin
+from app.auth.embed_keys_repository import TAIPEI_TZ, taipei_day
+from app.auth.models import ResourceType
+from app.auth.resources import resolve_admin_scope
+from app.auth.runtime import AuthRuntime, get_auth_runtime
+from app.auth.settings_repository import TRIAL_CLOSED, TRIAL_OPEN, TRIAL_OPEN_KEY
+from app.config import TTSRouterConfig
+from app.utils.upload import UploadTooLargeError, read_upload_limited
+
+from . import service
+from .documents import TRIAL_SUFFIXES, check_file, clean_filename
+from .errors import CREATE_PATH, DOCUMENT_PATH, STATUS_PATH, TrialError, error_message
+from .repository import TrialSession, upload_refusal
+
+logger = logging.getLogger("backend.trial")
+_NO_STORE = {"Cache-Control": "no-store"}
+_CREATE_BODY_MAX_BYTES = 16 * 1024
+
+
+class _TrialRoute(APIRoute):
+    """Answer every error of the public trial routes as ``{"code", "detail"}``."""
+
+    def get_route_handler(self) -> Callable[[Request], Awaitable[Response]]:
+        handler = super().get_route_handler()
+
+        async def handle(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except TrialError as exc:
+                error = exc
+            except (RequestValidationError, ValidationError):
+                error = TrialError("INVALID_INPUT")
+            return JSONResponse(
+                error.body(), status_code=error.status_code,
+                headers={**_NO_STORE, **(error.headers or {})},
+            )
+
+        return handle
+
+
+public_router = APIRouter(route_class=_TrialRoute, tags=["Website trial"])
+admin_router = APIRouter(prefix="/api/v1/trial-projects", tags=["Website trial"])
+
+
+class _StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class TrialErrorBody(BaseModel):
+    code: str = Field(description="固定的錯誤代碼，只加不改")
+    detail: str = Field(description="可以直接顯示給訪客的中文說明")
+
+
+class CreateTrialRequest(_StrictModel):
+    company: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=254)
+    phone: str = Field(min_length=6, max_length=50)
+    client_ip: str = Field(max_length=64, description="訪客的 IP，由官網伺服器填")
+
+
+class UploadRule(BaseModel):
+    allowed: bool
+    max_bytes: int
+    extensions: list[str]
+
+
+class CreateTrialResponse(BaseModel):
+    trial_id: str
+    resumed: bool = Field(description="同一位訪客在期限內回來時為 true，拿到的是原本的金鑰")
+    embed_key: str
+    character_id: str
+    state: str
+    expires_at: str
+    upload: UploadRule
+
+
+class UploadStatus(UploadRule):
+    filename: str | None
+    error_code: str | None
+    error: str | None = Field(description="上次處理失敗的原因，可以直接顯示")
+
+
+class TrialStatus(BaseModel):
+    state: str = Field(description="default、processing、ready 或 failed")
+    expires_at: str
+    upload: UploadStatus
+
+
+class DocumentAccepted(BaseModel):
+    state: str
+
+
+def _errors(*codes: int) -> dict[int | str, dict[str, Any]]:
+    return {code: {"model": TrialErrorBody} for code in codes}
+
+
+def _local_time(value: str) -> str:
+    return datetime.fromisoformat(value).astimezone(TAIPEI_TZ).isoformat(timespec="seconds")
+
+
+def _upload_rule(cfg: TTSRouterConfig, trial: TrialSession) -> dict[str, Any]:
+    return {
+        "allowed": trial.upload_allowed(cfg.trial_upload_max_attempts),
+        "max_bytes": cfg.trial_upload_max_bytes,
+        "extensions": list(TRIAL_SUFFIXES),
+    }
+
+
+# ── 官網伺服器 ─────────────────────────────────────────────
+
+def _require_service_secret(request: Request, runtime: AuthRuntime) -> None:
+    source = rate_limit_ip(client_ip(request))
+    wait = runtime.trial_secret_failures.retry_after(source)
+    if wait:
+        raise TrialError("RATE_LIMITED", retry_after=wait)
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    expected = runtime.config.trial_service_secret
+    if (
+        not expected
+        or scheme.casefold() != "bearer"
+        or not hmac.compare_digest(token.strip().encode(), expected.encode())
+    ):
+        runtime.trial_secret_failures.record_failure(source)
+        raise TrialError("SERVICE_UNAUTHORIZED")
+
+
+async def _limited_json(request: Request) -> bytes:
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > _CREATE_BODY_MAX_BYTES:
+            raise TrialError("INVALID_INPUT")
+    return body
+
+
+@public_router.post(
+    CREATE_PATH,
+    response_model=CreateTrialResponse,
+    status_code=201,
+    responses={
+        200: {"model": CreateTrialResponse, "description": "同一位訪客在期限內回來"},
+        **_errors(400, 401, 409, 410, 429, 503),
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": CreateTrialRequest.model_json_schema()}},
+        },
+    },
+    summary="建立試用（官網伺服器呼叫）",
+)
+async def create_trial(
+    request: Request, runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> JSONResponse:
+    """`Authorization: Bearer <TRIAL_SERVICE_SECRET>`；密鑰只放官網伺服器端。"""
+    # 密鑰先驗、body 後讀：沒有密鑰的人送再大的內容也不會被讀進來。
+    await asyncio.to_thread(_require_service_secret, request, runtime)
+    if not await asyncio.to_thread(service.is_open, runtime):
+        raise TrialError("TRIAL_CLOSED")
+    payload = CreateTrialRequest.model_validate_json(await _limited_json(request))
+    created = await service.create_trial(
+        runtime, company=payload.company, email=payload.email,
+        phone=payload.phone, client_ip=payload.client_ip,
+    )
+    trial = created.trial
+    return JSONResponse(
+        {
+            "trial_id": trial.id,
+            "resumed": created.resumed,
+            "embed_key": trial.key_id,
+            "character_id": runtime.config.trial_character_id,
+            "state": trial.state,
+            "expires_at": _local_time(trial.expires_at),
+            "upload": _upload_rule(runtime.config, trial),
+        },
+        status_code=200 if created.resumed else 201,
+        headers=_NO_STORE,
+    )
+
+
+# ── 訪客的瀏覽器（X-Embed-Key；身分、來源、到期與頻率由 middleware 先擋）──────────
+
+async def _current_trial(
+    current: CurrentAccount = Depends(get_current_account),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> TrialSession:
+    if current.embed_key is None or not current.embed_key.is_trial:
+        raise TrialError("NOT_A_TRIAL")
+    trial = await asyncio.to_thread(
+        runtime.trials.by_key, current.embed_key.key_id, service.now_utc(),
+    )
+    if trial is None:
+        raise TrialError("INVALID_KEY")
+    return trial
+
+
+@public_router.get(
+    STATUS_PATH,
+    response_model=TrialStatus,
+    responses=_errors(401, 403, 410, 429, 503),
+    summary="查詢試用狀態",
+)
+async def get_trial(
+    response: Response,
+    trial: TrialSession = Depends(_current_trial),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> TrialStatus:
+    response.headers.update(_NO_STORE)
+    return TrialStatus(
+        state=trial.state,
+        expires_at=_local_time(trial.expires_at),
+        upload=UploadStatus(
+            **_upload_rule(runtime.config, trial),
+            filename=trial.upload_filename,
+            error_code=trial.upload_error,
+            error=error_message(trial.upload_error) if trial.upload_error else None,
+        ),
+    )
+
+
+@public_router.post(
+    DOCUMENT_PATH,
+    response_model=DocumentAccepted,
+    status_code=202,
+    responses=_errors(400, 401, 403, 409, 410, 413, 415, 422, 429, 503),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"multipart/form-data": {"schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {"file": {"type": "string", "format": "binary"}},
+            }}},
+        },
+    },
+    summary="上傳試用文件（一次一份）",
+)
+async def upload_document(
+    request: Request,
+    response: Response,
+    trial: TrialSession = Depends(_current_trial),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> DocumentAccepted:
+    response.headers.update(_NO_STORE)
+    cfg = runtime.config
+    if not trial.upload_allowed(cfg.trial_upload_max_attempts):
+        raise upload_refusal(trial, service.now_utc(), cfg.trial_upload_max_attempts)
+    filename, content = await _read_document(request, cfg.trial_upload_max_bytes)
+    suffix = await asyncio.to_thread(check_file, filename, content)
+    await service.accept_document(
+        runtime, trial, filename=filename, suffix=suffix, content=content,
+    )
+    return DocumentAccepted(state="processing")
+
+
+async def _read_document(request: Request, max_bytes: int) -> tuple[str, bytes]:
+    try:
+        # 整份請求的大小已由 body 上限的 middleware 擋住，這裡再精確算檔案本身。
+        async with request.form(max_files=1, max_fields=5) as form:
+            upload = form.get("file")
+            if not isinstance(upload, (UploadFile, StarletteUploadFile)) or not upload.filename:
+                raise TrialError("INVALID_INPUT", "請選擇一個檔案。")
+            return clean_filename(upload.filename), await read_upload_limited(
+                upload, max_bytes=max_bytes,
+            )
+    except UploadTooLargeError as exc:
+        raise TrialError("FILE_TOO_LARGE", str(exc)) from exc
+    except TrialError:
+        raise
+    except StarletteHTTPException as exc:
+        # 解析不了的 multipart、一次多個檔案。
+        raise TrialError("INVALID_INPUT", "一次只能上傳一個檔案。") from exc
+
+
+# ── 後台 ──────────────────────────────────────────────────
+
+class TrialSettingsRequest(_StrictModel):
+    open: bool
+
+
+class DeleteTrialsRequest(_StrictModel):
+    trial_ids: list[str] = Field(min_length=1, max_length=50)
+
+
+def _visible(
+    runtime: AuthRuntime, admin: CurrentAccount, trials: list[TrialSession],
+) -> list[TrialSession]:
+    scope = resolve_admin_scope(admin.user, runtime.admin_scopes)
+    if not scope.scoped:
+        return trials
+    return [
+        trial for trial in trials
+        if trial.project_id and scope.allows(ResourceType.PROJECT, trial.project_id)
+    ]
+
+
+@admin_router.get("", summary="列出官網試用專案")
+def list_trials(
+    response: Response,
+    admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> dict[str, Any]:
+    response.headers.update(_NO_STORE)
+    now = service.now_utc()
+    cfg = runtime.config
+    return {
+        "configured": service.is_configured(cfg),
+        "open": runtime.settings.get(TRIAL_OPEN_KEY) != TRIAL_CLOSED,
+        "created_today": runtime.trials.created_on(taipei_day(now)),
+        "daily_limit": cfg.trial_daily_limit,
+        "trials": [
+            {
+                "trial_id": trial.id,
+                "company": trial.company,
+                "project_id": trial.project_id,
+                "project_name": trial.project_name,
+                "state": trial.state,
+                "expired": trial.is_expired(now),
+                "upload_filename": trial.upload_filename,
+                "created_at": trial.created_at,
+                "expires_at": trial.expires_at,
+            }
+            for trial in _visible(runtime, admin, runtime.trials.list_all(now))
+        ],
+    }
+
+
+@admin_router.put("/settings", summary="開放或關閉官網試用")
+def put_trial_settings(
+    body: TrialSettingsRequest,
+    admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> dict[str, bool]:
+    """關閉後立刻生效：不能建立新的，已經發出去的試用金鑰也暫停使用。"""
+    if resolve_admin_scope(admin.user, runtime.admin_scopes).scoped:
+        raise HTTPException(status_code=403, detail="受限管理員不能更改全站設定")
+    runtime.settings.set(
+        TRIAL_OPEN_KEY, TRIAL_OPEN if body.open else TRIAL_CLOSED, actor_id=admin.user.id,
+    )
+    return {"open": body.open}
+
+
+@admin_router.post("/delete", summary="批次刪除官網試用專案")
+async def delete_trials(
+    body: DeleteTrialsRequest,
+    admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> dict[str, list[dict[str, str]]]:
+    """逐筆刪除並停用金鑰；每筆各自回報 ``deleted``、``busy``（處理中）、``failed`` 或 ``not_found``。"""
+    visible = {
+        trial.id for trial in _visible(
+            runtime, admin,
+            await asyncio.to_thread(runtime.trials.list_all, service.now_utc()),
+        )
+    }
+    results = []
+    for trial_id in dict.fromkeys(body.trial_ids):
+        outcome = (
+            await service.delete_trial(runtime, trial_id) if trial_id in visible else "not_found"
+        )
+        results.append({"trial_id": trial_id, "result": outcome})
+    logger.info(
+        "trial_batch_delete by=%s deleted=%d total=%d", admin.user.id,
+        sum(item["result"] == "deleted" for item in results), len(results),
+    )
+    return {"results": results}

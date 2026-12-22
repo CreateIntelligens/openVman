@@ -10,6 +10,8 @@ export interface ProjectSummary {
   can_edit_features?: boolean;
   /** 部署的預設專案（DEFAULT_PROJECT_ID）；沒帶專案的請求落在這裡。 */
   is_default?: boolean;
+  /** 官網訪客的試用專案；在專案管理的「官網試用」分頁處理，一般清單不列。 */
+  trial?: boolean;
 }
 
 export interface ProjectsResponse {

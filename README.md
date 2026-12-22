@@ -70,7 +70,7 @@ Clef-Flash 決策 API 使用獨立網域 `https://decision-primary.example.com`�
 | 角色 | 角色管理 | 人設。預設「表格」模式依欄位填寫角色設定、回應風格、角色與任務與回覆字數，寫回 `SOUL.md`、`AGENTS.md` 的固定標題；下方灰底區是專案的保護規則。內部帳號可切到「原始文件」直接編輯四份文件，有「改其他設定」的才能改保護規則。兩種模式存檔都會檢查版本，別的分頁或帳號先存過就拒絕並保留草稿 |
 | | 虛擬人（`/admin/avatar`） | 2D 角色（可直接上傳素材包，或上傳說話影片、人像圖交給 `avatar-pipeline` 轉換、轉完自動建成角色）、背景 |
 | | 工具與技能 | Brain 工具與 skills 狀態 |
-| 系統 | 專案與權限（`/admin/access`） | 分頁：專案（建立專案、設定所屬廠商）；帳號（正式帳號列表可搜尋、建立管理員時可一併設登入預設值與資源上限、臨時帳號批次、資源與引擎授權（人物依擁有的專案、聲音依引擎分區段，可收合、整段勾選、搜尋與只看已選；管理員帳號會標明不受清單限制；未儲存就切換帳號或收合面板會先提示，搜尋時編輯中的那一列保留；管理員的資源上限也含語音辨識引擎）、展示機台旗標）；側欄切回任一頁都回到上次停的子分頁；API 金鑰（`/admin/access/api-keys`，可獨立設定期限、撤銷與查使用紀錄）；權限圖譜（`/admin/access/graph`，唯讀的帳號 ↔ 專案授權網路圖，可疊加人物、聲音、辨識引擎與臨時帳號圖層，並依專案、資源、角色、帳號類型與連線種類篩選）；網站嵌入金鑰（外部網站嵌入虛擬人用的金鑰）。內部一般帳號可看專案及自己的既有金鑰，廠商從四頁共用的專案選單切換已授權專案 |
+| 系統 | 專案與權限（`/admin/access`） | 分頁：專案（建立專案、設定所屬廠商；「官網試用」可開關試用、整批刪除到期的試用專案）；帳號（正式帳號列表可搜尋、建立管理員時可一併設登入預設值與資源上限、臨時帳號批次、資源與引擎授權（人物依擁有的專案、聲音依引擎分區段，可收合、整段勾選、搜尋與只看已選；管理員帳號會標明不受清單限制；未儲存就切換帳號或收合面板會先提示，搜尋時編輯中的那一列保留；管理員的資源上限也含語音辨識引擎）、展示機台旗標）；側欄切回任一頁都回到上次停的子分頁；API 金鑰（`/admin/access/api-keys`，可獨立設定期限、撤銷與查使用紀錄）；權限圖譜（`/admin/access/graph`，唯讀的帳號 ↔ 專案授權網路圖，可疊加人物、聲音、辨識引擎與臨時帳號圖層，並依專案、資源、角色、帳號類型與連線種類篩選）；網站嵌入金鑰（外部網站嵌入虛擬人用的金鑰）。內部一般帳號可看專案及自己的既有金鑰，廠商從四頁共用的專案選單切換已授權專案 |
 | | 模型供應商 | 全站模型順序、金鑰與 Gemini 語音路線，僅 ROOT |
 | | 用量 | 依帳號、專案、session 彙總的模型與 token 用量 |
 | | 系統狀態（`/admin/system`） | 分頁：健康（服務健康檢查）、監控（Grafana 儀表板，`/admin/system/monitoring`） |
@@ -134,6 +134,8 @@ TTS、批次 ASR 與 Brain proxy 的每個外部節點都有連線上限（預�
 
 第三方網站以 Avatar JavaScript SDK（`frontend/avatar-sdk/`，發布於 `/static/sdk/openvman-avatar-sdk.js`）搭配 Embed 金鑰載入角色，以 `playAudio()` 或 `pushPcm()` 提供自己的音訊驅動對嘴，或以 `ask(text)` 走對話模式：經 `POST /api/v1/chat/stream` 逐句取得回答，回答結束後以 `POST /api/v1/tts/stream` 整段合成並播放。整合方式見 [Avatar 外部整合指南](docs/guides/avatar-embed/README.md)。
 
+官網訪客可以不登入試用：官網伺服器以 `POST /api/v1/trials` 為每位訪客建立專案與會到期的前台金鑰，訪客上傳一份 `.doc`、`.docx` 或 `.md` 後，回答改依該文件。預設關閉，串接、設定與清理見 [官網虛擬人試用](docs/guides/website-trial.md)。
+
 動作切換技術預覽位於 `/experiments/avatar-motion/`，以 HCIOT 四段素材與專屬逐幀對嘴資料切換待機、思考、說話、比心與道別，沿用同一個 SDK 與預載快取，不影響正式對話流程。正式 Vman 另提供限定兩個醫院專案使用的 `HCIOT 醫院動作試用` 人物，依思考與實際播放狀態換動作。素材準備、安裝、還原與 E2E 見 [角色動作測試頁](docs/guides/avatar-motion-lab.md)。
 
 同一個 edge nginx 也以 Bearer token 對其他 stack 提供 Embedding 端點（`/api/embedding`、OpenAI 相容的 `/api/embedding/v1/embeddings`），設定見 [GPU 服務共用指南](docs/operations/gpu-service-sharing.md)。
@@ -155,6 +157,7 @@ cp .env.example .env
 | 安全 | `GATEWAY_INTERNAL_TOKEN`、`SESSION_JWT_SECRET`、`AUTH_TEMPORARY_PASSWORD_SECRET`、`MODEL_PROVIDER_ENCRYPTION_SECRET`、`GRAFANA_PASSWORD` |
 | Brain 分流 | `BRAIN_CHAT_URL`、`BRAIN_WORKERS`（Compose 預設 16）、`BRAIN_THREAD_POOL_SIZE`（預設 0） |
 | Backend process 數 | `BACKEND_WORKERS`（Compose 預設 4） |
+| 官網試用 | `TRIAL_ENABLED`、`TRIAL_SERVICE_SECRET`、`TRIAL_CONTACT_HASH_SECRET`、`TRIAL_DEFAULT_PROJECT_ID`、`TRIAL_ALLOWED_ORIGINS`（預設關閉） |
 | LLM | `LLM_PROVIDER`、`LLM_MODEL`、`LLM_FALLBACK_CHAIN`、`GEMINI_API_KEY` 及各供應商金鑰 |
 | 語音 | 見上方語音引擎表 |
 

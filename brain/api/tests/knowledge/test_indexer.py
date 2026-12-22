@@ -878,6 +878,35 @@ def test_document_with_chunks_is_not_wiped_at_checkpoint(monkeypatch, tmp_path):
     table.delete.assert_not_called()
 
 
+def test_checkpoint_records_the_version_that_was_indexed(monkeypatch, tmp_path):
+    # 算向量時檔案被換掉：記成新檔的指紋，下次重建就會跳過，舊內容永遠留在知識庫。
+    sink, _, workspace = _stale_chunk_sink(monkeypatch, tmp_path)
+    doc = workspace / "doc.md"
+    doc.write_text("new version", encoding="utf-8")
+    sink.flush([{
+        "path": "doc.md", "chunk_id": "doc.md::0",
+        "metadata": json.dumps({"fingerprint": "old-version"}),
+    }])
+    sink.commit_checkpoint([doc])
+    sink._store.commit.assert_called_once_with({"doc.md": "old-version"})
+
+
+def test_document_deleted_while_indexing_leaves_no_chunks(monkeypatch, tmp_path):
+    sink, table, workspace = _stale_chunk_sink(monkeypatch, tmp_path)
+    sink._store.load.return_value = {"gone.md": "earlier-version", "kept.md": "1"}
+    saved = []
+    monkeypatch.setitem(
+        type(sink).commit_checkpoint.__globals__,
+        "_save_index_state", lambda documents, project_id: saved.append((documents, project_id)),
+    )
+    sink.flush([{"path": "gone.md", "chunk_id": "gone.md::0"}])
+    table.delete.reset_mock()
+    sink.commit_checkpoint([workspace / "gone.md"])
+    table.delete.assert_called_once_with("path = 'gone.md'")
+    # 連上一版的指紋一起忘掉，原樣放回來才會重新索引。
+    assert saved == [({"kept.md": "1"}, "p")]
+
+
 def test_q_a_style_answer_keeps_per_line_formatting_with_and_without_metadata(monkeypatch, tmp_path):
     indexer, ws, _, _ = _load_indexer(monkeypatch, tmp_path)
 

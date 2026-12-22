@@ -33,8 +33,6 @@ class ChunkSpec:
     embed_text: str | None = None
 
 
-_IMAGE_MARKDOWN_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-
 _CSV_FIELD_ALIASES: dict[str, list[str]] = {
     "q": ["q", "question", "問題", "问题", "題目", "题目", "項目", "项目"],
     "a": ["a", "answer", "答案", "回答", "回覆", "解答", "說明", "内容", "內容"],
@@ -75,11 +73,12 @@ def _extract_qa_metadata(text: str) -> tuple[str, str, str]:
 
 
 def _extract_text_chunks(path: Path, workspace_root: Path | None = None) -> list[ChunkSpec]:
+    # 指紋先算、內容後讀：兩步之間檔案被換掉時，最多是下次再索引一次，不會漏掉新內容。
+    fingerprint = fingerprint_document(path)
     content = path.read_text(encoding="utf-8-sig")
     title = path.stem
     ws = workspace_root or ensure_workspace_scaffold()
     relative_path = path.relative_to(ws).as_posix()
-    fingerprint = fingerprint_document(path)
     persona_id = extract_persona_id_from_relative_path(relative_path)
 
     # Code files: skip heading parsing, chunk by line groups with overlap
@@ -235,7 +234,9 @@ def _extract_markdown_qa_chunks(
     return chunks
 
 
-_HEADING_LEVEL_RE = re.compile(r"^(#{1,6})\s+(.+)$")
+# 標題會抄進底下每一塊的內容與 metadata。超過 200 字的多半是整段文字誤標成標題，當一般
+# 段落處理：382 KB 的檔案配一個超長標題，曾讓重建索引用到 12 GB 記憶體。
+_HEADING_LEVEL_RE = re.compile(r"^(#{1,6})\s+(\S.{0,199})$")
 
 def _chunk_settings() -> tuple[int, int]:
     """Return (char_limit, overlap_chars) from config."""
@@ -757,11 +758,32 @@ def _format_qa_embed_text(title: str, question: str) -> str:
     return f"主題：{title}\n問題：{question.strip()}"
 
 
+def _strip_images(line: str) -> str:
+    """Remove every ``![alt](target)`` in one pass over the line.
+
+    不用正則：碰到一長串沒有結尾的 ``![`` 時，每個起點都要掃到行尾，200 KB 就要十幾秒，
+    而且全程佔著 GIL，整個服務跟著停。
+    """
+    parts: list[str] = []
+    kept = start = 0
+    bracket = paren = -1
+    while (start := line.find("![", start)) >= 0:
+        if bracket < start + 2 and (bracket := line.find("]", start + 2)) < 0:
+            break
+        if line[bracket + 1:bracket + 2] != "(":
+            start += 2
+            continue
+        if paren < bracket + 2 and (paren := line.find(")", bracket + 2)) < 0:
+            break
+        parts.append(line[kept:start])
+        kept = start = paren + 1
+    parts.append(line[kept:])
+    return "".join(parts)
+
+
 def _clean_text(content: str) -> str:
     """Remove image markdown but preserve headings for heading-aware chunking."""
-    return "\n".join(
-        _IMAGE_MARKDOWN_RE.sub("", line) for line in content.splitlines()
-    ).strip()
+    return "\n".join(_strip_images(line) for line in content.splitlines()).strip()
 
 
 def _format_qa_chunk(title: str, question: str, answer_lines: list[str]) -> str:

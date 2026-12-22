@@ -147,3 +147,57 @@ export type AsrTranscribeResponse = {
   "suspect_reasons": Array<string>;
   [key: string]: unknown;
 };
+
+export type TrialCreateRequest = {
+  "company": string;
+  "email": string;
+  "phone": string;
+  "client_ip": string;
+};
+
+export type TrialCreateResponse = {
+  "trial_id": string;
+  "resumed": boolean;
+  "embed_key": string;
+  "character_id": string;
+  "state": string;
+  "expires_at": string;
+  "upload": {
+    "allowed": boolean;
+    "max_bytes": number;
+    "extensions": Array<string>;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+export type TrialError = {
+  "code": string;
+  "detail": string;
+  [key: string]: unknown;
+};
+
+export type TrialStatusResponse = {
+  "state": string;
+  "expires_at": string;
+  "upload": {
+    "allowed": boolean;
+    "max_bytes": number;
+    "extensions": Array<string>;
+    "filename": string | null;
+    "error_code": string | null;
+    "error": string | null;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+};
+
+export type TrialDocumentRequest = {
+  "file": Blob;
+  [key: string]: unknown;
+};
+
+export type TrialDocumentResponse = {
+  "state": string;
+  [key: string]: unknown;
+};

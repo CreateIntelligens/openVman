@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-document-request",
+  "x-contract-version": "1.0.0",
+  "title": "TrialDocumentRequest",
+  "type": "object",
+  "x-encoding": "multipart/form-data",
+  "description": "上傳一份試用文件（.doc、.docx 或 UTF-8 的 .md，2 MB 以內）。帶 X-Embed-Key。",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary",
+      "description": "文件檔案，一次一個。"
+    }
+  },
+  "required": [
+    "file"
+  ],
+  "additionalProperties": true
+}

@@ -28,6 +28,7 @@ from .models import (
     is_at_least_admin,
 )
 from .runtime import AuthRuntime, get_auth_runtime
+from .settings_repository import TRIAL_CLOSED, TRIAL_OPEN_KEY
 from .tokens import InvalidSessionTokenError
 
 _SESSION_COOKIE_NAME = "openvman_session"
@@ -114,6 +115,11 @@ def _authenticate_embed_key(
         path=connection.scope["path"],
         origin=connection.headers.get("origin", ""),
         repository=runtime.embed_keys,
+        # 後台關掉試用時，已經發出去的試用金鑰也要馬上停；一般金鑰不會讀這個設定。
+        trial_open=lambda: (
+            runtime.config.trial_enabled
+            and runtime.settings.get(TRIAL_OPEN_KEY) != TRIAL_CLOSED
+        ),
     )
     assert record is not None  # authorize_embed_request 已排除 None
     current = CurrentAccount(

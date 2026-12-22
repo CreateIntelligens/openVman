@@ -135,7 +135,7 @@ export default function EmbedKeys() {
     void (async () => {
       try {
         const payload = await fetchProjects();
-        setProjects(payload.projects);
+        setProjects(payload.projects.filter((project) => !project.trial));
       } catch {
         setProjects([]);
       }

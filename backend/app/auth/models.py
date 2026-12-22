@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import StrEnum
 
 
@@ -255,6 +256,25 @@ class EmbedKeyRecord:
     updated_at: str
     last_used_at: str | None
     web_search_access: bool = False
+    # 只有試用金鑰會到期；None 是不到期。
+    expires_at: str | None = None
+    kind: str = "standard"
+
+    @property
+    def is_trial(self) -> bool:
+        return self.kind == "trial"
+
+    def is_expired(self, now: datetime | None = None) -> bool:
+        if self.expires_at is None:
+            return False
+        try:
+            expires_at = datetime.fromisoformat(self.expires_at)
+        except ValueError:
+            # 到期時間讀不懂就當作到期，不能變成永久有效。
+            return True
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        return expires_at <= (now or datetime.now(timezone.utc))
 
     def allows_origin(self, origin: str) -> bool:
         """Match the exact `scheme://host[:port]` string, case-insensitively."""
