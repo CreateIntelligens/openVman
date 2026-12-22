@@ -126,6 +126,15 @@ test('profile requires the designated character and an explicitly allowed projec
   assert.throws(() => validateAvatarMotionManifest({ ...manifest, segments: { ...manifest.segments, thinking: { start: 8, end: 24 } } }), /時間軸不符/)
 })
 
+test('a video the browser will not load before a tap fails at once instead of after the timeout', async (t) => {
+  const { session, active, revocations } = fixture(t)
+  active.load = () => { active.networkState = 0 }
+  const started = performance.now()
+  await assert.rejects(session.start(), /使用者點擊/)
+  assert.ok(performance.now() - started < 2000)
+  assert.deepEqual(revocations, ['blob:hciot-session-test'])
+})
+
 test('start pairs the new data with the Blob source and bounds standby decoders at three', async (t) => {
   const { session, standbys, applications, requests, held } = fixture(t)
   await session.start()

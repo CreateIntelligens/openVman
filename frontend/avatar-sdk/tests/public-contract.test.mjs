@@ -27,6 +27,8 @@ export async function loadSdk({
   videoLoadSucceeds = true,
   videoLoadResult,
   videoPlayBlocked = false,
+  videoLoadNeedsGesture = false,
+  parentWindow,
   videoPlaySucceeds = true,
   localStorage = memoryStorage(),
   timers = { setTimeout, clearTimeout, setInterval() { return 0; }, clearInterval() {} },
@@ -110,6 +112,9 @@ export async function loadSdk({
                   ? videoLoadResult(this.src, runtimeCalls.videoSources.length - 1)
                   : videoLoadSucceeds;
                 this.readyState = 0;
+                // iOS 關掉「自動播放影片預覽」：沒有手勢時 load() 什麼都不做，也沒有事件。
+                this.networkState = videoLoadNeedsGesture && playBlocked ? 0 : 2;
+                if (this.networkState === 0) return;
                 const finish = () => {
                   const type = succeeds ? "canplay" : "error";
                   if (succeeds) this.readyState = 3;
@@ -132,6 +137,16 @@ export async function loadSdk({
                 if (!videoPlaySucceeds) {
                   throw new Error("playback rejected");
                 }
+                if (this.networkState === 0) {
+                  const source = this.src;
+                  if (videoLoadResult && !videoLoadResult(source, runtimeCalls.videoSources.length)) {
+                    const error = new Error("The operation is not supported.");
+                    error.name = "NotSupportedError";
+                    throw error;
+                  }
+                  this.networkState = 1;
+                  this.readyState = 3;
+                }
                 runtimeCalls.videoPlays += 1;
                 this.paused = false;
               },
@@ -139,6 +154,7 @@ export async function loadSdk({
                 this.paused = true;
                 for (const handler of videoListeners.get("pause") ?? []) handler();
               },
+              networkState: 0,
               readyState: 0,
               remove() {
                 runtimeCalls.videoRemoved += 1;
@@ -248,6 +264,7 @@ export async function loadSdk({
         windowListeners.set(type, handlers);
       },
       localStorage,
+      ...(parentWindow ? { parent: parentWindow } : {}),
       removeEventListener(type, handler) {
         windowListeners.get(type)?.delete(handler);
       },
@@ -398,16 +415,17 @@ test("replays a visible pause and reports VIDEO_STALLED once per stationary peri
   const errors = [];
   avatar.on("error", (error) => errors.push(error));
   const video = h.video();
+  const started = h.runtimeCalls.videoPlays;
   h.document.visibilityState = "hidden";
   h.document.dispatchEvent(new Event("visibilitychange"));
   video.pause();
-  assert.equal(h.runtimeCalls.videoPlays, 1);
+  assert.equal(h.runtimeCalls.videoPlays - started, 0);
   h.setRenderingTime(5000);
   t.mock.timers.tick(500);
   assert.equal(errors.length, 0);
   h.document.visibilityState = "visible";
   h.document.dispatchEvent(new Event("visibilitychange"));
-  assert.equal(h.runtimeCalls.videoPlays, 2);
+  assert.equal(h.runtimeCalls.videoPlays - started, 1);
 
   h.setRenderingTime(6500);
   t.mock.timers.tick(1500);
@@ -424,7 +442,7 @@ test("replays a visible pause and reports VIDEO_STALLED once per stationary peri
 
   avatar.destroy();
   video.pause();
-  assert.equal(h.runtimeCalls.videoPlays, 2);
+  assert.equal(h.runtimeCalls.videoPlays - started, 1);
 });
 
 test("the video watchdog leaves first playback to the SDK gesture handler", async (t) => {
@@ -988,6 +1006,100 @@ test("a video the browser will not start waits for a tap instead of failing init
   assert.equal(runtimeCalls.videoPlays, 1);
   assert.equal(avatar.videoAwaitingGesture, false);
   assert.equal(gestureListeners(), 0);
+});
+
+test("a video that will not even load before a tap lets init finish and starts on the tap", async () => {
+  const { storage, store } = fakeCaches();
+  const { gesture, gestureListeners, runtimeCalls, sdk, video } = await loadSdk({
+    cacheStorage: storage, videoLoadNeedsGesture: true, videoPlayBlocked: true,
+  });
+  // 之前這裡會等到兩段逾時（約 23 秒）後失敗，頁面沒有機會請使用者點一下（VH-458）。
+  const avatar = await sdk.init({ characterId: "000" });
+  assert.equal(avatar.videoAwaitingGesture, true);
+  assert.equal(video().readyState, 0);
+  const errors = [];
+  avatar.on("error", (event) => errors.push(event.code));
+  await settle();
+  assert.deepEqual(errors, ["AUTOPLAY_BLOCKED"]);
+  assert.equal(storedKeys(store, "01.webm").length, 0);
+
+  gesture("touchend");
+  await settle();
+  assert.equal(avatar.videoAwaitingGesture, false);
+  assert.equal(runtimeCalls.videoPlays, 1);
+  assert.equal(gestureListeners(), 0);
+  assert.equal(runtimeCalls.videoSources.length, 1);
+  assert.ok(storedKeys(store, "01.webm").length > 0);
+});
+
+test("a tap falls back to the video URL when the in-memory copy cannot play", async () => {
+  const { gesture, runtimeCalls, sdk, video } = await loadSdk({
+    videoLoadNeedsGesture: true, videoPlayBlocked: true,
+    videoLoadResult: (src) => !src.startsWith("blob:"),
+  });
+  const avatar = await sdk.init({ characterId: "000" });
+  gesture("touchend");
+  await settle();
+  assert.equal(video().src, "https://avatar.example/static/characters/000/01.webm");
+  assert.equal(runtimeCalls.videoPlays, 1);
+  assert.equal(avatar.videoAwaitingGesture, false);
+});
+
+test("a blocked video that is still loading is waited for", async () => {
+  const { finishVideoReady, sdk } = await loadSdk({ deferVideoReady: true, videoPlayBlocked: true });
+  let ready = false;
+  const init = sdk.init({ characterId: "000" }).then((avatar) => { ready = true; return avatar; });
+  await settle();
+  assert.equal(ready, false);
+  finishVideoReady();
+  assert.equal((await init).videoAwaitingGesture, true);
+});
+
+test("a tap on a same-origin page around the SDK's frame starts the video", async () => {
+  const outer = new EventTarget();
+  outer.document = {};
+  outer.parent = outer;
+  const { gesture, sdk } = await loadSdk({
+    parentWindow: outer, videoLoadNeedsGesture: true, videoPlayBlocked: true,
+  });
+  const avatar = await sdk.init({ characterId: "000" });
+  gesture("unlock-only");
+  outer.dispatchEvent(new Event("touchend"));
+  await settle();
+  assert.equal(avatar.videoAwaitingGesture, false);
+});
+
+test("a cross-origin page around the SDK's frame is left alone", async () => {
+  const outer = { get document() { throw new Error("SecurityError"); } };
+  const { sdk } = await loadSdk({ parentWindow: outer, videoPlayBlocked: true });
+  assert.equal((await sdk.init({ characterId: "000" })).videoAwaitingGesture, true);
+});
+
+test("the video timeout only counts while the page is visible and reports each attempt", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = async () => { for (let i = 0; i < 50; i += 1) await new Promise((done) => setImmediate(done)); };
+  const h = await loadSdk({
+    deferVideoReady: true,
+    timers: { setTimeout, clearTimeout, setInterval() { return 0; }, clearInterval() {} },
+  });
+  h.document.visibilityState = "hidden";
+  let failure;
+  h.sdk.init({ characterId: "000" }).catch((error) => { failure = error; });
+  await flush();
+  t.mock.timers.tick(600_000);
+  await flush();
+  assert.equal(h.runtimeCalls.videoSources.length, 1);
+  assert.equal(failure, undefined);
+
+  h.document.visibilityState = "visible";
+  h.document.dispatchEvent(new Event("visibilitychange"));
+  t.mock.timers.tick(8_000);
+  await flush();
+  assert.equal(h.runtimeCalls.videoSources.length, 2);
+  t.mock.timers.tick(15_000);
+  await flush();
+  assert.equal(failure.code, "RESOURCE_LOAD_FAILED");
+  assert.match(failure.message, /timed out while loading https:.*networkState=2 play=started visibility=visible.*\[memory\].*timed out while loading blob:/);
 });
 
 test("other video start failures still reject init", async () => {

@@ -60,6 +60,7 @@ await avatar.ask("你們有哪些服務？");
 - 人物素材由 SDK 帶金鑰讀取，不必另外轉發；不要改 `assetsBaseUrl`。官網的 CSP 要允許 openVman 網址與 `media-src blob:`，見 [SDK 指南的 CSP 一節](avatar-embed/README.md#csp)。
 - 不要帶 `projectId`：專案由金鑰決定，帶了別的專案會回 403。聲音也已固定在金鑰上。
 - 每則訊息最多 500 字，超過回 400 `MESSAGE_TOO_LONG`；請在輸入框就限制。
+- `init()` 完成後先看 `avatar.videoAwaitingGesture`：為 `true` 時要顯示「點一下開始」。有些 iPhone 設定不准影片自己載入，沒有提示的話訪客只會看到空白，見 [SDK 指南](avatar-embed/README.md)。
 - SDK 把 401 與 403 都報成 `UNAUTHORIZED`。收到時再查一次試用狀態，回 410 就是到期。
 
 ## 上傳文件與查詢狀態
