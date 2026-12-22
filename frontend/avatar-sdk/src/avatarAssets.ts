@@ -125,3 +125,64 @@ export async function loadAvatarAssets(
       : {}),
   };
 }
+
+export interface EngineAssets {
+  base: string;
+  payload: Uint8Array;
+  video: Blob;
+  fromCache: boolean;
+  saveToCache: () => Promise<void>;
+}
+
+async function usesExperimentalEngine(
+  origin: string, characterId: string, embedKey?: string,
+): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 2_000);
+  try {
+    const response = await fetch(`${origin}/api/v1/public/avatar/mouth-engines`, {
+      signal: controller.signal,
+      credentials: "omit",
+      redirect: "error",
+      headers: embedKey ? { "X-Embed-Key": embedKey } : {},
+    });
+    if (!response.ok) return false;
+    const info = (await response.json())?.engines?.[characterId];
+    return info?.mouth_engine === "experimental" && info.has_render_data === true;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function selectAvatarAssets(
+  origin: string, assetsBaseUrl: string, characterId: string, useCache: boolean, embedKey?: string,
+): Promise<AvatarAssets | EngineAssets> {
+  if (await usesExperimentalEngine(origin, characterId, embedKey)) {
+    const base = `${assetsBaseUrl}/${encodeURIComponent(characterId)}`;
+    const data = `${base}/render_data.json.gz`;
+    const video = `${base}/01.webm`;
+    try {
+      const group = await withRetry(() => loadAssetGroup({
+        key: `character:${data}`,
+        urls: [data, video],
+        fileNamespace: "v2:",
+        // Never forward the SDK key to a host-provided asset proxy.
+        embedKey: assetsBaseUrl === `${origin}/static/characters` ? embedKey : undefined,
+      }, { useCache }));
+      const source = pick(group.files, video);
+      const payload = pick(group.files, data);
+      return {
+        base,
+        payload: new Uint8Array(await payload.blob.arrayBuffer()),
+        video: source.fromCache ? await inMemory(source.blob, "video/webm") : source.blob,
+        fromCache: source.fromCache && payload.fromCache,
+        saveToCache: group.save,
+      };
+    } catch {
+      // The sidecar may have disappeared since the catalog was read.
+    }
+  }
+  return loadAvatarAssets(origin, assetsBaseUrl, characterId, useCache);
+}

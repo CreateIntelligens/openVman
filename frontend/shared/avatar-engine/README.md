@@ -1,6 +1,6 @@
 # 實驗嘴型引擎
 
-`AvatarEngine` 以同一 WebAudio 取樣時鐘驅動嘴型推論及 WebGL 渲染。它是可選的實驗引擎：原版 Avatar runtime 仍是每個人物的預設，管理者在後台把人物的「嘴型」切成「實驗」且人物有 `render_data.json.gz` 時，Vue 前台（含 Admin「試用」）才改用這裡，由 `frontend/app/src/composables/useAvatarRenderer.ts` 依人物選擇、`useAvatarEngineRuntime.ts` 按需載入。嵌入客戶網頁的 Avatar SDK 與獨立 Live2D widget 不使用此引擎。
+`AvatarEngine` 以同一 WebAudio 取樣時鐘驅動嘴型推論及 WebGL 渲染。它是可選的實驗引擎：原版 Avatar runtime 仍是每個人物的預設，管理者在後台把人物的「嘴型」切成「實驗」且人物有 `render_data.json.gz` 時，Vue 前台（含 Admin「試用」）才改用這裡，由 `frontend/app/src/composables/useAvatarRenderer.ts` 依人物選擇、`useAvatarEngineRuntime.ts` 按需載入。[Avatar SDK](../../avatar-sdk/README.md) 透過 `/static/sdk/engine/` 按需載入同一份引擎。獨立 Live2D widget 不使用此引擎。
 
 `create({canvas, video?, runtimeBaseUrl, audioOutput?, onSpeakingChange?, onError?})` 初始化；`loadCharacter(base)` 載入受原資源授權保護的 `render_data.json.gz` 及 `01.webm`；`prepare()` 在使用者手勢內恢復音訊；`appendPcm(Int16Array)` 接收16kHz單聲道並等待背壓；`finishAudio()` 宣告EOS且等待真正播完；`stop()` 取消世代與待播工作並歸零；`dispose()` 回收Worker、音源與GPU資源。外層播放器不得另行排程同份PCM。
 

@@ -356,6 +356,17 @@ export class AvatarEngine {
     for (const notify of [...this.waiters]) notify();
   }
 
+  /** Seconds of accepted audio that have not been heard yet. */
+  get bufferedSeconds() {
+    const { audioQueue, nextAudioTime } = this.controller;
+    return audioQueue.reduce((total, chunk) => total + chunk.duration, 0)
+      + Math.max(0, nextAudioTime - this.audioContext.currentTime);
+  }
+
+  get surfaceCanvas() {
+    return this.player?.surface;
+  }
+
   diagnostics() {
     return {
       state: this.state,

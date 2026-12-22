@@ -159,17 +159,23 @@ export class AvatarRuntime {
   }
 
   private awaitGesture(video: HTMLVideoElement): void {
+    this.stopAwaitingGesture = AvatarRuntime.retryPlayback(video, () => {
+      this.stopAwaitingGesture = null;
+    });
+  }
+
+  static retryPlayback(video: HTMLVideoElement, onStarted: () => void): () => void {
     // iOS 只認手勢處理函式裡「同步」呼叫的 play()，所以在事件裡直接呼叫。
     const retry = (): void => {
-      void video.play().then(() => this.stopAwaitingGesture?.()).catch(() => {});
+      void video.play().then(() => { cleanup(); onStarted(); }).catch(() => {});
     };
     for (const type of GESTURE_EVENTS) {
       window.addEventListener(type, retry, { capture: true, passive: true });
     }
-    this.stopAwaitingGesture = () => {
+    const cleanup = () => {
       for (const type of GESTURE_EVENTS) window.removeEventListener(type, retry, { capture: true });
-      this.stopAwaitingGesture = null;
     };
+    return cleanup;
   }
 
   clearAudio(): void {
@@ -213,12 +219,25 @@ export class AvatarRuntime {
   ): void {
     const video = window.characterVideo;
     if (!video) return;
+    this.stopWatchingVideo?.();
+    this.stopWatchingVideo = AvatarRuntime.monitorVideo(
+      video, () => !this.videoAwaitingGesture && window.characterVideo === video,
+      onStall, timers, now,
+    );
+  }
+
+  static monitorVideo(
+    video: HTMLVideoElement,
+    active: () => boolean,
+    onStall: (state: { paused: boolean; readyState: number }) => void,
+    timers = window,
+    now = () => performance.now(),
+  ): () => void {
     let lastTime: number | undefined;
     let lastProgressAt = 0;
     let attempted = false;
     let reported = false;
-    const eligible = () => document.visibilityState === "visible"
-      && !this.videoAwaitingGesture && window.characterVideo === video;
+    const eligible = () => document.visibilityState === "visible" && active();
     const recoverPaused = (): void => {
       if (!eligible() || !video.paused || attempted) return;
       attempted = true;
@@ -250,16 +269,15 @@ export class AvatarRuntime {
       reported = false;
       tick();
     };
-    this.stopWatchingVideo?.();
     video.addEventListener("pause", recoverPaused);
     document.addEventListener("visibilitychange", visibilityChanged);
     const timer = timers.setInterval(tick, 500);
-    this.stopWatchingVideo = () => {
+    tick();
+    return () => {
       timers.clearInterval(timer);
       video.removeEventListener("pause", recoverPaused);
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
-    tick();
   }
 
   dispose(): void {

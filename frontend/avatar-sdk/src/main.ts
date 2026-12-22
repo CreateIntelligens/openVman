@@ -1,8 +1,9 @@
 import { AvatarAudio, DEFAULT_AUDIO_LEAD_MS } from "./audio";
 import { clearAssetCache } from "./assetCache";
-import { loadAvatarAssets } from "./avatarAssets";
+import { loadAvatarAssets, selectAvatarAssets } from "./avatarAssets";
 import { AvatarConversation } from "./chat";
 import { createAvatarDom, removeAvatarDom } from "./dom";
+import { EngineRuntime } from "./engineRuntime";
 import { OpenVmanAvatarError } from "./errors";
 import { AvatarRuntime } from "./runtime";
 import type {
@@ -139,16 +140,21 @@ async function listCharacters(): Promise<OpenVmanAvatarCharacter[]> {
 async function createInstance(
   options: OpenVmanAvatarOptions,
 ): Promise<OpenVmanAvatarInstance> {
+  const lead = audioLeadMs(options.audioLeadMs);
   const assetsBaseUrl = new URL(
     options.assetsBaseUrl ?? "/static/characters/",
     `${resourceBaseUrl}/`,
   ).toString().replace(/\/$/, "");
   // 先把檔案都拿到（快取或網路）才建立 runtime：網路失敗時頁面上什麼都還沒建，可以直接再 init()。
-  const assets = await loadAvatarAssets(
-    resourceBaseUrl,
-    assetsBaseUrl,
-    options.characterId ?? "000",
-    options.cacheAssets ?? true,
+  const characterId = options.characterId ?? "000";
+  const useCache = options.cacheAssets ?? true;
+  const output = options.audioOutput ?? "speaker";
+  // v2 的時鐘是 AudioContext，沒有使用者手勢就不走；silent 正是給沒人點過的視窗用，維持原版。
+  let assets = await (output === "silent"
+    ? loadAvatarAssets(resourceBaseUrl, assetsBaseUrl, characterId, useCache)
+    : selectAvatarAssets(
+      resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
+    )
   ).catch((error: unknown) => {
     throw error instanceof OpenVmanAvatarError
       ? error
@@ -164,10 +170,47 @@ async function createInstance(
   >();
   let destroyed = false;
 
-  let runtime: AvatarRuntime | null = null;
+  const emit = <T extends OpenVmanAvatarEventType>(
+    type: T,
+    event: OpenVmanAvatarEventMap[T],
+  ): void => {
+    for (const handler of handlers.get(type) ?? []) handler(event);
+  };
+  const speakingChanged = (speaking: boolean) => emit("speaking", {
+    state: speaking ? "start" : "stop", type: "speaking",
+  });
+  const stalled = () => emit("error", {
+    code: "AUDIO_STALLED",
+    message: "The audio playback clock stopped advancing.",
+    recoverable: true,
+    type: "error",
+  });
+  let runtime: AvatarRuntime | EngineRuntime | null = null;
   try {
-    runtime = await AvatarRuntime.create(assets);
-    await runtime.loadCharacter(assets);
+    const engine = "payload" in assets
+      ? await EngineRuntime.create(
+        resourceBaseUrl, output, speakingChanged,
+        (error) => emit("error", {
+          code: "AUDIO_PLAYBACK_FAILED", message: error.message, type: "error",
+        }),
+        stalled,
+      ).catch((error: unknown) => {
+        // 宿主網站的 CSP 可能擋掉 Worker 或模組；切引擎不能讓原本能用的嵌入頁壞掉。
+        console.warn("[openvman-avatar] The experimental engine could not start; using the original.", error);
+        return null;
+      })
+      : null;
+    if (engine && "payload" in assets) {
+      runtime = engine;
+      await engine.loadCharacter(assets);
+    } else {
+      const original = "payload" in assets
+        ? await loadAvatarAssets(resourceBaseUrl, assetsBaseUrl, characterId, useCache)
+        : assets;
+      assets = original;
+      runtime = await AvatarRuntime.create(original);
+      await runtime.loadCharacter(original);
+    }
     // 播得出來才存：載不起來的那份不留到下次開頁（存檔失敗只是下次再下載）。
     void assets.saveToCache().catch(() => {});
   } catch (error) {
@@ -183,12 +226,6 @@ async function createInstance(
         error instanceof Error ? error.message : String(error),
       );
   }
-  const emit = <T extends OpenVmanAvatarEventType>(
-    type: T,
-    event: OpenVmanAvatarEventMap[T],
-  ): void => {
-    for (const handler of handlers.get(type) ?? []) handler(event);
-  };
   const stopWatchingGl = runtime.watchGlContext(() => {
     emit("error", {
       code: "WEBGL_CONTEXT_LOST",
@@ -204,23 +241,9 @@ async function createInstance(
       ...state,
     });
   });
-  const audio = new AvatarAudio(
-    runtime,
-    (speaking) => {
-      emit("speaking", {
-        state: speaking ? "start" : "stop",
-        type: "speaking",
-      });
-    },
-    options.audioOutput ?? "speaker",
-    audioLeadMs(options.audioLeadMs),
-    () => emit("error", {
-      code: "AUDIO_STALLED",
-      message: "The audio playback clock stopped advancing.",
-      recoverable: true,
-      type: "error",
-    }),
-  );
+  const audio = runtime instanceof EngineRuntime
+    ? runtime
+    : new AvatarAudio(runtime, speakingChanged, output, lead, stalled);
 
   const runAudio = async (operation: () => Promise<void>): Promise<void> => {
     try {

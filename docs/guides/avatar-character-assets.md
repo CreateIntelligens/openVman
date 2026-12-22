@@ -45,8 +45,8 @@
 
 - API：`PUT /api/v1/avatar/{char_id}/mouth-engine`，body `{"engine": "original" | "experimental"}`；權限與改名相同。沒有或驗證不過實驗資料時回 409。兩個狀態欄位 `has_render_data`、`mouth_engine` 由新端點 `GET /api/v1/avatar/mouth-engines`（可帶 `project_id`，可見範圍與人物清單相同）提供；`GET /api/v1/avatar` 與其他既有端點的回應不變。
 - 設定存在人物的 `meta.json`；實驗資料被刪掉時自動回到原版。
-- 只影響 openVman 自己的前台與後台「試用」。嵌入客戶網頁的 SDK 這個階段一律用原版。
-- 有動作素材的人物（例如醫院專案的 hciot-motion）一律用原版。
+- 前台、後台「試用」與 [Avatar SDK](avatar-embed/README.md) 都讀取人物設定。嵌入頁面重新載入後生效。
+- 前台有動作素材的人物（例如醫院專案的 hciot-motion）一律用原版。
 
 ## 驗收
 

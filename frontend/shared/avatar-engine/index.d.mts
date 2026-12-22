@@ -16,6 +16,8 @@ export function decodeRenderPayload(bytes: Uint8Array): Promise<RenderData>;
 export class AvatarEngine {
   static create(options: EngineOptions): Promise<AvatarEngine>;
   readonly audioContext: AudioContext;
+  readonly bufferedSeconds: number;
+  readonly surfaceCanvas?: HTMLCanvasElement;
   readonly video: HTMLVideoElement;
   readonly state: string;
   readonly speaking: boolean;

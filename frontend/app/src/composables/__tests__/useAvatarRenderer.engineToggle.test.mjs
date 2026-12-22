@@ -77,6 +77,7 @@ function fakeEngine() {
       clearAudio: () => engine.calls.push(["clearAudio"]),
       subscribePlayback: (listener) => { listeners.add(listener); return () => listeners.delete(listener); },
       audioContext: () => ({ currentTime: 42, state: "running" }),
+      bufferedSeconds: () => engine.buffered ?? 0,
     },
   };
   return engine;
@@ -189,5 +190,19 @@ test("the engine is told the reply ended after a short silence", async (t) => {
   t.mock.timers.tick(100);
   assert.ok(!engine.calls.some(([name]) => name === "finish"), "a gap inside the reply is not the end");
   t.mock.timers.tick(200);
+  assert.deepEqual(engine.calls.at(-1), ["finish"]);
+});
+
+test("a pause does not end a reply the engine still has audio for", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const engine = fakeEngine();
+  const player = useAudioPlayer({ engineAudio: () => engine.engineAudio });
+  await player.playChunk(new Int16Array(8).buffer);
+  engine.emit("playing");
+  engine.buffered = 2;
+  t.mock.timers.tick(1000);
+  assert.ok(!engine.calls.some(([name]) => name === "finish"));
+  engine.buffered = 0.2;
+  t.mock.timers.tick(50);
   assert.deepEqual(engine.calls.at(-1), ["finish"]);
 });

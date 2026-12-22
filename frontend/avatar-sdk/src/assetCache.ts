@@ -16,6 +16,9 @@ export interface AssetGroup {
   /** One manifest per group; files of a group are only ever swapped together. */
   key: string;
   urls: string[];
+  embedKey?: string;
+  // v1 and v2 share the video URL but purge their stored files independently.
+  fileNamespace?: string;
 }
 
 export interface LoadedAsset {
@@ -75,9 +78,9 @@ function header(response: Response, name: string): string {
   return response.headers?.get?.(name) ?? "";
 }
 
-function fileKey(url: string, response: Response): string {
+function fileKey(url: string, response: Response, namespace = ""): string {
   // 版本由內容決定，同一版重寫會蓋同一把鍵，寫一半失敗也不會留下另一份孤兒檔。
-  const version = `${header(response, "last-modified")}|${header(response, "content-length")}`;
+  const version = `${namespace}${header(response, "last-modified")}|${header(response, "content-length")}`;
   const separator = url.includes("?") ? "&" : "?";
   return `${url}${separator}openvman-cache=${encodeURIComponent(version)}`;
 }
@@ -90,7 +93,7 @@ function errorText(error: unknown): string {
 async function requestHeaders(
   url: string,
   timeoutMs: number,
-  { revalidate = false }: { revalidate?: boolean } = {},
+  { revalidate = false, embedKey }: { revalidate?: boolean; embedKey?: string } = {},
 ): Promise<PendingResponse> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -100,7 +103,15 @@ async function requestHeaders(
     // no-cache 讓瀏覽器帶條件請求，沒變時伺服器回 304，也不必重抓。
     response = await fetch(
       url,
-      revalidate ? { cache: "no-cache", signal: controller.signal } : { signal: controller.signal },
+      {
+        signal: controller.signal,
+        ...(revalidate ? { cache: "no-cache" as const } : {}),
+        ...(embedKey ? {
+          headers: { "X-Embed-Key": embedKey },
+          credentials: "omit" as const,
+          redirect: "error" as const,
+        } : {}),
+      },
     );
   } catch (error) {
     throw new TransientAssetError(`Unable to load ${url}: ${errorText(error)}.`);
@@ -199,7 +210,7 @@ async function writeGroup(
 ): Promise<void> {
   const files: Record<string, ManifestEntry> = { ...(previous?.files ?? {}) };
   for (const [url, { blob, response }] of fresh) {
-    const cacheKey = fileKey(url, response);
+    const cacheKey = fileKey(url, response, group.fileNamespace);
     await cache.put(cacheKey, new Response(blob, {
       headers: { "content-type": header(response, "content-type") || blob.type },
     }));
@@ -268,7 +279,7 @@ async function checkGroup(
   manifest: Manifest,
 ): Promise<Map<string, PendingResponse> | null> {
   const results = await Promise.allSettled(
-    group.urls.map((url) => requestHeaders(url, CHECK_TIMEOUT_MS, { revalidate: true })),
+    group.urls.map((url) => requestHeaders(url, CHECK_TIMEOUT_MS, { revalidate: true, embedKey: group.embedKey })),
   );
   const abortAll = (): void => {
     for (const result of results) {
@@ -380,7 +391,7 @@ export async function loadAssetGroup(
   const fresh = new Map<string, { blob: Blob; response: Response }>();
   try {
     for (const url of group.urls) {
-      const pending = await requestHeaders(url, HEADERS_TIMEOUT_MS);
+      const pending = await requestHeaders(url, HEADERS_TIMEOUT_MS, { embedKey: group.embedKey });
       fresh.set(url, { blob: await readBody(url, pending), response: pending.response });
     }
   } catch (error) {

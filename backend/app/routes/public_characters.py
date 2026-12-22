@@ -8,7 +8,14 @@ nginx and is not part of the SDK's public contract.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from typing import Annotated
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    Request,
+    Response,
+)
 
 from app.auth.dependencies import CurrentAccount
 from app.auth.models import EmbedKeyRecord, ResourceType, ResourceVisibility
@@ -85,4 +92,25 @@ async def list_public_characters(
             for character in get_store().list_public_characters()
             if character["char_id"] in visible_ids
         ]
+    }
+
+
+@router.get(
+    "/api/v1/public/avatar/mouth-engines",
+    summary="列出 Avatar SDK 可見人物的嘴型引擎設定",
+)
+def list_public_mouth_engines(
+    response: Response,
+    catalog: Annotated[dict, Depends(list_public_characters)],
+) -> dict:
+    # Embed middleware replaces * with the validated origin for keyed requests.
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Cache-Control"] = "private, no-store"
+    visible = {row["char_id"] for row in catalog["characters"]}
+    return {
+        "engines": {
+            cid: info
+            for cid, info in get_store().list_mouth_info().items()
+            if cid in visible
+        }
     }

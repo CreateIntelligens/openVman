@@ -14,7 +14,7 @@
 | Backend | 角色資料與路由不變 | `meta.json` 加 `mouth_engine`（`original`／`experimental`，缺省為 `original`）；新增 `GET /api/v1/avatar/mouth-engines` 回各人物的 `has_render_data`、`mouth_engine`（既有端點的路徑、請求與回應格式一個欄位都不動，由 `test_existing_responses_keep_their_original_fields` 守住）；沒有 sidecar 時拒絕設成 `experimental`；sidecar 走與 `combined_data` 相同的受保護靜態路由 |
 | 前台 Vue | 舊 runtime、`#canvas_video`、`PcmScheduler` 照舊 | 人物設成實驗且有 sidecar 時，動態載入共用引擎，畫在另一個 canvas；這段對話的 PCM 交給引擎自己排程 |
 | Admin | — | 角色列表加嘴型引擎選單，沒有 sidecar 時停用；「試用」走 Vue，自動套用 |
-| SDK（嵌入客戶網頁） | 照舊 | 本階段忽略這個設定，一律原版 |
+| SDK（嵌入客戶網頁） | 照舊 | 初始化時查詢公開嘴型端點，依人物按需載入 v2，由引擎播放 PCM |
 
 舊人物要用實驗引擎，必須先從自己的 `01.webm` 產生 sidecar（產製 CLI 提供只產 sidecar 的指令），不重寫影片或 `combined_data`。
 
@@ -26,7 +26,6 @@
 
 ## 不在本階段
 
-- SDK 支援實驗引擎。
 - 替正式站人物產生 sidecar、切換任何正式人物。
 - 手機與 kiosk 實機量測。
 

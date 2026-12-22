@@ -26,6 +26,8 @@ export interface EngineAudio {
   clearAudio(): void;
   subscribePlayback(listener: (state: string) => void): () => void;
   audioContext(): AudioContext;
+  /** Seconds of accepted audio not heard yet. */
+  bufferedSeconds(): number;
 }
 
 interface EngineLoadOptions {
@@ -144,6 +146,7 @@ const engineAudio: EngineAudio = {
     playbackListeners.add(listener);
     return () => playbackListeners.delete(listener);
   },
+  bufferedSeconds: () => instance?.bufferedSeconds ?? 0,
   audioContext: () => {
     if (!instance) throw new Error("實驗嘴型引擎尚未初始化");
     return instance.audioContext;

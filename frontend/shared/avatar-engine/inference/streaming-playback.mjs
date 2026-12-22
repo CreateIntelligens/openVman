@@ -32,6 +32,9 @@ export const STREAM_STATES = {
 const LOOKAHEAD_FRAMES = 3; // 120ms lookahead
 const FRAME_DURATION_SEC = 0.04; // 40ms per step
 const MAX_BUFFERED_SEC = 2.5; // Backpressure threshold
+// Scheduling runs on the page's main thread. A page that blocks longer than this
+// interrupts the voice: at 0.16 s, a 500 ms block was an audible 0.35 s gap.
+const MAX_SCHEDULE_AHEAD_SEC = 1.0;
 const HARD_BUFFER_LIMIT_SEC = 10.0; // Hard rejection limit
 const SAMPLES_PER_STEP = 640; // 40ms at 16000Hz
 const NEUTRAL_BS_VEC = new Float32Array(12);
@@ -435,8 +438,6 @@ export class StreamingPlaybackController {
     if (this.state !== STREAM_STATES.PLAYING) return;
     const ctx = this.ensureAudioContext();
     const now = ctx.currentTime;
-
-    const MAX_SCHEDULE_AHEAD_SEC = 0.160;
 
     while (this.audioQueue.length > 0) {
       const scheduledAhead = this.nextAudioTime > now ? (this.nextAudioTime - now) : 0;

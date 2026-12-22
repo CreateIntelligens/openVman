@@ -119,6 +119,11 @@ export function useAudioPlayer(options: AudioPlayerOptions = {}) {
 const ENGINE_ACTIVE_STATES = new Set(['buffering', 'playing', 'rebuffering', 'draining'])
 // Reply audio arrives in bursts; this long a silence means the reply is complete.
 const ENGINE_FINISH_AFTER_MS = 180
+// Ending the stream makes the engine play out all it holds before it takes the next
+// chunk, so a pause must not end a reply that still has audio buffered. The engine
+// withholds its last ~160 ms until the end, hence a threshold above that.
+const ENGINE_FINISH_BELOW_SECONDS = 0.3
+const ENGINE_FINISH_POLL_MS = 50
 
 /** Map the experimental engine's playback states onto this player's callbacks. */
 function createEnginePlayback(options: AudioPlayerOptions, isPlaying: { value: boolean }) {
@@ -167,13 +172,22 @@ function createEnginePlayback(options: AudioPlayerOptions, isPlaying: { value: b
                      throw error
               }
               if (revision !== generation) return
+              finishWhenDrained(engine, revision, ENGINE_FINISH_AFTER_MS)
+       }
+
+       function finishWhenDrained(engine: EngineAudio, revision: number, delayMs: number): void {
+              cancelFinish()
               finishTimer = setTimeout(() => {
                      finishTimer = null
                      if (revision !== generation) return
+                     if (started && engine.bufferedSeconds() > ENGINE_FINISH_BELOW_SECONDS) {
+                            finishWhenDrained(engine, revision, ENGINE_FINISH_POLL_MS)
+                            return
+                     }
                      void engine.finishAudio().catch((error) => {
                             if (revision === generation) options.onChunkDropped?.(String(error))
                      })
-              }, ENGINE_FINISH_AFTER_MS)
+              }, delayMs)
        }
 
        function stop(engine: EngineAudio | null): void {
