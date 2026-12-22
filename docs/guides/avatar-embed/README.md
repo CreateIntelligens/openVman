@@ -17,7 +17,7 @@ SDK 有兩種使用方式。預設是**播放模式**：只做角色渲染、音
 2. 讓嵌入網站的來源通過金鑰白名單，並依下方 CSP 說明允許 Worker。重新載入嵌入頁面，沿用相同的 `init()`。切回「原版」也在下一次載入生效。
 3. 在瀏覽器確認初始化有請求 `GET /api/v1/public/avatar/mouth-engines`。例如 `{"engines":{"demo":{"mouth_engine":"experimental","has_render_data":true}}}` 表示人物 demo 使用 v2。若有 `embedKey`，查詢會帶 `X-Embed-Key`，適用與公開人物清單相同的來源、專案與人物限制，但不計入金鑰的每分鐘與每日次數，另有每把金鑰每分鐘 600 次的上限。未帶金鑰只看得到全域公開人物。
 
-預設使用原版。查詢失敗、超過 2 秒、沒有對應設定、缺少實驗資料或下載人物檔失敗時，SDK 走原版載入流程。後端暫時沒有回答（逾時或 5xx，例如換版重啟）而瀏覽器存有 v2 的人物檔時，照樣用 v2 顯示。引擎程式不存在瀏覽器裡，所以整個 openVman 都連不上時，v2 人物無法顯示，這點與原版不同。若模組、Worker 或模型無法啟動，或人物檔在這個瀏覽器播不出來（例如宿主網站的 CSP 沒有允許 `worker-src blob:` 或 `media-src blob:`），SDK 會在 console 留下警告並改用原版，嵌入頁照常可用。`audioOutput: "silent"` 一律使用原版，因為 v2 需要使用者手勢才能啟動時鐘。v2 成功載入時只將 `render_data.json.gz` 和 `01.webm` 成組存入 Cache Storage，模組與模型使用 HTTP 快取，無須下載原版 runtime。此時 `assetsFromCache` 只描述人物檔。
+預設使用原版。查詢失敗、超過 2 秒、沒有對應設定、缺少實驗資料或下載人物檔失敗時，SDK 走原版載入流程。後端暫時沒有回答（逾時或 5xx，例如換版重啟）而瀏覽器存有 v2 的人物檔時，照樣用 v2 顯示。引擎程式不存在瀏覽器裡，所以整個 openVman 都連不上時，v2 人物無法顯示，這點與原版不同。iOS 關閉「自動播放影片預覽」時，v2 人物改用原版，並照原版的方式等使用者點一下。若模組、Worker 或模型無法啟動，或人物檔在這個瀏覽器播不出來（例如宿主網站的 CSP 沒有允許 `worker-src blob:` 或 `media-src blob:`），SDK 會在 console 留下警告並改用原版，嵌入頁照常可用。`audioOutput: "silent"` 一律使用原版，因為 v2 需要使用者手勢才能啟動時鐘。v2 成功載入時只將 `render_data.json.gz` 和 `01.webm` 成組存入 Cache Storage，模組與模型使用 HTTP 快取，無須下載原版 runtime。此時 `assetsFromCache` 只描述人物檔。
 
 v2 自行排程與播放 PCM，`audioLeadMs` 及下文的原版起播緩衝規則只適用於原版。宿主連續呼叫 `pushPcm()` 時，停送 300 ms 且緩衝剩不到 0.3 秒才視為該段結束，緩衝還夠時中途停頓不會切斷。v2 的 `rebuildAudio()` 會中斷播放並嘗試恢復引擎時鐘。若裝置音訊仍未恢復，請重新載入頁面。
 
@@ -82,7 +82,7 @@ const avatar = await OpenVmanAvatar.init({
 | `language` | 否 | 無 | `zh`、`en`、`es`、`ja`、`ko`。設定後每次 `ask()` 的請求都帶 `language`：整場對話一律用這個語言回答，知識也只查這個語言（使用者改講別種語言也一樣）；`greet()` 用它挑開場白。不設就不帶，行為與之前相同。不支援台語。 |
 | `tts` | 否 | 後端預設 | `{ provider, voice, language }`，指定 `ask()` 合成語音的 TTS 供應商與音色；`language` 是回答要唸的語言（`zh`、`en`、`nan`…），`nan` 且專案開了台語分流時改用台語引擎。 |
 
-`init()` 先把播放程式與人物檔都拿到（瀏覽器存檔或網路），才建立 runtime 與畫面。連不上、逾時或 5xx 時自動再試兩次（間隔 1 秒、3 秒）；仍失敗就回 `RESOURCE_LOAD_FAILED`，頁面上沒有留下任何東西，可以直接再呼叫 `init()`，不必重新整理。人物影片解碼失敗（檔案已拿到之後）仍會讓這一頁不能再建 runtime（`RUNTIME_DISPOSED`）。瀏覽器不准影片自己播（iOS 省電模式、頁面還沒被點過）時 `init()` 照樣成功：人物停在第一格，`avatar.videoAwaitingGesture` 為 `true`，訂閱 `error` 會收到一次 `AUTOPLAY_BLOCKED`；使用者在頁面任何地方點一下或按鍵，影片就開始播。
+`init()` 先把播放程式與人物檔都拿到（瀏覽器存檔或網路），才建立 runtime 與畫面。連不上、逾時或 5xx 時自動再試兩次（間隔 1 秒、3 秒）；仍失敗就回 `RESOURCE_LOAD_FAILED`，頁面上沒有留下任何東西，可以直接再呼叫 `init()`，不必重新整理。人物影片解碼失敗（檔案已拿到之後）仍會讓這一頁不能再建 runtime（`RUNTIME_DISPOSED`）。瀏覽器不准影片自己播時 `init()` 照樣成功，`avatar.videoAwaitingGesture` 為 `true`，訂閱 `error` 會收到一次 `AUTOPLAY_BLOCKED`；使用者在頁面任何地方點一下或按鍵，影片就開始播（SDK 放在同源 iframe 時，點外層頁面也算）。iOS 省電模式下人物停在第一格；使用者關掉 iOS「輔助使用 → 動態效果 → 自動播放影片預覽」時，連影片都還不能載入，**人物是空白的**，所以網頁一定要顯示「點一下開始」之類的提示。影片載入的逾時只算頁面看得到的時間：頁面在背景開啟時，`init()` 會等到回到前景才繼續。
 
 同一頁只允許一個 WASM runtime。完全相同的設定會回傳既有 instance；不同設定會回報 `INSTANCE_EXISTS`。`embedKey`、`projectId`、`personaId` 與 `tts` 一併計入設定比對，因此只改對話選項再次 `init()` 同樣會被拒絕。`destroy()` 後必須重新載入頁面才能再次初始化。
 

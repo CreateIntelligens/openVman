@@ -78,7 +78,8 @@ export class AvatarRuntime {
     }
   }
 
-  async loadCharacter(assets: AvatarAssets): Promise<void> {
+  /** *onPlayable* runs once the video proved usable: right away, or after the tap it waits for. */
+  async loadCharacter(assets: AvatarAssets, onPlayable: () => void = () => {}): Promise<void> {
     const payload = assets.characterData;
     const text = isGzip(payload)
       ? inflate(payload, { to: "string" })
@@ -102,7 +103,16 @@ export class AvatarRuntime {
     video.loop = true;
     video.muted = true;
     video.playsInline = true;
-    await this.loadVideoSource(video, assets);
+    if (await this.loadVideoSource(video, assets) === "needs-gesture") {
+      // 還沒開始載：等使用者第一次點擊，play() 會一起載入並播放。這份影片在記憶體裡播不了
+      // （例如 CSP 不准 blob:）時改用原網址，不能讓使用者點了還是空白。
+      this.awaitGesture(video, onPlayable, () => {
+        this.releaseVideoUrl();
+        video.src = assets.videoUrl;
+        video.load();
+      });
+      return;
+    }
     try {
       await video.play();
     } catch (error) {
@@ -116,40 +126,60 @@ export class AvatarRuntime {
       // 停在第一格，等使用者第一次點擊或按鍵再播。
       this.awaitGesture(video);
     }
+    onPlayable();
   }
 
-  /** True while the character video is loaded but waits for a tap or key press to play. */
+  /** True while the character video waits for a tap or key press to play (or even to load). */
   get videoAwaitingGesture(): boolean {
     return this.stopAwaitingGesture !== null;
   }
 
-  private async loadVideoSource(video: HTMLVideoElement, assets: AvatarAssets): Promise<void> {
-    if (await this.tryBlobVideo(video, assets.video)) return;
+  private async loadVideoSource(
+    video: HTMLVideoElement,
+    assets: AvatarAssets,
+  ): Promise<VideoLoadResult> {
+    // 每一次嘗試的結果都帶進最後的錯誤訊息；只留最後一次的話，看不出前面為什麼失敗。
+    const failures: string[] = [];
+    const first = await this.tryBlobVideo(video, assets.video, "memory", failures);
+    if (first) return first;
     const stored = assets.storedVideo;
     if (stored && !blobVideoBlocked()) {
       // 存在瀏覽器的那份播不了：重新下載一份試試。新的播得了才表示是存檔壞了，這時才清掉，
       // 下次開頁換成新存的；新的也播不了就是這個頁面不准 blob:（CSP），存檔留著並記下來，
       // 之後直接走原網址，不必每次多下載一次。
       const fresh = await stored.download().catch(() => null);
-      if (fresh && await this.tryBlobVideo(video, fresh)) {
-        void stored.forget();
-        return;
+      const retried = fresh && await this.tryBlobVideo(video, fresh, "download", failures);
+      if (retried) {
+        if (retried === "ready") void stored.forget();
+        return retried;
       }
       if (fresh) rememberBlobVideoBlocked();
     }
     // 頁面的 CSP（media-src）不允許 blob: 時改從原網址播（這時離線就播不到）。
-    await loadVideo(video, assets.videoUrl, VIDEO_URL_TIMEOUT_MS);
+    try {
+      return await loadVideo(video, assets.videoUrl, VIDEO_URL_TIMEOUT_MS);
+    } catch (error) {
+      throw new OpenVmanAvatarError(
+        "RESOURCE_LOAD_FAILED",
+        [errorMessage(error), ...failures].join(" "),
+      );
+    }
   }
 
-  private async tryBlobVideo(video: HTMLVideoElement, blob: Blob): Promise<boolean> {
+  private async tryBlobVideo(
+    video: HTMLVideoElement,
+    blob: Blob,
+    label: string,
+    failures: string[],
+  ): Promise<VideoLoadResult | null> {
     this.releaseVideoUrl();
     this.videoObjectUrl = URL.createObjectURL(blob);
     try {
-      await loadVideo(video, this.videoObjectUrl, VIDEO_BLOB_TIMEOUT_MS);
-      return true;
-    } catch {
+      return await loadVideo(video, this.videoObjectUrl, VIDEO_BLOB_TIMEOUT_MS);
+    } catch (error) {
+      failures.push(`[${label}] ${errorMessage(error)}`);
       this.releaseVideoUrl();
-      return false;
+      return null;
     }
   }
 
@@ -158,24 +188,57 @@ export class AvatarRuntime {
     this.videoObjectUrl = "";
   }
 
-  private awaitGesture(video: HTMLVideoElement): void {
-    this.stopAwaitingGesture = AvatarRuntime.retryPlayback(video, () => {
+  private awaitGesture(
+    video: HTMLVideoElement,
+    onPlaying: () => void = () => {},
+    useFallbackSource?: () => void,
+  ): void {
+    const stop = AvatarRuntime.retryPlayback(video, () => {
       this.stopAwaitingGesture = null;
-    });
+      onPlaying();
+    }, useFallbackSource);
+    this.stopAwaitingGesture = () => {
+      stop();
+      this.stopAwaitingGesture = null;
+    };
   }
 
-  static retryPlayback(video: HTMLVideoElement, onStarted: () => void): () => void {
+  /** Plays *video* on the next tap or key press; the returned function stops waiting. */
+  static retryPlayback(
+    video: HTMLVideoElement,
+    onPlaying: () => void,
+    useFallbackSource?: () => void,
+  ): () => void {
+    const windows = gestureWindows();
+    let waiting = true;
+    const stop = (): void => {
+      waiting = false;
+      for (const target of windows) {
+        for (const type of GESTURE_EVENTS) target.removeEventListener(type, play, { capture: true });
+      }
+    };
+    const play = (): void => {
+      void video.play().then(() => {
+        if (!waiting) return;
+        stop();
+        onPlaying();
+      }).catch((error: unknown) => {
+        // AbortError 是換來源時中斷的那次 play()，不是影片壞了。
+        if (isAutoplayBlocked(error) || (error as { name?: unknown } | null)?.name === "AbortError") return;
+        const fallback = useFallbackSource;
+        useFallbackSource = undefined;
+        if (!fallback || !waiting) return;
+        fallback();
+        play();
+      });
+    };
     // iOS 只認手勢處理函式裡「同步」呼叫的 play()，所以在事件裡直接呼叫。
-    const retry = (): void => {
-      void video.play().then(() => { cleanup(); onStarted(); }).catch(() => {});
-    };
-    for (const type of GESTURE_EVENTS) {
-      window.addEventListener(type, retry, { capture: true, passive: true });
+    for (const target of windows) {
+      for (const type of GESTURE_EVENTS) {
+        target.addEventListener(type, play, { capture: true, passive: true });
+      }
     }
-    const cleanup = () => {
-      for (const type of GESTURE_EVENTS) window.removeEventListener(type, retry, { capture: true });
-    };
-    return cleanup;
+    return stop;
   }
 
   clearAudio(): void {
@@ -304,7 +367,30 @@ export class AvatarRuntime {
 // 本機的 blob 很快就能解碼；卡住多半是 Safari 不肯播這份 blob，不必等滿網路的逾時。
 const VIDEO_BLOB_TIMEOUT_MS = 8_000;
 const VIDEO_URL_TIMEOUT_MS = 15_000;
+// HTMLMediaElement.NETWORK_EMPTY：瀏覽器還沒開始選影片來源。
+const NETWORK_EMPTY = 0;
 const GESTURE_EVENTS = ["pointerdown", "touchend", "keydown"] as const;
+
+/** "needs-gesture": the browser will not even start loading the video before a tap or key press. */
+type VideoLoadResult = "ready" | "needs-gesture";
+
+/**
+ * This window and every same-origin window around it. 有些網站把人物放在不接收點擊的
+ * 同源 iframe，使用者點的是外層頁面；跨來源的外層讀不到，就只聽到自己這一層。
+ */
+function gestureWindows(): Window[] {
+  const windows: Window[] = [window];
+  let current: Window = window;
+  try {
+    while (current.parent && current.parent !== current && current.parent.document) {
+      current = current.parent;
+      windows.push(current);
+    }
+  } catch {
+    // 跨來源的外層視窗。
+  }
+  return windows;
+}
 
 const BLOB_VIDEO_BLOCKED_KEY = "openvman-avatar:blob-video-blocked";
 
@@ -328,13 +414,6 @@ function isAutoplayBlocked(error: unknown): boolean {
   return (error as { name?: unknown } | null)?.name === "NotAllowedError";
 }
 
-function loadVideo(video: HTMLVideoElement, src: string, timeoutMs: number): Promise<void> {
-  video.src = src;
-  const ready = waitForVideoReady(video, src, timeoutMs);
-  video.load();
-  return ready;
-}
-
 function isGzip(payload: Uint8Array): boolean {
   return payload.length >= 2 && payload[0] === 0x1f && payload[1] === 0x8b;
 }
@@ -343,52 +422,57 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function waitForVideoReady(
+function loadVideo(
   video: HTMLVideoElement,
   src: string,
   timeoutMs: number,
-): Promise<void> {
-  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-    return Promise.resolve();
-  }
-
+): Promise<VideoLoadResult> {
   return new Promise((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
-      cleanup();
-      reject(new OpenVmanAvatarError(
-        "RESOURCE_LOAD_FAILED",
-        `Avatar character video timed out while loading ${src}.`,
-      ));
-    }, timeoutMs);
-
-    const cleanup = (): void => {
+    let timeout: number | undefined;
+    let playState = "pending";
+    const startedAt = Date.now();
+    const settle = (finish: () => void): void => {
       window.clearTimeout(timeout);
       video.removeEventListener("canplay", handleCanPlay);
       video.removeEventListener("error", handleError);
       video.removeEventListener("loadeddata", handleCanPlay);
+      document.removeEventListener("visibilitychange", armTimeout);
+      finish();
     };
-    const handleCanPlay = (): void => {
-      cleanup();
-      resolve();
-    };
+    const fail = (reason: string): void => settle(() => reject(new OpenVmanAvatarError(
+      "RESOURCE_LOAD_FAILED",
+      `Avatar character video ${reason} (readyState=${video.readyState} `
+        + `networkState=${video.networkState} play=${playState} `
+        + `visibility=${document.visibilityState} elapsedMs=${Date.now() - startedAt}).`,
+    )));
+    const handleCanPlay = (): void => settle(() => resolve("ready"));
     const handleError = (): void => {
-      cleanup();
-      const mediaMessage = video.error?.message
-        ? `: ${video.error.message}`
-        : "";
-      reject(new OpenVmanAvatarError(
-        "RESOURCE_LOAD_FAILED",
-        `Avatar character video failed to load ${src}${mediaMessage}.`,
-      ));
+      fail(`failed to load ${src}${video.error?.message ? `: ${video.error.message}` : ""}`);
+    };
+    // 背景分頁不載影片，計時器也會被凍結：只算頁面看得到的時間，回到前景重新計時。
+    const armTimeout = (): void => {
+      window.clearTimeout(timeout);
+      if (document.visibilityState === "hidden") return;
+      timeout = window.setTimeout(() => fail(`timed out while loading ${src}`), timeoutMs);
     };
 
     video.addEventListener("canplay", handleCanPlay, { once: true });
     video.addEventListener("error", handleError, { once: true });
     video.addEventListener("loadeddata", handleCanPlay, { once: true });
+    document.addEventListener("visibilitychange", armTimeout);
+    armTimeout();
+    video.src = src;
+    video.load();
 
-    if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-      handleCanPlay();
-    }
+    // iOS 關掉「自動播放影片預覽」時，沒有手勢連載入都不會開始，不會有任何事件（VH-458）；
+    // 只有 play() 被拒才看得出來。省電模式也會拒絕 play()，但影片照常載入（networkState
+    // 不是 EMPTY），那種情況繼續等影片載好。
+    video.play().then(() => { playState = "started"; }, (error: unknown) => {
+      playState = (error as { name?: string } | null)?.name ?? "rejected";
+      if (isAutoplayBlocked(error) && video.networkState === NETWORK_EMPTY) {
+        settle(() => resolve("needs-gesture"));
+      }
+    });
   });
 }
 

@@ -264,3 +264,12 @@ test('a character load that fails mid-speech does not freeze an open mouth', asy
   assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] });
   assert.equal(player.restarted, true, 'the old character keeps playing after a failed switch');
 });
+
+test('a video iOS will not load before a tap is reported at once, not after the load timeout', async () => {
+  const { engine } = engineWithController();
+  Object.assign(engine.video, { networkState: 0, readyState: 0, load() {} });
+  const started = performance.now();
+  await assert.rejects(
+    engine.loadCharacter('/person', { payload: encoded(payload()) }), { name: 'VideoNeedsGestureError' });
+  assert.ok(performance.now() - started < 1000);
+});

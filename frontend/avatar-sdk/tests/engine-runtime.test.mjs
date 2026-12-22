@@ -340,3 +340,13 @@ for (const [route, config, init] of [
     ));
   });
 }
+
+test("a video iOS will not load before a tap is kept and handed to the original engine", async () => {
+  const storage = cacheStorage();
+  const loadError = Object.assign(new Error("needs a tap"), { name: "VideoNeedsGestureError" });
+  const { sdk, requests } = page({ storage, loadError });
+  await assert.rejects(sdk.init(options));
+  await settle();
+  assert.ok([...storage.files.keys()].some(key => key.includes("/01.webm?openvman-cache=v2")));
+  assert.ok(requests.some(r => r.url.endsWith("combined_data.json.gz")));
+});

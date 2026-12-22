@@ -207,8 +207,15 @@ async function createInstance(
       return engineFailed(error);
     });
     if (engine && engineAssets) {
-      runtime = await engine.loadCharacter(engineAssets).then(() => engine, (error: unknown) => {
+      runtime = await engine.loadCharacter(engineAssets).then(() => {
+        void engineAssets.saveToCache().catch(() => {});
+        return engine;
+      }, (error: unknown) => {
         engine.dispose();
+        // iOS 要使用者點了才肯載影片：檔案沒壞，照樣存；由原版請使用者點一下。
+        if ((error as Error | null)?.name === "VideoNeedsGestureError") {
+          void engineAssets.saveToCache().catch(() => {});
+        }
         // 原版要一張沒被 v2 用過的畫布。
         removeAvatarDom(dom);
         dom = createAvatarDom(options);
@@ -224,10 +231,9 @@ async function createInstance(
       assets = original;
       const legacy = await AvatarRuntime.create(original);
       runtime = legacy;
-      await legacy.loadCharacter(original);
+      // 播得出來才存：載不起來的那份不留到下次開頁（存檔失敗只是下次再下載）。
+      await legacy.loadCharacter(original, () => void original.saveToCache().catch(() => {}));
     }
-    // 播得出來才存：載不起來的那份不留到下次開頁（存檔失敗只是下次再下載）。
-    void assets.saveToCache().catch(() => {});
   } catch (error) {
     if (runtime) {
       runtime.dispose();

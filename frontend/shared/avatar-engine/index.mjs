@@ -182,6 +182,13 @@ export class AvatarEngine {
         throw interrupted();
       this.video.src = videoUrl || `${base}/01.webm`;
       this.video.load();
+      // iOS with Auto-Play Video Previews off never starts load() without a tap and fires no
+      // event. Normally the state leaves EMPTY (0) at once, so report it instead of timing out.
+      if (this.video.networkState === 0) {
+        const error = new Error("人物影片要使用者點擊後才能載入");
+        error.name = "VideoNeedsGestureError";
+        throw error;
+      }
       await this.waitForVideo(requestSignal);
       if (
         requestSignal.aborted ||

@@ -221,6 +221,9 @@ export class AvatarMotionSession {
       signal.addEventListener('abort', aborted, { once: true })
       video.src = source
       video.load()
+      // iOS 關掉「自動播放影片預覽」時，沒有手勢 load() 不會開始，也沒有任何事件；正常情況
+      // 呼叫後 networkState 就不是 EMPTY（0）。不等 15 秒，馬上退回一般人物，由它請使用者點一下。
+      if (video.networkState === 0) finish(new Error('HCIOT 動作影片要使用者點擊後才能載入'))
     })
   }
 
