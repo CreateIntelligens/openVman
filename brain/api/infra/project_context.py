@@ -92,28 +92,49 @@ def resolve_embedding_index_state_path(
     return ctx.project_root / f"knowledge_index_state__emb_{digest}.json"
 
 
+PROJECT_LABEL_FILENAME = "project.label"
+
+
+def project_generation(ctx: ProjectContext) -> tuple[int, int] | None:
+    """Tell a project apart from an earlier, deleted one with the same ID.
+
+    專案 ID 由名稱算出，刪掉後用同名重建會拿到同一個 ID 與路徑；刪除又只發生在其中一個
+    process，別的 process 仍握著舊專案的連線。名稱檔在建立時最先寫入，用它的 inode 與
+    時間分辨。沒有名稱檔的專案（預設專案）回 None，跟以前一樣只看路徑。
+    """
+    try:
+        stat = (ctx.project_root / PROJECT_LABEL_FILENAME).stat()
+    except OSError:
+        return None
+    return stat.st_ino, stat.st_mtime_ns
+
+
 # ---------------------------------------------------------------------------
 # Per-project LanceDB connection cache
 # ---------------------------------------------------------------------------
 
-_db_cache: dict[str, Any] = {}
+# 專案 ID → (專案世代, 連線)；世代不同就換掉，不會越積越多。
+_db_cache: dict[str, tuple[Any, Any]] = {}
 _db_lock = Lock()
 
 
 def get_project_db(ctx: ProjectContext) -> Any:
     """Return a cached LanceDB connection for the given project."""
-    if ctx.project_id in _db_cache:
-        return _db_cache[ctx.project_id]
+    generation = project_generation(ctx)
+    cached = _db_cache.get(ctx.project_id)
+    if cached is not None and cached[0] == generation:
+        return cached[1]
 
     with _db_lock:
-        if ctx.project_id in _db_cache:
-            return _db_cache[ctx.project_id]
+        cached = _db_cache.get(ctx.project_id)
+        if cached is not None and cached[0] == generation:
+            return cached[1]
 
         import lancedb
 
         ctx.lancedb_path.parent.mkdir(parents=True, exist_ok=True)
         conn = lancedb.connect(str(ctx.lancedb_path))
-        _db_cache[ctx.project_id] = conn
+        _db_cache[ctx.project_id] = (generation, conn)
         return conn
 
 
@@ -121,24 +142,27 @@ def get_project_db(ctx: ProjectContext) -> Any:
 # Per-project SessionStore cache
 # ---------------------------------------------------------------------------
 
-_session_store_cache: dict[Path, Any] = {}
+_session_store_cache: dict[Path, tuple[Any, Any]] = {}
 _session_store_lock = Lock()
 
 
 def get_project_session_store(ctx: ProjectContext):
     """Return a cached SessionStore for the given project."""
     path = ctx.session_db_path
-    if path in _session_store_cache:
-        return _session_store_cache[path]
+    generation = project_generation(ctx)
+    cached = _session_store_cache.get(path)
+    if cached is not None and cached[0] == generation:
+        return cached[1]
 
     with _session_store_lock:
-        if path in _session_store_cache:
-            return _session_store_cache[path]
+        cached = _session_store_cache.get(path)
+        if cached is not None and cached[0] == generation:
+            return cached[1]
 
         from memory.session_store import SessionStore
 
         store = SessionStore(db_path=str(path))
-        _session_store_cache[path] = store
+        _session_store_cache[path] = (generation, store)
         return store
 
 

@@ -10,7 +10,11 @@ from typing import TYPE_CHECKING, Any
 
 from config import get_settings
 from infra.file_lock import file_lock
-from infra.project_context import get_project_db, resolve_project_context
+from infra.project_context import (
+    get_project_db,
+    project_generation,
+    resolve_project_context,
+)
 from memory.embedder import encode_text
 
 if TYPE_CHECKING:
@@ -208,4 +212,6 @@ def _table_cache_key(
         or getattr(cfg, "resolved_embedding_write_identity", "")
         or cfg.resolved_embedding_active_version
     )
-    return f"{project_id}:{version}"
+    # 帶上專案世代：刪掉後同名重建的專案要重新建表。
+    generation = project_generation(resolve_project_context(project_id))
+    return f"{project_id}:{generation}:{version}"
