@@ -72,7 +72,7 @@ const avatar = await OpenVmanAvatar.init({
 | `language` | 否 | 無 | `zh`、`en`、`es`、`ja`、`ko`。設定後每次 `ask()` 的請求都帶 `language`：整場對話一律用這個語言回答，知識也只查這個語言（使用者改講別種語言也一樣）；`greet()` 用它挑開場白。不設就不帶，行為與之前相同。不支援台語。 |
 | `tts` | 否 | 後端預設 | `{ provider, voice, language }`，指定 `ask()` 合成語音的 TTS 供應商與音色；`language` 是回答要唸的語言（`zh`、`en`、`nan`…），`nan` 且專案開了台語分流時改用台語引擎。 |
 
-`init()` 先把播放程式與人物檔都拿到（瀏覽器存檔或網路），才建立 runtime 與畫面。連不上、逾時或 5xx 時自動再試兩次（間隔 1 秒、3 秒）；仍失敗就回 `RESOURCE_LOAD_FAILED`，頁面上沒有留下任何東西，可以直接再呼叫 `init()`，不必重新整理。人物影片解碼失敗（檔案已拿到之後）仍會讓這一頁不能再建 runtime（`RUNTIME_DISPOSED`）。瀏覽器不准影片自己播（iOS 省電模式、頁面還沒被點過）時 `init()` 照樣成功：人物停在第一格，`avatar.videoAwaitingGesture` 為 `true`，訂閱 `error` 會收到一次 `AUTOPLAY_BLOCKED`；使用者在頁面任何地方點一下或按鍵，影片就開始播。
+`init()` 先把播放程式與人物檔都拿到（瀏覽器存檔或網路），才建立 runtime 與畫面。連不上、逾時或 5xx 時自動再試兩次（間隔 1 秒、3 秒）；仍失敗就回 `RESOURCE_LOAD_FAILED`，頁面上沒有留下任何東西，可以直接再呼叫 `init()`，不必重新整理。人物影片解碼失敗（檔案已拿到之後）仍會讓這一頁不能再建 runtime（`RUNTIME_DISPOSED`）。瀏覽器不准影片自己播時 `init()` 照樣成功，`avatar.videoAwaitingGesture` 為 `true`，訂閱 `error` 會收到一次 `AUTOPLAY_BLOCKED`；使用者在頁面任何地方點一下或按鍵，影片就開始播（SDK 放在同源 iframe 時，點外層頁面也算）。iOS 省電模式下人物停在第一格；使用者關掉 iOS「輔助使用 → 動態效果 → 自動播放影片預覽」時，連影片都還不能載入，**人物是空白的**，所以網頁一定要顯示「點一下開始」之類的提示。影片載入的逾時只算頁面看得到的時間：頁面在背景開啟時，`init()` 會等到回到前景才繼續。
 
 同一頁只允許一個 WASM runtime。完全相同的設定會回傳既有 instance；不同設定會回報 `INSTANCE_EXISTS`。`embedKey`、`projectId`、`personaId` 與 `tts` 一併計入設定比對，因此只改對話選項再次 `init()` 同樣會被拒絕。`destroy()` 後必須重新載入頁面才能再次初始化。
 
