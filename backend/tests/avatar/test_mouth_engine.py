@@ -1,6 +1,7 @@
 """The experimental mouth engine is an opt-in extra; the original stays the default."""
 
 import gzip
+import inspect
 import io
 import json
 import math
@@ -196,3 +197,8 @@ def test_existing_responses_keep_their_original_fields(client, tmp_path):
         },
     ).json()["character"]
     assert set(created) == SUMMARY_KEYS
+
+
+def test_switching_runs_off_the_event_loop():
+    # Checking a long character's data takes seconds; chats on the same worker must not wait for it.
+    assert not inspect.iscoroutinefunction(avatar_routes.update_character_mouth_engine)

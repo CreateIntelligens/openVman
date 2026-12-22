@@ -17,11 +17,15 @@ import {
        createLatestRequestGuard,
        parseAvatarCatalog,
        applyMouthEngines,
+       withinMs,
        fetchErrorMessage,
        type AvatarCharacter,
 } from './useAvatarCatalogCore'
 
 export { DEFAULT_AVATAR_CATALOG_ENDPOINT, type AvatarCharacter }
+
+/** The character list waits this long for the engine settings, like the SDK does. */
+const MOUTH_ENGINES_TIMEOUT_MS = 2_000
 
 export interface AvatarCatalogOptions {
        /** Override the catalog endpoint (default: '/api/v1/avatar'). */
@@ -65,10 +69,13 @@ export function useAvatarCatalog(options: AvatarCatalogOptions = {}): AvatarCata
                      const body = await res.json().catch(() => null)
                      if (!guard.isLatest(ticket)) return
                      const parsed = parseAvatarCatalog(body)
-                     // 嘴型設定在獨立端點（`GET /api/v1/avatar` 的格式不變）；取不到就全部維持原版。
-                     const engines = await doFetch(`${endpoint.split('?')[0]}/mouth-engines${url.slice(url.indexOf('?') > -1 ? url.indexOf('?') : url.length)}`)
-                            .then((r) => (r.ok ? r.json() : null))
-                            .catch(() => null)
+                     // 嘴型設定在獨立端點（`GET /api/v1/avatar` 的格式不變）；取不到或太慢就全部維持原版。
+                     const query = url.includes('?') ? url.slice(url.indexOf('?')) : ''
+                     const engines = await withinMs(
+                            doFetch(`${endpoint.split('?')[0]}/mouth-engines${query}`)
+                                   .then((r) => (r.ok ? r.json() : null)),
+                            MOUTH_ENGINES_TIMEOUT_MS,
+                     )
                      if (!guard.isLatest(ticket)) return
                      characters.value = applyMouthEngines(parsed, engines)
               } catch (err) {

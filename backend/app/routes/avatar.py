@@ -511,7 +511,7 @@ async def list_mouth_engines(
 
 
 @router.put("/api/v1/avatar/{char_id}/mouth-engine", summary="切換 Avatar 角色嘴型引擎")
-async def update_character_mouth_engine(
+def update_character_mouth_engine(
     char_id: str,
     payload: UpdateMouthEngineRequest,
     _admin: CurrentAccount = Depends(require_admin),

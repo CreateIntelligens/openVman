@@ -74,3 +74,23 @@ def test_sdk_origin_and_preflight(embed_env):
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
     assert client.get(PATH, headers=_headers(key.key_id, OTHER_ORIGIN)).status_code == 403
     assert client.get(PATH, headers=_headers("ovk_unknown")).status_code == 401
+
+
+def test_looking_up_engines_does_not_use_up_the_chat_quota(embed_env):
+    _, client, key, runtime = embed_env
+    runtime.embed_keys.update(key.key_id, daily_request_quota=1, rate_limit_per_minute=1)
+    for _ in range(3):
+        assert client.get(PATH, headers=_headers(key.key_id)).status_code == 200
+    assert client.get("/api/v1/characters", headers=_headers(key.key_id)).status_code == 200
+    assert client.get("/api/v1/characters", headers=_headers(key.key_id)).status_code == 429
+
+
+def test_engine_lookup_has_its_own_limit(embed_env, monkeypatch):
+    from app.auth import embed
+
+    _, client, key, _ = embed_env
+    monkeypatch.setitem(embed._UNMETERED_ROUTE_LIMITS, ("GET", PATH), 1)
+    assert client.get(PATH, headers=_headers(key.key_id)).status_code == 200
+    limited = client.get(PATH, headers=_headers(key.key_id))
+    assert limited.status_code == 429
+    assert int(limited.headers["Retry-After"]) >= 1

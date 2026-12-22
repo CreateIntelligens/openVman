@@ -98,3 +98,14 @@ test("the catalog list body alone never switches a character to the experimental
   const list = parseAvatarCatalog({ characters: [{ char_id: "a", mouth_engine: "experimental" }] });
   assert.equal(list[0].mouth_engine, undefined);
 });
+
+const { withinMs } = await import(moduleUrl);
+
+test("the character list does not wait for engine settings that never arrive", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const waiting = withinMs(new Promise(() => {}), 2000);
+  t.mock.timers.tick(2000);
+  assert.equal(await waiting, null);
+  assert.equal(await withinMs(Promise.reject(new Error("offline")), 2000), null);
+  assert.equal(await withinMs(Promise.resolve("settings"), 2000), "settings");
+});

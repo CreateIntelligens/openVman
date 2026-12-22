@@ -165,7 +165,7 @@ async function createInstance(
         error instanceof Error ? error.message : String(error),
       );
   });
-  const dom = createAvatarDom(options);
+  let dom = createAvatarDom(options);
   const handlers = new Map<
     OpenVmanAvatarEventType,
     Set<OpenVmanAvatarEventHandler<OpenVmanAvatarEventType>>
@@ -189,31 +189,42 @@ async function createInstance(
   });
   let runtime: AvatarRuntime | EngineRuntime | null = null;
   try {
-    const engine = "payload" in assets
-      ? await EngineRuntime.create(
-        resourceBaseUrl, output, speakingChanged,
-        (error) => emit("error", {
-          code: "AUDIO_PLAYBACK_FAILED", message: error.message, type: "error",
-        }),
-        stalled,
-      ).catch((error: unknown) => {
-        // 宿主網站的 CSP 可能擋掉 Worker 或模組；切引擎不能讓原本能用的嵌入頁壞掉。
-        console.warn("[openvman-avatar] The experimental engine could not start; using the original.", error);
-        return null;
-      })
-      : null;
-    if (engine && "payload" in assets) {
-      runtime = engine;
-      await engine.loadCharacter(assets);
-    } else {
+    const engineAssets = "payload" in assets ? assets : null;
+    // 宿主網站的 CSP 或舊瀏覽器可能跑不動 v2；切引擎不能讓原本能用的嵌入頁壞掉。
+    const engineFailed = (error: unknown): null => {
+      console.warn("[openvman-avatar] The experimental engine could not start; using the original.", error);
+      return null;
+    };
+    const engine = engineAssets && await EngineRuntime.create(
+      resourceBaseUrl, output, speakingChanged,
+      (error) => emit("error", {
+        code: "AUDIO_PLAYBACK_FAILED", message: error.message, type: "error",
+      }),
+      stalled,
+    ).catch((error: unknown) => {
+      // 檔案本身沒問題：先存起來，這個網站下次開頁才不會再整份重抓。
+      void engineAssets.saveToCache().catch(() => {});
+      return engineFailed(error);
+    });
+    if (engine && engineAssets) {
+      runtime = await engine.loadCharacter(engineAssets).then(() => engine, (error: unknown) => {
+        engine.dispose();
+        // 原版要一張沒被 v2 用過的畫布。
+        removeAvatarDom(dom);
+        dom = createAvatarDom(options);
+        return engineFailed(error);
+      });
+    }
+    if (!runtime) {
       const original = "payload" in assets
         ? await loadAvatarAssets(
           resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
         )
         : assets;
       assets = original;
-      runtime = await AvatarRuntime.create(original);
-      await runtime.loadCharacter(original);
+      const legacy = await AvatarRuntime.create(original);
+      runtime = legacy;
+      await legacy.loadCharacter(original);
     }
     // 播得出來才存：載不起來的那份不留到下次開頁（存檔失敗只是下次再下載）。
     void assets.saveToCache().catch(() => {});

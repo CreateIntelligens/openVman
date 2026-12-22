@@ -334,6 +334,12 @@ export async function forgetAssetGroup(groupKey: string): Promise<void> {
   if (cache) await purgeGroup(cache, groupKey).catch(() => {});
 }
 
+/** Whether this browser holds a complete copy of the group. */
+export async function hasStoredGroup(group: AssetGroup): Promise<boolean> {
+  const cache = await openCache();
+  return !!cache && !!(await readCachedGroup(cache, group).catch(() => null));
+}
+
 /** Downloads *url* without reading or writing the browser's copy. */
 export async function downloadAsset(url: string, embedKey?: string): Promise<Blob> {
   return readBody(url, await requestHeaders(url, HEADERS_TIMEOUT_MS, { embedKey }));

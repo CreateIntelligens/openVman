@@ -49,6 +49,8 @@ const LOCAL_FORBIDDEN_PREFIXES = [
   "/api/v1/asr/",
   // 開場白取不到就靜默略過，不能因為它 403 把整頁換成「權限不足」。
   "/api/v1/personas/greeting",
+  // 嘴型設定取不到就用原版，人物照常顯示。
+  "/api/v1/avatar/mouth-engines",
   // 進場與主持頁會自行顯示壓測接口回傳的權限錯誤。
   "/api/v1/loadtest/",
 ]

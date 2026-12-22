@@ -34,8 +34,8 @@ META_FILENAME = "meta.json"
 MOUTH_ENGINE_ORIGINAL = "original"
 MOUTH_ENGINE_EXPERIMENTAL = "experimental"
 MOUTH_ENGINES = (MOUTH_ENGINE_ORIGINAL, MOUTH_ENGINE_EXPERIMENTAL)
-# 實驗嘴型資料只是附加檔，上限與 combined_data 同級即可。
-RENDER_DATA_LIMIT = 256 * 1024 * 1024
+# 實際資料解壓後 800 格約 6 MB；JSON 解析成物件後記憶體會放大二十多倍，上限不能照影片檔的級數給。
+RENDER_DATA_LIMIT = 32 * 1024 * 1024
 
 
 class CharacterExists(ValueError):

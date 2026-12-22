@@ -95,3 +95,13 @@ export function createLatestRequestGuard(): { start: () => number; isLatest: (ti
               isLatest: (ticket: number) => ticket === latest,
        }
 }
+
+/** The value of an optional request, or null when it fails or takes longer than `ms`. */
+export function withinMs<T>(request: Promise<T>, ms: number): Promise<T | null> {
+       return new Promise((resolve) => {
+              const timer = setTimeout(() => resolve(null), ms)
+              request
+                     .then(resolve, () => resolve(null))
+                     .finally(() => clearTimeout(timer))
+       })
+}

@@ -8,7 +8,7 @@ const origin = "https://avatar.example";
 const setting = { mouth_engine: "experimental", has_render_data: true };
 const options = { characterId: "demo", embedKey: "test-key" };
 
-function page({ lookup = () => Response.json({ engines: { demo: setting } }), missing, storage, startError, serve } = {}) {
+function page({ lookup = () => Response.json({ engines: { demo: setting } }), missing, storage, startError, loadError, serve } = {}) {
   const requests = [];
   const calls = [];
   const original = {
@@ -27,14 +27,18 @@ function page({ lookup = () => Response.json({ engines: { demo: setting } }), mi
     currentScript: { src: origin + "/static/sdk/openvman-avatar-sdk.js" },
     head: { append() {} }, body: { append() {} },
     createElement: () => ({
-      style: { setProperty() {} }, dataset: {}, remove() {},
-      append(...children) { for (const child of children) elements.set(child.id, child); },
+      style: { setProperty() {} }, dataset: {}, children: [],
+      remove() { for (const child of this.children) elements.delete(child.id); },
+      append(...children) {
+        this.children.push(...children);
+        for (const child of children) elements.set(child.id, child);
+      },
     }),
     getElementById: (id) => elements.get(id),
   });
   const engine = {
     video: new EventTarget(), subscribe() {},
-    loadCharacter(base, assets) { calls.push([base, ...assets.payload, assets.videoUrl.startsWith("blob:")]); },
+    async loadCharacter(base, assets) { if (loadError) throw loadError; calls.push([base, ...assets.payload, assets.videoUrl.startsWith("blob:")]); },
     async prepare() {},
     speaking: false, bufferedSeconds: 0,
     audioContext: {
@@ -85,7 +89,8 @@ test("v2 owns the video, decoded audio and PCM, and never fetches legacy assets"
     origin + "/static/characters/demo/render_data.json.gz",
     origin + "/static/characters/demo/01.webm",
   ]);
-  assert.ok(requests.every(r => r.init.headers["X-Embed-Key"] === options.embedKey));
+  // Only the settings lookup carries the key; a public character's files never use it up.
+  assert.deepEqual(requests.map(r => r.init.headers?.["X-Embed-Key"]), [options.embedKey, undefined, undefined]);
   assert.deepEqual(calls, ["speaker", "pause", "clear src", "load",
     [origin + "/static/characters/demo", 31, 139, true]]);
   await avatar.playAudio(new Blob(["wav"]));
@@ -101,24 +106,78 @@ test("v2 owns the video, decoded audio and PCM, and never fetches legacy assets"
   assert.equal(calls.at(-1), "dispose");
 });
 
-test("v2 caches both files and revalidates with the key", async () => {
+const cacheStorage = () => {
   const files = new Map();
-  const storage = { open: async () => ({
+  return { files, open: async () => ({
     match: async key => files.get(key)?.clone(),
     put: async (key, value) => files.set(key, value),
+    delete: async key => files.delete(key),
     keys: async () => [],
   }) };
-  const first = await page({ storage }).sdk.init(options);
+};
+const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+const needsKey = (_url, init) => init.headers?.["X-Embed-Key"]
+  ? new Response(Uint8Array.of(31, 139), { headers: { "last-modified": "today" } })
+  : new Response(null, { status: 404 });
+
+test("v2 caches both files of a project character and revalidates with the key", async () => {
+  const storage = cacheStorage();
+  const first = await page({ storage, serve: needsKey }).sdk.init(options);
   assert.equal(first.assetsFromCache, false);
-  await new Promise(resolve => setImmediate(resolve));
+  await settle();
   first.destroy();
-  assert.ok([...files.keys()].some(key => key.includes("/01.webm?openvman-cache=v2%3A")));
-  const again = page({ storage });
+  assert.ok([...storage.files.keys()].some(key => key.includes("/01.webm?openvman-cache=v2%3Akey%3A")));
+  const again = page({ storage, serve: needsKey });
   const second = await again.sdk.init(options);
   assert.equal(second.assetsFromCache, true);
-  assert.ok(again.requests.slice(1).every(r =>
-    r.init.cache === "no-cache" && r.init.headers["X-Embed-Key"] === options.embedKey));
+  const keyed = again.requests.slice(1).filter(r => r.init.headers);
+  assert.equal(keyed.length, 2);
+  assert.ok(keyed.every(r => r.init.cache === "no-cache" && r.init.headers["X-Embed-Key"] === options.embedKey));
   second.destroy();
+});
+
+for (const [who, serve] of [["public", undefined], ["project", needsKey]]) {
+  test(`a stored v2 copy of a ${who} character still shows while the server is down`, async () => {
+    const storage = cacheStorage();
+    const first = await page({ storage, serve }).sdk.init(options);
+    await settle();
+    first.destroy();
+    const down = () => new Response(null, { status: 503 });
+    const offline = page({ storage, lookup: down, serve: down });
+    const second = await offline.sdk.init(options);
+    assert.equal(second.assetsFromCache, true);
+    assert.ok(!offline.requests.some(r => r.url.includes("/runtime/")));
+    second.destroy();
+  });
+}
+
+test("a clear answer of original wins over a stored v2 copy", async () => {
+  const storage = cacheStorage();
+  const first = await page({ storage }).sdk.init(options);
+  await settle();
+  first.destroy();
+  const { sdk, requests, calls } = page({ storage, lookup: () => Response.json({ engines: {} }) });
+  await assert.rejects(sdk.init(options), { code: "RESOURCE_LOAD_FAILED" });
+  assert.ok(requests.some(r => r.url.endsWith("combined_data.json.gz")));
+  assert.deepEqual(calls, []);
+});
+
+test("a host that blocks the engine does not download the v2 files on every visit", async () => {
+  const storage = cacheStorage();
+  const startError = new Error("Refused to create a worker");
+  await assert.rejects(page({ storage, startError }).sdk.init(options));
+  await settle();
+  assert.ok([...storage.files.keys()].some(key => key.includes("/render_data.json.gz?openvman-cache=v2")));
+});
+
+test("a character the engine cannot show falls back to the original on a fresh canvas", async () => {
+  const { sdk, requests, calls } = page({ loadError: new Error("DecompressionStream is not defined") });
+  // The fake page has no original runtime, so init still ends in its download error.
+  await assert.rejects(sdk.init(options), { code: "RESOURCE_LOAD_FAILED" });
+  assert.equal(calls.at(-1), "dispose");
+  assert.ok(requests.some(r => r.url.endsWith("/static/sdk/runtime/OpenVmanAvatarRuntime.js")));
+  // The runtime never started, so the page may try again.
+  await assert.rejects(sdk.init(options), { code: "RESOURCE_LOAD_FAILED" });
 });
 
 test("custom asset origins never receive the key", async () => {
