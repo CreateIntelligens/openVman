@@ -45,7 +45,9 @@ def test_responses_follow_the_contract(client, brain):  # noqa: F811
     validate(created.json(), _schema("trial-create-response"))
     key = _key(created)
     brain.fail = {("POST", "knowledge/reindex")}
-    validate(_upload(client, key).json(), _schema("trial-document-response"))
+    # CI 沒裝轉 Word 的套件；契約只看回應格式，用 .md 就夠。
+    accepted = _upload(client, key, "note.md", "# 標題\n內容".encode())
+    validate(accepted.json(), _schema("trial-document-response"))
     validate(_wait(client, key, "failed"), _schema("trial-status-response"))
     validate(_upload(client, key, "a.pdf", b"x").json(), _schema("trial-error"))
 

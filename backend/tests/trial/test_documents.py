@@ -132,6 +132,16 @@ def test_a_broken_converter_is_not_blamed_on_the_file(
     assert f"exit={exit_code}" in caplog.text
 
 
+def test_a_missing_word_converter_is_not_blamed_on_the_file(monkeypatch, tmp_path):
+    source = documents._WORKER.read_text(encoding="utf-8")
+    worker = tmp_path / "worker.py"
+    worker.write_text(source.replace("import anydoc", "import anydoc_is_not_installed"))
+    monkeypatch.setattr(documents, "_WORKER", worker)
+    with pytest.raises(TrialError) as caught:
+        _convert((_FIXTURES / "sample.docx").read_bytes(), ".docx")
+    assert caught.value.code == "PROCESSING_FAILED"
+
+
 def test_the_converter_can_find_a_shared_libpython(monkeypatch):
     monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/python/lib")
     assert documents._worker_env()["LD_LIBRARY_PATH"] == "/opt/python/lib"

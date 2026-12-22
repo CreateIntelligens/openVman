@@ -11,6 +11,7 @@ import sys
 EXIT_NO_TEXT = 10
 EXIT_TOO_LONG = 11
 EXIT_UNSUPPORTED = 12
+EXIT_UNAVAILABLE = 13
 
 _CPU_SECONDS = 20
 _MEMORY_BYTES = 1024 * 1024 * 1024
@@ -55,7 +56,11 @@ def _read(source: str, suffix: str) -> str:
             sys.exit(EXIT_UNSUPPORTED)
         return text
 
-    import anydoc
+    try:
+        import anydoc
+    except ImportError:
+        # 部署少裝套件，不是檔案的問題。
+        sys.exit(EXIT_UNAVAILABLE)
 
     try:
         return anydoc.to_markdown(source) or ""
