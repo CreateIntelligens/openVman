@@ -270,7 +270,7 @@ migration 前的 session。詳見 [帳號管理手冊](account-administration.md
 
 1. 該 commit（預設 `origin/main` 最新）的 `docker-compose.yml` 要跟這份 checkout 一樣，否則先
    `git pull --ff-only` 與 `./scripts/up.sh`；新 image 不能配到舊的 env、volumes、ports。
-2. 找出該 commit 在 `main` 上的所有 CI run（push、手動 `workflow_dispatch`、dynamic 都算），全部 `success` 才繼續；
+2. 找出該 commit 在 `main` 上的所有 CI run（push、手動 `workflow_dispatch`、CodeQL 等 dynamic 都算，只有 Dependabot 自己的更新工作不算），全部 `success` 才繼續；
    還在跑或還沒排上時回 exit 3，等跑完再執行；被取消或失敗就不部署。`--sha` 只接受曾經是 `main`
    最新一筆、自己有 CI run 的 commit，`--sha` 帶空值是用法錯誤，不會變成「最新」。
 3. 用 CI 打的 commit SHA tag 向 GHCR 解析 digest（沒重建的 image 也會補標 SHA，digest 不變），只處理

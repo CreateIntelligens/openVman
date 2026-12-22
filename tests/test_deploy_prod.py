@@ -235,6 +235,22 @@ class DeployProdTest(unittest.TestCase):
         self.assertIn("did not pass", result.stderr)
         self.assertEqual(self.state()["recreated"], [])
 
+    def test_dependabot_update_failure_does_not_block_a_green_commit(self) -> None:
+        state = runs(("Docker Publish", "completed", "success"),
+                     ("npm_and_yarn in /frontend/app for parse5 - Update #1", "completed", "failure"))
+        state["workflow_runs"][1]["path"] = "dynamic/dependabot/dependabot-updates"
+        self.write_state(runs=state)
+        result = self.run_script("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_other_dynamic_failures_still_refuse(self) -> None:
+        for path in ("dynamic/github-code-scanning/codeql", ".github/workflows/dependabot-updates.yml"):
+            with self.subTest(path=path):
+                state = runs(("Docker Publish", "completed", "success"), ("Check", "completed", "failure"))
+                state["workflow_runs"][1]["path"] = path
+                self.write_state(runs=state)
+                self.assertEqual(self.run_script("--dry-run").returncode, 1)
+
     def test_unhealthy_second_service_rolls_back_to_running_digests(self) -> None:
         # 舊 override 沒釘 avatar：退回不能讓它落到本機 :latest（STRAY），要回到原本在跑的 OLD。
         before = f"services:\n  api:\n    image: {REG}/openvman-api@{OLD['openvman-api']}\n"

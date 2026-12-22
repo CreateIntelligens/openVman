@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- **[2026-12-22]** **Dependabot 升級失敗不再擋住部署**：[部署腳本](scripts/deploy-prod.sh) 要求 `main` 上的工作全部成功，連 Dependabot 開升級 PR 的工作也算，有套件升不上去就部署不了。現在只略過 GitHub 內建的這一支；CodeQL、建置與契約檢查照舊要全過，image 簽章檢查不變。
 - **[2026-12-22]** **iPhone 不准影片自己載入時，改請使用者點一下，不再載入失敗**：使用者關掉 iOS「自動播放影片預覽」時，沒有手勢連影片都不會開始載入，[Avatar SDK](frontend/avatar-sdk/src/runtime.ts) 之前會等約 23 秒後讓 `init()` 失敗。現在 `init()` 會完成並發出 `AUTOPLAY_BLOCKED`，點一下就載入並播放；SDK 放在同源 iframe 時，點外層頁面也有效。頁面在背景時不計逾時，失敗訊息帶每一次嘗試的影片狀態。官方前台的[動作人物](frontend/app/src/composables/avatarMotionSession.ts) 遇到同樣情況會馬上退回一般人物並提示點一下，不再多等 15 秒（VH-458）。
 - **[2026-12-22]** **專案刪掉後用同名重建，對話不再失敗**：同名專案會拿到同一個 ID，而對話服務仍握著舊專案的資料庫，每一題都回 503，要重啟才恢復。[專案連線](brain/api/infra/project_context.py) 現在會認出專案是重建的並重新開啟。
 - **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 的原版嘴型也能載入專案專屬人物**：初始化有給 `embedKey` 時，人物素材被拒後會帶金鑰再要一次，網站不必再自行轉發素材。公開人物與自訂素材網址的載入方式不變。

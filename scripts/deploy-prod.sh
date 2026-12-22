@@ -112,13 +112,16 @@ if ! git diff --quiet HEAD "$sha" -- "${COMPOSE_FILES[@]}"; then
 fi
 
 # --- CI gate: every workflow run on main for this commit must have succeeded. ---
-# 不分事件：push、手動 workflow_dispatch（也會重標 :<sha>）、dynamic 都算。
+# 不分事件：push、手動 workflow_dispatch（也會重標 :<sha>）、dynamic（例如 CodeQL）都算。
+# 唯一的例外是 Dependabot 自己的更新工作：它不檢查這個 commit，只是在開升級 PR，有套件升不上去
+# 就回報失敗；算進來的話，沒辦法升級的套件會一直擋住部署。只認 GitHub 內建那支的完整路徑。
 # 只有曾經是 main 最新一筆、自己有 CI run 的 commit 才部署得了（--sha 退版也一樣）。
 runs_json="$(gh api "repos/$REPO_SLUG/actions/runs?head_sha=$sha&per_page=100")" \
   || die "cannot list CI runs for $sha"
 ci_result="$(python3 -c '
 import json, sys
-runs = [r for r in json.load(sys.stdin).get("workflow_runs", []) if r.get("head_branch") == "main"]
+runs = [r for r in json.load(sys.stdin).get("workflow_runs", []) if r.get("head_branch") == "main"
+        and r.get("path") != "dynamic/dependabot/dependabot-updates"]
 publish = [r for r in runs if r.get("name") == "Docker Publish"]
 if not publish:
     print("missing -")
