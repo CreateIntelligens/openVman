@@ -1,0 +1,409 @@
+"""Measured geometry validation, reproducibility and source independence."""
+
+import gzip
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from pipeline import video_lips
+
+
+@pytest.fixture
+def landmarks():
+    values = np.zeros((468, 2), dtype=float)
+    angle = np.arange(20) * np.pi / 10 + np.pi
+    values[list(video_lips.OUTER_LIP)] = np.column_stack([
+        160 + 30 * np.cos(angle), 120 - 10 * np.sin(angle),
+    ])
+    values[list(video_lips.INNER_LIP)] = np.column_stack([
+        160 + 25 * np.cos(angle), 120 - 4 * np.sin(angle),
+    ])
+    # Outer eye corners about twice the mouth width apart, above it.
+    values[list(video_lips.OUTER_EYE_CORNERS)] = [[100, 60], [220, 60]]
+    return values
+
+
+def test_contours_preserve_fractional_positions_and_square_bounds(landmarks):
+    landmarks += 0.123456789
+    frame = video_lips.contours_from_landmarks(landmarks, 320, 240)
+    left, top, right, bottom = frame["region"]
+    assert right - left == pytest.approx(bottom - top)
+    assert len(frame["outer"]) == len(frame["inner"]) == 40
+    restored = np.array(frame["outer"]).reshape(20, 2)
+    restored = restored * (right - left) / 180 + [left, top]
+    np.testing.assert_allclose(restored, landmarks[list(video_lips.OUTER_LIP)])
+    assert not np.equal(np.floor(restored), restored).all()
+    # The lips, one face-scale number and the face around the mouth leave the tracker.
+    assert set(frame) == {"region", "outer", "inner", "eyeSpan", "face"}
+    assert len(frame["face"]) == 2 * video_lips.FACE_POINTS
+
+
+@pytest.mark.parametrize("shape", [(0, 2), (468, 3), (415, 2), (936,)])
+def test_bad_landmark_layout_is_rejected(shape):
+    with pytest.raises(ValueError):
+        video_lips.contours_from_landmarks(np.zeros(shape), 320, 240)
+
+
+@pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+def test_nonfinite_landmarks_are_rejected(landmarks, bad):
+    landmarks[61, 0] = bad
+    with pytest.raises(ValueError):
+        video_lips.contours_from_landmarks(landmarks, 320, 240)
+
+
+def test_degenerate_mouth_is_rejected(landmarks):
+    landmarks[291] = landmarks[61]
+    with pytest.raises(ValueError, match="Degenerate"):
+        video_lips.contours_from_landmarks(landmarks, 320, 240)
+
+
+def test_edge_crop_remains_square_and_inside_video(landmarks):
+    landmarks[:, 0] -= 120
+    frame = video_lips.contours_from_landmarks(landmarks, 320, 240)
+    left, top, right, bottom = frame["region"]
+    assert left == 0
+    assert 0 <= top < bottom <= 240
+    assert right - left == pytest.approx(bottom - top)
+
+
+def test_alpha_flattening_uses_neutral_background_and_preserves_opaque_pixels():
+    pixels = np.array([[
+        [255, 0, 33, 0], [20, 100, 240, 255], [255, 255, 255, 128],
+    ]], dtype=np.uint8)
+    result = video_lips._flatten_rgba(pixels)
+    assert result.tolist() == [[[128, 128, 128], [20, 100, 240], [192, 192, 192]]]
+
+
+def test_alpha_webm_forces_decoder_before_input_and_feeds_flattened_rgb(monkeypatch):
+    monkeypatch.setattr(video_lips, "_video_stream", lambda *args: {
+        "codec_name": "vp9", "tags": {"alpha_mode": "1"},
+    })
+
+    class Process:
+        def __init__(self, command, **kwargs):
+            assert command.index("libvpx-vp9") < command.index("-i")
+            assert command[command.index("-pix_fmt") + 1] == "rgba"
+            self.stdout = io.BytesIO(bytes([255, 0, 10, 0, 20, 100, 240, 255]))
+
+        def wait(self):
+            return 0
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(video_lips.subprocess, "Popen", Process)
+    actual = list(video_lips._rgb_frames(Path("alpha.webm"), 2, 1))
+    assert len(actual) == 1
+    assert actual[0].tolist() == [[[128, 128, 128], [20, 100, 240]]]
+
+
+def test_gzip_encoding_is_deterministic_and_failed_encoding_preserves_previous(tmp_path):
+    output = tmp_path / "render_data.json.gz"
+    payload = {"schema": "openvman.render.v2", "frames": [0.123456789]}
+    video_lips.write_video_lips(output, payload)
+    before = output.read_bytes()
+    video_lips.write_video_lips(output, payload)
+    assert output.read_bytes() == before
+    assert json.loads(gzip.decompress(before)) == payload
+    with pytest.raises(ValueError):
+        video_lips.write_video_lips(output, {"frames": [float("nan")]})
+    assert output.read_bytes() == before
+
+
+def test_sidecar_permissions_are_readable_by_other_service_users(tmp_path):
+    output = tmp_path / "render_data.json.gz"
+    video_lips.write_video_lips(output, {"schema": "openvman.render.v2"})
+    assert output.stat().st_mode & 0o777 == 0o644
+    output.chmod(0o600)
+    video_lips.write_video_lips(output, {"schema": "openvman.render.v2"})
+    assert output.stat().st_mode & 0o777 == 0o644
+
+
+def _roi_detector_fixture(*, local_face=True, detected_face=True):
+    events = []
+    normalized = np.tile([0.25, 0.75], (468, 1))
+    normalized[1] = [0.2, 0.3]
+    normalized[2] = [0.8, 0.7]
+    points = [SimpleNamespace(x=x, y=y) for x, y in normalized]
+
+    class Mesh:
+        count = 0
+
+        def __init__(self, **options):
+            self.name = "full" if self.count == 0 else "local"
+            Mesh.count += 1
+
+        def __enter__(self):
+            events.append(("enter", self.name))
+            return self
+
+        def __exit__(self, *args):
+            events.append(("close", self.name))
+
+        def process(self, rgb):
+            events.append(("process", self.name, rgb.shape[:2]))
+            faces = [SimpleNamespace(landmark=points)]
+            if self.name == "full" or not local_face:
+                faces = []
+            return SimpleNamespace(multi_face_landmarks=faces)
+
+    class LongRange:
+        def __init__(self, **options):
+            assert options["model_selection"] == 1
+
+        def __enter__(self):
+            events.append(("enter", "long"))
+            return self
+
+        def __exit__(self, *args):
+            events.append(("close", "long"))
+
+        def process(self, rgb):
+            rect = SimpleNamespace(xmin=0.4, ymin=0.2, width=0.2, height=0.3)
+            face = SimpleNamespace(location_data=SimpleNamespace(
+                relative_bounding_box=rect,
+            ))
+            return SimpleNamespace(detections=[face] if detected_face else [])
+
+    mp = SimpleNamespace(solutions=SimpleNamespace(
+        face_mesh=SimpleNamespace(FaceMesh=Mesh),
+        face_detection=SimpleNamespace(FaceDetection=LongRange),
+    ))
+    return mp, events
+
+
+def test_long_range_roi_restores_original_xy_and_closes_all_graphs():
+    mp, events = _roi_detector_fixture()
+    tracking = {"fullFrameFrames": 0, "roiFrames": 0, "relocations": 0}
+    frames = iter([np.zeros((240, 320, 3), np.uint8)])
+    points = list(video_lips._tracked_landmarks(mp, frames, 320, 240, tracking))
+    # Normalized box [0.4,0.2,0.2,0.3] -> [128,48,192,120], with
+    # an independently padded 108-square ROI starting at [106,30].
+    np.testing.assert_allclose(points[0][0], [133, 111])
+    assert ("process", "local", (108, 108)) in events
+    assert tracking == {"fullFrameFrames": 0, "roiFrames": 1, "relocations": 1}
+    assert events[-3:] == [("close", "local"), ("close", "long"), ("close", "full")]
+
+
+@pytest.mark.parametrize("local_face,detected_face", [(False, True), (True, False)])
+def test_roi_failure_stays_fail_closed_and_releases_all_graphs(
+    local_face, detected_face,
+):
+    mp, events = _roi_detector_fixture(
+        local_face=local_face, detected_face=detected_face,
+    )
+    tracking = {"fullFrameFrames": 0, "roiFrames": 0, "relocations": 0}
+    frames = iter([np.zeros((240, 320, 3), np.uint8)])
+    with pytest.raises(ValueError):
+        list(video_lips._tracked_landmarks(mp, frames, 320, 240, tracking))
+    assert events[-3:] == [("close", "local"), ("close", "long"), ("close", "full")]
+    assert tracking["roiFrames"] == 0
+
+
+def test_generator_reads_only_video_detector_and_own_implementation(
+    tmp_path, monkeypatch, landmarks,
+):
+    video = tmp_path / "01.webm"
+    video.write_bytes(b"own-video")
+    normalized = [
+        SimpleNamespace(x=point[0] / 320, y=point[1] / 240)
+        for point in landmarks
+    ]
+
+    class Detector:
+        def __init__(self, **options):
+            assert options["refine_landmarks"] is False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def process(self, rgb):
+            return SimpleNamespace(multi_face_landmarks=[
+                SimpleNamespace(landmark=normalized),
+            ])
+
+    mp = SimpleNamespace(solutions=SimpleNamespace(
+        face_mesh=SimpleNamespace(FaceMesh=Detector),
+    ))
+    monkeypatch.setitem(sys.modules, "mediapipe", mp)
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda *args: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter([
+        np.zeros((240, 320, 3), dtype=np.uint8),
+    ]))
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {"package": "mediapipe"})
+    payload = video_lips.generate_video_lips(video)
+    assert payload["schema"] == "openvman.render.v2"
+    assert payload["geometrySource"] == "mediapipe-video"
+    assert len(payload["frames"]) == 1
+    assert payload["provenance"]["videoSha256"] == video_lips.sha256_file(video)
+    assert payload["provenance"]["inputs"] == ["input-video", "MediaPipe FaceMesh"]
+    assert "template" not in payload
+
+
+def test_lips_on_the_crop_edge_stay_within_the_local_range(landmarks):
+    # A lip on the video's edge sits exactly on the crop boundary; scaling it back
+    # must not round past 180, which the backend rejects.
+    for step in range(40):
+        values = landmarks.copy()
+        values[:, 0] *= 1 + step * 0.0137
+        values[:, 0] += 320 - values[list(video_lips.OUTER_LIP), 0].max()
+        frame = video_lips.contours_from_landmarks(values, 320, 240)
+        for name in ("outer", "inner"):
+            assert all(0 <= value <= video_lips.LOCAL_SIZE for value in frame[name]), (step, name)
+
+
+def test_eye_span_is_reported_in_the_same_local_units(landmarks):
+    frame = video_lips.contours_from_landmarks(landmarks, 320, 240)
+    side = frame["region"][2] - frame["region"][0]
+    assert frame["eyeSpan"] == pytest.approx(120 * video_lips.LOCAL_SIZE / side)
+
+
+def _mouth_frame(landmarks, inside):
+    """Skin, lip-red inside the fixture's outer ellipse, `inside` within the inner one."""
+    ys, xs = np.mgrid[0:240, 0:320] + 0.5
+    frame = np.empty((240, 320, 3), np.uint8)
+    frame[:] = (230, 190, 170)
+    frame[((xs - 160) / 30) ** 2 + ((ys - 120) / 10) ** 2 < 1] = (200, 90, 90)
+    inside(frame, ((xs - 160) / 25) ** 2 + ((ys - 120) / 4) ** 2 < 1)
+    return frame
+
+
+def test_shut_lips_drawn_open_by_the_tracker_meet_on_their_crease(landmarks):
+    # A full, smiling mouth that is shut: lip all the way through, one thin crease.
+    def crease(frame, _inner):
+        frame[121:123, 135:186] = (110, 50, 50)
+
+    refined = video_lips.refine_inner_lips(landmarks, _mouth_frame(landmarks, crease))
+    inner = refined[list(video_lips.INNER_LIP)]
+    for upper, lower in video_lips.INNER_PAIRS:
+        assert np.allclose(inner[upper], inner[lower])
+    assert abs(inner[5][1] - 122) < 1
+    # Corners and everything else stay as measured.
+    assert np.allclose(inner[[0, 10]], landmarks[list(video_lips.INNER_LIP)][[0, 10]])
+    unchanged = np.ones(len(landmarks), bool)
+    unchanged[list(video_lips.INNER_LIP)] = False
+    assert np.array_equal(refined[unchanged], landmarks[unchanged])
+
+
+@pytest.mark.parametrize("colour", [(240, 235, 225), (40, 20, 20)], ids=["teeth", "dark"])
+def test_a_mouth_showing_teeth_or_its_inside_keeps_the_measured_line(landmarks, colour):
+    def opening(frame, inner):
+        frame[inner] = colour
+
+    refined = video_lips.refine_inner_lips(landmarks, _mouth_frame(landmarks, opening))
+    assert np.array_equal(refined, landmarks)
+
+
+def test_without_a_frame_the_measured_line_is_kept(landmarks):
+    assert np.array_equal(video_lips.refine_inner_lips(landmarks, None), landmarks)
+
+
+def test_a_clip_holds_its_shut_line_still_and_ignores_one_flickering_frame(landmarks):
+    def crease(frame, _inner):
+        frame[121:123, 135:186] = (110, 50, 50)
+
+    def teeth(frame, inner):
+        frame[inner] = (240, 235, 225)
+
+    shut, open_ = _mouth_frame(landmarks, crease), _mouth_frame(landmarks, teeth)
+    clip = [shut, shut, shut, open_, shut, shut, shut]
+    track = [landmarks.copy() for _ in clip]
+    refined = video_lips.refine_inner_track(
+        track, [video_lips.measure_inner_creases(points, rgb) for points, rgb in zip(track, clip)],
+    )
+    inner = [points[list(video_lips.INNER_LIP)] for points in refined]
+    # The lone open frame is outvoted by its neighbours and closes with them.
+    for frame in inner:
+        for upper, lower in video_lips.INNER_PAIRS:
+            assert np.allclose(frame[upper], frame[lower])
+    assert max(abs(frame[5][1] - inner[0][5][1]) for frame in inner) < 0.2
+
+
+def test_a_clip_that_stays_open_keeps_every_measured_frame(landmarks):
+    def teeth(frame, inner):
+        frame[inner] = (240, 235, 225)
+
+    clip = [_mouth_frame(landmarks, teeth)] * 5
+    track = [landmarks.copy() for _ in clip]
+    refined = video_lips.refine_inner_track(
+        track, [video_lips.measure_inner_creases(points, rgb) for points, rgb in zip(track, clip)],
+    )
+    assert all(np.array_equal(points, landmarks) for points in refined)
+
+
+def test_a_clip_mostly_showing_teeth_is_left_as_measured(landmarks):
+    def crease(frame, _inner):
+        frame[121:123, 135:186] = (110, 50, 50)
+
+    def teeth(frame, inner):
+        frame[inner] = (240, 235, 225)
+
+    shut, open_ = _mouth_frame(landmarks, crease), _mouth_frame(landmarks, teeth)
+    clip = [open_] * 8 + [shut] * 3 + [open_] * 4
+    track = [landmarks.copy() for _ in clip]
+    refined = video_lips.refine_inner_track(
+        track, [video_lips.measure_inner_creases(points, rgb) for points, rgb in zip(track, clip)],
+    )
+    assert all(np.array_equal(points, landmarks) for points in refined)
+
+
+def test_each_frame_is_read_against_its_own_points(tmp_path, monkeypatch, landmarks):
+    # The tracker pulls frames lazily; every measurement must see the frame its
+    # points came from, not the first or the next one.
+    video = tmp_path / "01.webm"
+    video.write_bytes(b"own-video")
+    normalized = [SimpleNamespace(x=p[0] / 320, y=p[1] / 240) for p in landmarks]
+
+    class Detector:
+        def __init__(self, **options):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def process(self, rgb):
+            return SimpleNamespace(multi_face_landmarks=[SimpleNamespace(landmark=normalized)])
+
+    frames = [np.full((240, 320, 3), index * 10, dtype=np.uint8) for index in range(5)]
+    seen = []
+    measure = video_lips.measure_inner_creases
+
+    def recording(points, rgb):
+        seen.append(int(rgb[0, 0, 0]))
+        return measure(points, rgb)
+
+    monkeypatch.setitem(sys.modules, "mediapipe", SimpleNamespace(
+        solutions=SimpleNamespace(face_mesh=SimpleNamespace(FaceMesh=Detector))))
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda *args: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter(frames))
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {"package": "mediapipe"})
+    monkeypatch.setattr(video_lips, "measure_inner_creases", recording)
+    payload = video_lips.generate_video_lips(video)
+    assert len(payload["frames"]) == 5
+    assert seen == [0, 10, 20, 30, 40]
+
+
+def test_teeth_in_grey_footage_still_read_as_open(landmarks):
+    # No lip red to compare against: teeth are told apart by being brighter.
+    ys, xs = np.mgrid[0:240, 0:320] + 0.5
+    frame = np.empty((240, 320, 3), np.uint8)
+    frame[:] = (190, 190, 190)
+    frame[((xs - 160) / 30) ** 2 + ((ys - 120) / 10) ** 2 < 1] = (140, 140, 140)
+    frame[((xs - 160) / 25) ** 2 + ((ys - 120) / 4) ** 2 < 1] = (240, 240, 240)
+    opened, _ = video_lips.measure_inner_creases(landmarks, frame)
+    assert opened >= video_lips.OPEN_PAIRS
+    assert np.array_equal(video_lips.refine_inner_lips(landmarks, frame), landmarks)

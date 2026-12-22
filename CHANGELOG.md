@@ -4,6 +4,10 @@
 
 ### Added
 
+- **[2026-12-22]** **人物嘴型可切換成實驗引擎（預設仍是原版）**：每個人物多一個「嘴型」設定，管理者在後台人物卡片切成「實驗」後，openVman 前台與後台「試用」改用自產嘴型引擎（`frontend/shared/avatar-engine`）；其餘人物與前台有動作素材的人物都照舊用原版。實驗引擎只在有人物切到實驗時才下載。實驗引擎需要從人物自己的 `01.webm` 追蹤出的 `render_data.json.gz`：後台轉換工作預設不產生（追蹤約與整個轉換一樣久），要試用的人物用 `python -m pipeline.video_lips` 補產生，或手動轉換時加 `--render-data`。前後台使用兩個新端點：`GET /api/v1/avatar/mouth-engines`（各人物的嘴型設定）與 `PUT /api/v1/avatar/{char_id}/mouth-engine`（切換；沒有或驗證不過實驗資料時不能切到實驗），既有端點的路徑與回應格式完全不動。切到實驗時前台不改 `window.characterVideo`、並清掉原版影片的來源，原版 runtime 不再在背後空轉（實測說話中主執行緒 720p 由 61% 降到 19%，與只跑實驗引擎相同）。實驗引擎預先排好 1 秒音訊，網頁短暫卡住不斷音；語音中途停頓而緩衝還夠時不會提早結束該段。瀏覽器跑不動實驗引擎或載入失敗時，前台改用原版顯示同一個人物。原版 runtime、`combined_data` 產製與既有測試都沒有改動。
+
+- **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 支援實驗嘴型**。SDK 初始化時透過新增的 `GET /api/v1/public/avatar/mouth-engines` 取得可見人物設定。只有選用實驗且具備資料的人物才從 `/static/sdk/engine/` 載入 v2，聲音與嘴型共用引擎時鐘。這個查詢不計入金鑰的對話次數。查詢失敗、逾時、缺少資料或 v2 無法在宿主網站啟動、播放（例如 CSP 擋下 Worker）時沿用原版，`audioOutput: "silent"` 一律使用原版。自動播放被擋時的錯誤代碼與原版相同（`AUTOPLAY_BLOCKED`）。
+
 - **[2026-12-22]** **官網虛擬人試用的後端**：官網伺服器以服務密鑰呼叫 `POST /api/v1/trials`，為每位訪客建立專案並發一把 72 小時到期的前台金鑰；訪客以 `POST /api/v1/trial/document` 上傳一份 `.doc`、`.docx` 或 `.md`（2 MB、只能成功一次），處理好後同一把金鑰改依該文件回答，`GET /api/v1/trial` 查狀態。Email 或電話任一用過就擋，只存雜湊；同名公司加日期與流水號。對話比照廠商限制、每則 500 字，另有次數與每日總量上限。後台「專案」新增「官網試用」分頁，可開關試用、整批刪除。預設關閉，要設 `TRIAL_ENABLED` 等五項；串接與設定見 [官網虛擬人試用](docs/guides/website-trial.md)，契約見 [HTTP 契約](contracts/schemas/http/v1/README.md)（WEB-130）。
 
 ### Changed
@@ -14,7 +18,7 @@
 
 - **[2026-12-22]** **iPhone 不准影片自己載入時，改請使用者點一下，不再載入失敗**：使用者關掉 iOS「自動播放影片預覽」時，沒有手勢連影片都不會開始載入，[Avatar SDK](frontend/avatar-sdk/src/runtime.ts) 之前會等約 23 秒後讓 `init()` 失敗。現在 `init()` 會完成並發出 `AUTOPLAY_BLOCKED`，點一下就載入並播放；SDK 放在同源 iframe 時，點外層頁面也有效。頁面在背景時不計逾時，失敗訊息帶每一次嘗試的影片狀態。官方前台的[動作人物](frontend/app/src/composables/avatarMotionSession.ts) 遇到同樣情況會馬上退回一般人物並提示點一下，不再多等 15 秒（VH-458）。
 - **[2026-12-22]** **專案刪掉後用同名重建，對話不再失敗**：同名專案會拿到同一個 ID，而對話服務仍握著舊專案的資料庫，每一題都回 503，要重啟才恢復。[專案連線](brain/api/infra/project_context.py) 現在會認出專案是重建的並重新開啟。
-- **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 可以直接載入專案專屬人物**：初始化有給 `embedKey` 時，人物素材被拒後會帶金鑰再要一次，網站不必再自行轉發素材。公開人物與自訂素材網址的載入方式不變。
+- **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 的原版嘴型也能載入專案專屬人物**：初始化有給 `embedKey` 時，人物素材被拒後會帶金鑰再要一次，網站不必再自行轉發素材。公開人物與自訂素材網址的載入方式不變。
 - **[2026-12-22]** **索引途中換掉的文件不再留下舊內容**：[知識庫索引](brain/api/knowledge/indexer.py) 完成時改記錄切塊當下的指紋。之前記的是當時檔案的指紋，計算向量的幾秒內檔案若被重新上傳或存檔，下次重建會以為新內容已經索引過，回答一直依舊內容；計算途中被刪掉的文件也不再留下片段。
 
 - **[2026-12-22]** **特殊文件不再拖垮 Brain**：[文件切塊](brain/api/knowledge/chunking.py) 移除圖片標記改成一次掃描，之前 200 KB 的 `![` 會讓整個服務停頓十幾秒；超過 200 字的標題改當一般段落，之前會抄進每一塊，幾百 KB 的檔案就用掉十幾 GB 記憶體。

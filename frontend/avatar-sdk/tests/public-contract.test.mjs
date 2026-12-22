@@ -1237,5 +1237,7 @@ test("a custom asset origin never receives the embed key", async () => {
   await assert.rejects(sdk.init({
     characterId: "000", embedKey: "ovk_demo", assetsBaseUrl: "https://cdn.example/",
   }));
-  assert.ok(requests.every(({ options }) => !sentKey(options)));
+  const outside = requests.filter(({ url }) => String(url).startsWith("https://cdn.example/"));
+  assert.ok(outside.length > 0);
+  assert.ok(outside.every(({ options }) => !sentKey(options)));
 });

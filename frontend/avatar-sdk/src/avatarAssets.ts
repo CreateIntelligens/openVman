@@ -1,6 +1,7 @@
 import {
   downloadAsset,
   forgetAssetGroup,
+  hasStoredGroup,
   isAssetDeniedError,
   isTransientAssetError,
   loadAssetGroup,
@@ -84,6 +85,13 @@ function assetKey(origin: string, assetsBaseUrl: string, embedKey?: string): str
   return assetsBaseUrl === `${origin}/static/characters` ? embedKey : undefined;
 }
 
+/** 分開存：不帶金鑰的那次被拒會清掉自己的存檔，不能連帶清掉這一份。 */
+function keyedGroup(group: AssetGroup, embedKey: string): AssetGroup {
+  return {
+    ...group, key: `${group.key}#key`, fileNamespace: `${group.fileNamespace ?? ""}key:`, embedKey,
+  };
+}
+
 /**
  * Loads the character's files, presenting the embed key only after the server
  * refused the plain request. 公開人物照舊不帶金鑰：帶了就會算進金鑰的次數，也會被金鑰的
@@ -96,8 +104,7 @@ async function loadCharacterGroup(
     return { group, loaded: await withRetry(() => loadAssetGroup(group, { useCache })) };
   } catch (error) {
     if (!embedKey || !isAssetDeniedError(error)) throw error;
-    // 分開存：不帶金鑰的那次被拒會清掉自己的存檔，不能連帶清掉這一份。
-    const keyed = { ...group, key: `${group.key}#key`, embedKey };
+    const keyed = keyedGroup(group, embedKey);
     return { group: keyed, loaded: await withRetry(() => loadAssetGroup(keyed, { useCache })) };
   }
 }
@@ -150,5 +157,71 @@ export async function loadAvatarAssets(
         },
       }
       : {}),
+  };
+}
+
+export interface EngineAssets {
+  base: string;
+  payload: Uint8Array;
+  video: Blob;
+  fromCache: boolean;
+  saveToCache: () => Promise<void>;
+}
+
+type EngineChoice = "experimental" | "original" | "unknown";
+
+/** "unknown" means the server could not answer, as opposed to answering "original". */
+async function engineChoice(
+  origin: string, characterId: string, embedKey?: string,
+): Promise<EngineChoice> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 2_000);
+  try {
+    const response = await fetch(`${origin}/api/v1/public/avatar/mouth-engines`, {
+      signal: controller.signal,
+      credentials: "omit",
+      redirect: "error",
+      headers: embedKey ? { "X-Embed-Key": embedKey } : {},
+    });
+    if (!response.ok) return response.status >= 500 ? "unknown" : "original";
+    const info = (await response.json())?.engines?.[characterId];
+    return info?.mouth_engine === "experimental" && info.has_render_data === true
+      ? "experimental" : "original";
+  } catch {
+    return "unknown";
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+export async function selectAvatarAssets(
+  origin: string, assetsBaseUrl: string, characterId: string, useCache: boolean, embedKey?: string,
+): Promise<AvatarAssets | EngineAssets> {
+  const base = `${assetsBaseUrl}/${encodeURIComponent(characterId)}`;
+  const data = `${base}/render_data.json.gz`;
+  const video = `${base}/01.webm`;
+  const group: AssetGroup = { key: `character:${data}`, urls: [data, video], fileNamespace: "v2:" };
+  const key = assetKey(origin, assetsBaseUrl, embedKey);
+  const load = async (): Promise<LoadedGroup | null> => {
+    const choice = await engineChoice(origin, characterId, embedKey);
+    if (choice === "experimental") return (await loadCharacterGroup(group, useCache, key)).loaded;
+    if (choice === "original" || !useCache) return null;
+    // 伺服器暫時沒回答：這個瀏覽器上次存的是 v2，就照樣用它，跟原版斷線時一樣還能顯示。
+    for (const candidate of key ? [group, keyedGroup(group, key)] : [group]) {
+      if (await hasStoredGroup(candidate)) return loadAssetGroup(candidate, { useCache });
+    }
+    return null;
+  };
+  // The sidecar may have disappeared since the catalog was read.
+  const loaded = await load().catch(() => null);
+  if (!loaded) return loadAvatarAssets(origin, assetsBaseUrl, characterId, useCache, embedKey);
+  const source = pick(loaded.files, video);
+  const payload = pick(loaded.files, data);
+  return {
+    base,
+    payload: new Uint8Array(await payload.blob.arrayBuffer()),
+    video: source.fromCache ? await inMemory(source.blob, "video/webm") : source.blob,
+    fromCache: source.fromCache && payload.fromCache,
+    saveToCache: loaded.save,
   };
 }

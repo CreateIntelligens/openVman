@@ -12,7 +12,7 @@ openVman 是可自行部署的虛擬人對話系統：前台以 2D 影片角色�
 | `avatar` | `frontend/app/` | Vue 3、Vite | 虛擬人前台：角色舞台、語音輸入、播放與對嘴 |
 | `backend` | `backend/` | FastAPI | 對外 API、帳號與權限、ASR／TTS 路由、Gemini Live 中繼、Brain 代理 |
 | `gateway-worker` | `backend/app/gateway/` | arq + Redis | 文件轉換、爬蟲與其他非同步媒體處理 |
-| `avatar-pipeline` | `avatar-pipeline/` | arq + MediaPipe + ffmpeg | 把說話影片或人像圖轉成虛擬人素材包（`01.webm` + `combined_data.json.gz`，可保留透明背景），一次一件 |
+| `avatar-pipeline` | `avatar-pipeline/` | arq + MediaPipe + ffmpeg | 把說話影片或人像圖轉成虛擬人素材包（`01.webm` + `combined_data.json.gz`，可保留透明背景；另產生實驗嘴型用的 `render_data.json.gz`），一次一件 |
 | `api` | `brain/api/` | FastAPI | Brain 管理服務：單 worker，負責匯入、技能管理、用量、備份與記憶維護；保留對話入口供回退 |
 | `api-chat` | `brain/api/` | FastAPI + uvicorn workers | Brain 對話服務：預設 16 workers，負責文字、語音相關判斷、Live 與檢索；僅供內部呼叫 |
 | `embedding` | `brain/embedding/` | EmbeddingGemma 2（GPU） | 向量嵌入服務，Brain 與其他 stack 共用 |
@@ -132,7 +132,7 @@ TTS、批次 ASR 與 Brain proxy 的每個外部節點都有連線上限（預�
 
 ### 對外嵌入
 
-第三方網站以 Avatar JavaScript SDK（`frontend/avatar-sdk/`，發布於 `/static/sdk/openvman-avatar-sdk.js`）搭配 Embed 金鑰載入角色，以 `playAudio()` 或 `pushPcm()` 提供自己的音訊驅動對嘴，或以 `ask(text)` 走對話模式：經 `POST /api/v1/chat/stream` 逐句取得回答，回答結束後以 `POST /api/v1/tts/stream` 整段合成並播放。整合方式見 [Avatar 外部整合指南](docs/guides/avatar-embed/README.md)。
+第三方網站以 Avatar JavaScript SDK（`frontend/avatar-sdk/`，發布於 `/static/sdk/openvman-avatar-sdk.js`）搭配 Embed 金鑰載入角色，以 `playAudio()` 或 `pushPcm()` 提供自己的音訊驅動對嘴，或以 `ask(text)` 走對話模式：經 `POST /api/v1/chat/stream` 逐句取得回答，回答結束後以 `POST /api/v1/tts/stream` 整段合成並播放。SDK 初始化時依後台人物設定選用嘴型引擎，預設原版。選用實驗引擎需要人物的 `render_data.json.gz` 與宿主網站允許 `worker-src blob:`。整合方式見 [Avatar 外部整合指南](docs/guides/avatar-embed/README.md)。
 
 官網訪客可以不登入試用：官網伺服器以 `POST /api/v1/trials` 為每位訪客建立專案與會到期的前台金鑰，訪客上傳一份 `.doc`、`.docx` 或 `.md` 後，回答改依該文件。預設關閉，串接、設定與清理見 [官網虛擬人試用](docs/guides/website-trial.md)。
 

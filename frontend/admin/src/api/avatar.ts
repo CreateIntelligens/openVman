@@ -15,6 +15,29 @@ export interface AvatarCharacter {
   updated_at: string;
   owner_project_id?: string | null;
   source?: "system" | "project" | "assigned" | "orphan";
+  /**
+   * 以下兩個欄位不在 GET /api/v1/avatar 的回應裡（那支的格式不動），
+   * 由 fetchAvatarMouthEngines 另外取得後併進來。
+   */
+  has_render_data?: boolean;
+  mouth_engine?: MouthEngine;
+}
+
+export type MouthEngine = "original" | "experimental";
+
+export interface MouthEngineInfo {
+  has_render_data: boolean;
+  mouth_engine: MouthEngine;
+}
+
+export async function fetchAvatarMouthEngines(
+  projectId?: string,
+): Promise<Record<string, MouthEngineInfo>> {
+  const url = projectId
+    ? `${AVATAR_PATH}/mouth-engines?project_id=${encodeURIComponent(projectId)}`
+    : `${AVATAR_PATH}/mouth-engines`;
+  const res = await fetchJson<{ engines: Record<string, MouthEngineInfo> }>(apiUrl(url));
+  return res.engines;
 }
 
 export interface AvatarListResponse {
@@ -169,6 +192,20 @@ export async function updateAvatarCharacterLabel(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ label }),
   });
+}
+
+export async function updateAvatarCharacterMouthEngine(
+  charId: string,
+  engine: MouthEngine,
+): Promise<{ status: string; char_id: string } & MouthEngineInfo> {
+  return fetchJson<{ status: string; char_id: string } & MouthEngineInfo>(
+    apiUrl(`${itemPath(AVATAR_PATH, charId)}/mouth-engine`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ engine }),
+    },
+  );
 }
 
 export async function fetchAvatarBackgrounds(projectId?: string): Promise<AvatarBackgroundListResponse> {

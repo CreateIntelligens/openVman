@@ -1,6 +1,7 @@
 import { computed, onUnmounted, ref } from "vue";
 import { browserFamily, reportClientEvent } from "./useClientDiagnostics";
 import { useMediaPrompt } from "./useMediaPrompt";
+import { useAvatarRenderer } from "./useAvatarRenderer";
 import { useOpenVmanAvatarRuntime } from "./useOpenVmanAvatarRuntime";
 import { classifyLoadFailure, clearLoadFailures, loadFailureAdvice, recordLoadFailure,
   type LoadFailureType } from "./avatarLoadFailure";
@@ -8,6 +9,7 @@ import type { useAvatarBootstrap } from "./useAvatarBootstrap";
 import { savedSettings, saveSettings, type useSettingsStore } from "../stores/useSettingsStore";
 import { isUploadedAvatarBackgroundId, type AvatarBackgroundId,
   type AvatarBackgroundFit } from "../types/avatarBackground";
+import { activeAvatarVideo } from "./activeAvatarVideo"
 const RENDERER_RETRY_DELAYS_MS = [2000, 4000, 8000];
 const RUNTIME_RELOAD_KEY = "openvman.avatar.runtime_reload_at";
 const RUNTIME_RELOAD_COOLDOWN_MS = 5 * 60 * 1000;
@@ -42,7 +44,9 @@ export function useAvatarStage(
       ...stageBackgroundFitStyle(settings.backgroundFit),
     };
   });
-  const wasm = useOpenVmanAvatarRuntime();
+  const wasm = useAvatarRenderer(useOpenVmanAvatarRuntime(), (charId) =>
+    (avatarCatalog.characters?.value ?? []).find((character) => character.char_id === charId)
+      ?.mouth_engine === "experimental" ? "experimental" : "original");
   const rendererDisabled = computed(() =>
     rendererBootstrapState.value !== "ready"
     || !wasm.isReady.value
@@ -64,7 +68,7 @@ export function useAvatarStage(
   });
 
   function showAutoplayPrompt(error?: unknown): void {
-    if (globalThis.window?.characterVideo?.paused === false) return;
+    if (activeAvatarVideo()?.paused === false) return;
     if (media.mediaPrompt.value?.kind !== "autoplay") {
       media.show("autoplay", "點一下畫面開始");
     }

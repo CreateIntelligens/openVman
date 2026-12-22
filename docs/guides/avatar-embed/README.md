@@ -11,6 +11,16 @@ SDK 有兩種使用方式。預設是**播放模式**：只做角色渲染、音
 - 第一次播放由 click、tap 或檔案選擇等使用者操作觸發，避免 autoplay 被封鎖。
 - 完整音訊可使用瀏覽器支援解碼的格式；串流 PCM 固定為 16 kHz、mono、signed 16-bit little-endian samples。
 
+## 啟用實驗嘴型（v2）
+
+1. 依[人物素材指南](../avatar-character-assets.md)從人物自己的 `01.webm` 補產生 `render_data.json.gz`，保留原版素材。在後台人物卡片將「嘴型」改為「實驗」。
+2. 讓嵌入網站的來源通過金鑰白名單，並依下方 CSP 說明允許 Worker。重新載入嵌入頁面，沿用相同的 `init()`。切回「原版」也在下一次載入生效。
+3. 在瀏覽器確認初始化有請求 `GET /api/v1/public/avatar/mouth-engines`。例如 `{"engines":{"demo":{"mouth_engine":"experimental","has_render_data":true}}}` 表示人物 demo 使用 v2。若有 `embedKey`，查詢會帶 `X-Embed-Key`，適用與公開人物清單相同的來源、專案與人物限制，但不計入金鑰的每分鐘與每日次數，另有每把金鑰每分鐘 600 次的上限。未帶金鑰只看得到全域公開人物。
+
+預設使用原版。查詢失敗、超過 2 秒、沒有對應設定、缺少實驗資料或下載人物檔失敗時，SDK 走原版載入流程。後端暫時沒有回答（逾時或 5xx，例如換版重啟）而瀏覽器存有 v2 的人物檔時，照樣用 v2 顯示。引擎程式不存在瀏覽器裡，所以整個 openVman 都連不上時，v2 人物無法顯示，這點與原版不同。iOS 關閉「自動播放影片預覽」時，v2 人物改用原版，並照原版的方式等使用者點一下。若模組、Worker 或模型無法啟動，或人物檔在這個瀏覽器播不出來（例如宿主網站的 CSP 沒有允許 `worker-src blob:` 或 `media-src blob:`），SDK 會在 console 留下警告並改用原版，嵌入頁照常可用。`audioOutput: "silent"` 一律使用原版，因為 v2 需要使用者手勢才能啟動時鐘。v2 成功載入時只將 `render_data.json.gz` 和 `01.webm` 成組存入 Cache Storage，模組與模型使用 HTTP 快取，無須下載原版 runtime。此時 `assetsFromCache` 只描述人物檔。
+
+v2 自行排程與播放 PCM，`audioLeadMs` 及下文的原版起播緩衝規則只適用於原版。宿主連續呼叫 `pushPcm()` 時，停送 300 ms 且緩衝剩不到 0.3 秒才視為該段結束，緩衝還夠時中途停頓不會切斷。v2 的 `rebuildAudio()` 會中斷播放並嘗試恢復引擎時鐘。若裝置音訊仍未恢復，請重新載入頁面。
+
 ## 最小串接
 
 ```html
@@ -257,11 +267,13 @@ for await (const chunk of pcmStream) {
 Content-Security-Policy: script-src 'self' https://YOUR_OPENVMAN_HOST; connect-src 'self' https://YOUR_OPENVMAN_HOST; media-src 'self' https://YOUR_OPENVMAN_HOST; style-src 'self' 'unsafe-inline'
 ```
 
+使用 v2 時，請在宿主網站既有政策中允許 `worker-src blob:`、`media-src blob:`，並在 `script-src` 允許 SDK 來源及 `'wasm-unsafe-eval'`，在 `connect-src` 允許 SDK 與人物素材來源。跨來源模組必須回傳 JavaScript MIME。內建 nginx 對引擎檔允許跨來源讀取，另設代理時請保留 CORS 回應標頭。設定查詢與金鑰保護的素材需允許宿主 Origin、GET 與 OPTIONS 預檢的 `X-Embed-Key`。SDK 不修改宿主政策。
+
 SDK 會建立 inline style 與 element style，因此目前需要 `style-src 'unsafe-inline'`。
 
 ## 公開資源
 
-人物大多屬於某個專案（2026-10-16 起全部人物都是專案專屬），不帶憑證讀不到素材。初始化時有給 `embedKey` 且使用預設素材網址，SDK 會自己帶金鑰讀取：先照公開人物的方式要，被拒才帶金鑰再要一次，所以公開人物不會用到金鑰的次數。檔案先下載再以 Blob 播放，宿主網站的 CSP 要允許 `media-src blob:`。金鑰的人物清單要包含這個人物，載入一次約算 2～3 次請求。自訂外部素材網址不會收到金鑰。
+人物大多屬於某個專案（2026-10-16 起全部人物都是專案專屬），不帶憑證讀不到素材。初始化時有給 `embedKey` 且使用預設素材網址，SDK 會自己帶金鑰讀取：先照公開人物的方式要，被拒才帶金鑰再要一次，所以公開人物不會用到金鑰的次數，v2 與原版相同。檔案先下載再以 Blob 播放，宿主網站的 CSP 要允許 `media-src blob:`。金鑰的人物清單要包含這個人物，載入一次約算 2～3 次請求。自訂外部素材網址不會收到金鑰。
 
 播放模式（沒有 `embedKey`）、不能允許 `blob:` 的網站，或不想把金鑰放進頁面時，請由你的網站伺服器轉發 `/static/characters/`，在轉發時加上 `X-Embed-Key` 與金鑰白名單內的 `Origin`，金鑰只放在伺服器端。nginx 範例：
 
@@ -277,6 +289,9 @@ location /static/characters/ {
 | 路徑 | 用途 |
 |---|---|
 | `/static/sdk/openvman-avatar-sdk.js` | IIFE SDK。 |
+| `/api/v1/public/avatar/mouth-engines` | 依公開人物清單權限提供引擎設定，僅供讀取。 |
+| `/static/sdk/engine/` | v2 模組、Worker、模型與 manifest。 |
+| `/static/characters/<characterId>/render_data.json.gz` | v2 嘴型資料，與影片使用相同權限。 |
 | `/static/sdk/runtime/OpenVmanAvatarRuntime.js` | 內部 runtime 公開別名。 |
 | `/static/sdk/runtime/OpenVmanAvatarRuntime.wasm` | 內部 WASM 公開別名。 |
 | `/api/v1/characters` | 可用角色清單（唯讀）。不帶憑證只列全域公開的人物；帶 `X-Embed-Key` 時只列金鑰允許的人物：全域公開人物加上金鑰綁定專案的專屬與指派人物，列出的人物素材都讀得到。 |
