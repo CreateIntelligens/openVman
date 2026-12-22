@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import signal
 import sys
@@ -16,6 +17,8 @@ from app.utils.upload import UploadLimitError, UploadTooLargeError
 
 from .convert_worker import EXIT_NO_TEXT, EXIT_TOO_LONG, EXIT_UNSUPPORTED
 from .errors import TrialError
+
+logger = logging.getLogger("backend.trial")
 
 TRIAL_SUFFIXES = (".doc", ".docx", ".md")
 _OLE_MAGIC = bytes.fromhex("d0cf11e0a1b11ae1")
@@ -32,6 +35,19 @@ _EXIT_CODES = {
     EXIT_TOO_LONG: "FILE_TOO_LARGE",
     EXIT_UNSUPPORTED: "UNSUPPORTED_FILE",
 }
+
+
+# 被訊號終止（負值）或解析器自己丟例外（1）是檔案造成的；其他代碼是轉檔器沒跑起來。
+_CRASHED_ON_FILE = 1
+
+
+def _worker_env() -> dict[str, str]:
+    """Only what the interpreter needs; none of the service's secrets."""
+    env = {"PATH": os.defpath, "LANG": "C.UTF-8", "RAYON_NUM_THREADS": "1"}
+    # 有些 Python 的 libpython 不在預設路徑，少了這個連直譯器都起不來。
+    if library_path := os.environ.get("LD_LIBRARY_PATH"):
+        env["LD_LIBRARY_PATH"] = library_path
+    return env
 
 
 def _utf16(name: str) -> bytes:
@@ -106,8 +122,7 @@ async def convert(
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.DEVNULL,
                 cwd=folder,
-                # 不把服務的環境變數（各種金鑰）交給解析陌生檔案的行程。
-                env={"PATH": os.defpath, "LANG": "C.UTF-8", "RAYON_NUM_THREADS": "1"},
+                env=_worker_env(),
                 start_new_session=True,
             )
             try:
@@ -123,4 +138,11 @@ async def convert(
                 return await asyncio.to_thread(target.read_text, encoding="utf-8")
             if code == EXIT_TOO_LONG:
                 raise TrialError("FILE_TOO_LARGE", "文件的文字太多，請縮短後再上傳。")
-            raise TrialError(_EXIT_CODES.get(code, "UNSUPPORTED_FILE"))
+            if code in _EXIT_CODES:
+                raise TrialError(_EXIT_CODES[code])
+            if code < 0 or code == _CRASHED_ON_FILE:
+                logger.warning("trial_converter_crashed exit=%s suffix=%s", code, suffix)
+                raise TrialError("UNSUPPORTED_FILE", "檔案太複雜，無法處理。")
+            # 不能怪訪客的檔案，也不能沒人知道。
+            logger.error("trial_converter_unavailable exit=%s", code)
+            raise TrialError("PROCESSING_FAILED")

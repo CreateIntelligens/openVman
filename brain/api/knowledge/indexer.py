@@ -214,6 +214,7 @@ class _IndexSink:
 
     def commit_checkpoint(self, paths: list[Path]) -> None:
         updates = {}
+        deleted = set()
         for path in paths:
             relative_path = path.relative_to(self._workspace_root).as_posix()
             try:
@@ -221,6 +222,7 @@ class _IndexSink:
             except FileNotFoundError:
                 # 切塊後才被刪掉：不在 checkpoint 裡的文件之後不會被清，這裡就要拿掉。
                 _delete_records_where(self._project_id, "path", relative_path)
+                deleted.add(relative_path)
                 continue
             # 記切塊當下的指紋，不記現在的：檔案中途被換掉時記成現在的，下次重建會以為
             # 新內容已經索引過，舊內容就永遠留在知識庫裡。
@@ -229,6 +231,12 @@ class _IndexSink:
             if relative_path not in self._flushed:
                 _delete_records_where(self._project_id, "path", relative_path)
         self._store.commit(updates)
+        if deleted:
+            # 舊版本的指紋也要拿掉：原樣放回來時才會重新索引，不會被當成已處理。
+            _save_index_state(
+                {key: value for key, value in self._store.load().items() if key not in deleted},
+                self._project_id,
+            )
 
 
 def _write_identity() -> str:

@@ -117,6 +117,26 @@ def test_a_hanging_converter_is_killed(monkeypatch, tmp_path):
     assert time.monotonic() - started < 5
 
 
+@pytest.mark.parametrize(("exit_code", "code"), [
+    (127, "PROCESSING_FAILED"), (1, "UNSUPPORTED_FILE"),
+])
+def test_a_broken_converter_is_not_blamed_on_the_file(
+    monkeypatch, tmp_path, caplog, exit_code, code,
+):
+    worker = tmp_path / "broken.py"
+    worker.write_text(f"import os\nos._exit({exit_code})\n")
+    monkeypatch.setattr(documents, "_WORKER", worker)
+    with caplog.at_level("WARNING", logger="backend.trial"), pytest.raises(TrialError) as caught:
+        _convert(b"text", ".md")
+    assert caught.value.code == code
+    assert f"exit={exit_code}" in caplog.text
+
+
+def test_the_converter_can_find_a_shared_libpython(monkeypatch):
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/python/lib")
+    assert documents._worker_env()["LD_LIBRARY_PATH"] == "/opt/python/lib"
+
+
 def test_the_converter_gets_no_service_secrets(monkeypatch, tmp_path):
     worker = tmp_path / "env.py"
     worker.write_text(
