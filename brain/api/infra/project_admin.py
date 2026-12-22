@@ -8,6 +8,7 @@ from typing import Any
 
 from infra.project_context import (
     DEFAULT_PROJECT_ALIAS,
+    PROJECT_LABEL_FILENAME,
     default_project_id,
     generate_project_id,
     get_data_root,
@@ -48,13 +49,12 @@ def create_project(label: str) -> dict[str, Any]:
     from knowledge.kb_settings import save_project_features
     from knowledge.workspace import ensure_workspace_scaffold
 
+    # 名稱檔最先寫：後面建的連線與資料表都靠它分辨這是不是同名重建的專案。
+    ctx.project_root.mkdir(parents=True, exist_ok=True)
+    (ctx.project_root / PROJECT_LABEL_FILENAME).write_text(clean_label, encoding="utf-8")
     save_project_features(pid, memory_enabled=False, graph_enabled=False)
     ensure_workspace_scaffold(project_id=pid, new_project=True)
     ensure_tables(project_id=pid)
-
-    # Write a project metadata label file
-    meta_path = ctx.project_root / "project.label"
-    meta_path.write_text(clean_label, encoding="utf-8")
 
     return {
         "status": "ok",
@@ -128,7 +128,7 @@ def _build_project_info(project_id: str) -> dict[str, Any]:
 
 def _read_label(project_root: Path) -> str:
     """Read the project label file, falling back to the directory name."""
-    label_path = project_root / "project.label"
+    label_path = project_root / PROJECT_LABEL_FILENAME
     if label_path.exists():
         return label_path.read_text(encoding="utf-8").strip()
     return project_root.name

@@ -289,12 +289,17 @@ class _GraphWorker:
         self.workspace_root = workspace_root
         self.llm_sem = llm_sem
 
-    async def process_batch(self, items: list[Path]) -> list[tuple[Path, dict[str, Any]]]:
-        async def _extract_task(path: Path) -> tuple[Path, dict[str, Any]] | None:
+    async def process_batch(self, items: list[Path]) -> list[tuple[Path, str, dict[str, Any]]]:
+        from knowledge.indexer import fingerprint_document
+
+        async def _extract_task(path: Path) -> tuple[Path, str, dict[str, Any]] | None:
             async with self.llm_sem:
                 try:
+                    # 指紋先算、內容後讀：抽取要等 LLM，期間檔案可能被換掉；這樣最多下次
+                    # 再抽一次，不會把舊內容記成新檔已處理。
+                    fingerprint = fingerprint_document(path)
                     frag = await asyncio.to_thread(_extract_one_file, path, self.workspace_root)
-                    return path, frag
+                    return path, fingerprint, frag
                 except FileNotFoundError:
                     return None
 
@@ -309,10 +314,14 @@ class _GraphSink:
         self.workspace_root = get_workspace_root(project_id)
         self.fragments_dir = _graph_dir(project_id) / "fragments"
         self.fragments_dir.mkdir(parents=True, exist_ok=True)
+        # 這一批抽取當下的指紋；每批的 flush 與 commit 連續執行，不會混到別批。
+        self._extracted: dict[str, str] = {}
 
-    def flush(self, results: list[tuple[Path, dict[str, Any]]]) -> None:
-        for path, frag in results:
+    def flush(self, results: list[tuple[Path, str, dict[str, Any]]]) -> None:
+        self._extracted = {}
+        for path, fingerprint, frag in results:
             rel = _relative(path, self.workspace_root)
+            self._extracted[rel] = fingerprint
             cache_file = _fragment_cache_path(self.project_id, rel)
             cache_file.parent.mkdir(parents=True, exist_ok=True)
             cache_file.write_text(
@@ -320,16 +329,11 @@ class _GraphSink:
             )
 
     def commit_checkpoint(self, done_items: list[Path]) -> None:
-        from knowledge.indexer import fingerprint_document
-
         done = {}
         for path in done_items:
             rel = _relative(path, self.workspace_root)
-            try:
-                fp = fingerprint_document(path)
-                done[rel] = fp
-            except FileNotFoundError:
-                pass
+            if rel in self._extracted and path.exists():
+                done[rel] = self._extracted[rel]
         self.store.commit(done)
 
     def collected_fragments(self, doc_paths: list[Path]) -> dict[str, Any]:
@@ -400,6 +404,8 @@ def rebuild_project_graph(project_id: str = "default") -> dict[str, Any]:
                 cache_file.unlink()
             except OSError:
                 pass
+    # 抽取結果刪了，紀錄也要刪：同一份文件之後放回來，才不會被當成已處理而從圖譜消失。
+    store.drop(stale_keys)
 
     llm_sem = asyncio.Semaphore(LLM_CONCURRENCY)
     source = _GraphItemSource(project_id, store)

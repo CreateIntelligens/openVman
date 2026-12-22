@@ -30,20 +30,32 @@ router = APIRouter(
 
 
 _graph_inflight: dict[str, asyncio.Task] = {}
+# 重建途中又有人要求重建的專案：這一輪可能已經讀過舊檔，做完要再跑一次。
+_graph_rerun: set[str] = set()
 
 
 def schedule_graph_rebuild(project_id: str) -> bool:
-    """Start a background graph rebuild unless one is already in flight.
+    """Start a background graph rebuild, or queue one more run behind the current one.
 
     Returns True if a new rebuild was scheduled, False if an existing one is
-    still running (callers can surface "already_building" to the client).
+    still running (callers can surface "already_building" to the client). However
+    many requests arrive meanwhile, they add a single extra run.
     """
     existing = _graph_inflight.get(project_id)
     if existing and not existing.done():
+        _graph_rerun.add(project_id)
         return False
-    task = asyncio.create_task(_run_graph_rebuild(project_id))
+    task = asyncio.create_task(_rebuild_until_current(project_id))
     _graph_inflight[project_id] = task
     return True
+
+
+async def _rebuild_until_current(project_id: str) -> None:
+    while True:
+        _graph_rerun.discard(project_id)
+        await _run_graph_rebuild(project_id)
+        if project_id not in _graph_rerun:
+            return
 
 
 def _write_empty_graph_outputs(
