@@ -65,9 +65,17 @@ export function useAvatarRenderer(
       }
       active.value = "experimental";
     }
-    await experimental.loadCharacter(charId, projectId, {
-      onPlaybackBlocked: options?.onPlaybackBlocked,
-    });
+    try {
+      await experimental.loadCharacter(charId, projectId, {
+        onPlaybackBlocked: options?.onPlaybackBlocked,
+      });
+    } catch (error) {
+      // Only the newest load rejects, so no other character is waiting for the engine.
+      // Same as the SDK: a browser that cannot run it still gets the original.
+      console.warn("[avatar] The experimental engine could not show this character; using the original.", error);
+      showOriginal();
+      return original.loadCharacter(charId, assetsBase, projectId, options);
+    }
     const video = experimental.video();
     // window.characterVideo stays the original runtime's own element; see activeAvatarVideo.
     if (isExperimental()) setEngineVideo(video);

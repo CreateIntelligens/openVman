@@ -4,7 +4,7 @@
 
 ### Added
 
-- **[2026-12-22]** **人物嘴型可切換成實驗引擎（預設仍是原版）**：每個人物多一個「嘴型」設定，管理者在後台人物卡片切成「實驗」後，openVman 前台與後台「試用」改用自產嘴型引擎（`frontend/shared/avatar-engine`）；其餘人物與前台有動作素材的人物都照舊用原版。實驗引擎只在有人物切到實驗時才下載。實驗引擎需要從人物自己的 `01.webm` 追蹤出的 `render_data.json.gz`：後台轉換工作預設不產生（追蹤約與整個轉換一樣久），要試用的人物用 `python -m pipeline.video_lips` 補產生，或手動轉換時加 `--render-data`。前後台使用兩個新端點：`GET /api/v1/avatar/mouth-engines`（各人物的嘴型設定）與 `PUT /api/v1/avatar/{char_id}/mouth-engine`（切換；沒有或驗證不過實驗資料時不能切到實驗），既有端點的路徑與回應格式完全不動。切到實驗時前台不改 `window.characterVideo`、並清掉原版影片的來源，原版 runtime 不再在背後空轉（實測說話中主執行緒 720p 由 61% 降到 19%，與只跑實驗引擎相同）。實驗引擎預先排好 1 秒音訊，網頁短暫卡住不斷音；語音中途停頓而緩衝還夠時不會提早結束該段。原版 runtime、`combined_data` 產製與既有測試都沒有改動。
+- **[2026-12-22]** **人物嘴型可切換成實驗引擎（預設仍是原版）**：每個人物多一個「嘴型」設定，管理者在後台人物卡片切成「實驗」後，openVman 前台與後台「試用」改用自產嘴型引擎（`frontend/shared/avatar-engine`）；其餘人物與前台有動作素材的人物都照舊用原版。實驗引擎只在有人物切到實驗時才下載。實驗引擎需要從人物自己的 `01.webm` 追蹤出的 `render_data.json.gz`：後台轉換工作預設不產生（追蹤約與整個轉換一樣久），要試用的人物用 `python -m pipeline.video_lips` 補產生，或手動轉換時加 `--render-data`。前後台使用兩個新端點：`GET /api/v1/avatar/mouth-engines`（各人物的嘴型設定）與 `PUT /api/v1/avatar/{char_id}/mouth-engine`（切換；沒有或驗證不過實驗資料時不能切到實驗），既有端點的路徑與回應格式完全不動。切到實驗時前台不改 `window.characterVideo`、並清掉原版影片的來源，原版 runtime 不再在背後空轉（實測說話中主執行緒 720p 由 61% 降到 19%，與只跑實驗引擎相同）。實驗引擎預先排好 1 秒音訊，網頁短暫卡住不斷音；語音中途停頓而緩衝還夠時不會提早結束該段。瀏覽器跑不動實驗引擎或載入失敗時，前台改用原版顯示同一個人物。原版 runtime、`combined_data` 產製與既有測試都沒有改動。
 
 - **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 支援實驗嘴型**。SDK 初始化時透過新增的 `GET /api/v1/public/avatar/mouth-engines` 取得可見人物設定。只有選用實驗且具備資料的人物才從 `/static/sdk/engine/` 載入 v2，聲音與嘴型共用引擎時鐘。這個查詢不計入金鑰的對話次數。查詢失敗、逾時、缺少資料或 v2 無法在宿主網站啟動、播放（例如 CSP 擋下 Worker）時沿用原版，`audioOutput: "silent"` 一律使用原版。自動播放被擋時的錯誤代碼與原版相同（`AUTOPLAY_BLOCKED`）。
 
