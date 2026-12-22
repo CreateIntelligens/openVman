@@ -70,11 +70,19 @@ class CheckpointStore:
         return self.load().get(key) == fingerprint
 
     def commit(self, done: dict[str, str]) -> None:
-        merged = {**self.load(), **done}
+        self._write({**self.load(), **done})
+
+    def drop(self, keys: list[str]) -> None:
+        """Forget *keys*, so the same items are processed again if they come back."""
+        if keys:
+            gone = set(keys)
+            self._write({k: v for k, v in self.load().items() if k not in gone})
+
+    def _write(self, documents: dict[str, str]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._path.with_suffix(self._path.suffix + ".tmp")
         tmp.write_text(
-            json.dumps({"documents": merged}, ensure_ascii=False, indent=2),
+            json.dumps({"documents": documents}, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
         os.replace(tmp, self._path)
