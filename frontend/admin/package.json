@@ -31,7 +31,13 @@
     "postcss": "^8.5.32",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "vitest": "^4.1.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "parse5@<8.1.1": "8.1.1",
+      "semver@<6.3.2": "6.3.2"
+    }
   }
 }
