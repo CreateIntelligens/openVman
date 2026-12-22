@@ -93,8 +93,13 @@ describe("nginx default config", () => {
       expect(body, path).toMatch(/gzip_types[^;]*application\/wasm/);
       expect(body, path).toContain("gzip_proxied any;");
     }
-    // API 與 SSE 不能被壓縮緩衝住，所以 gzip 只開在這三個 location。
-    expect(source.match(/gzip on;/g)).toHaveLength(3);
+    const engine = source.split("location ~ ^/static/sdk/engine/")[1]?.split("\n    }")[0];
+    expect(engine).toContain("proxy_pass $avatar/avatar-engine/$1;");
+    expect(engine).toContain('Access-Control-Allow-Origin "*"');
+    expect(engine).toContain("gzip on;");
+    expect(engine).toMatch(/gzip_types[^;]*application\/wasm/);
+    // API 與 SSE 不能被壓縮緩衝住。
+    expect(source.match(/gzip on;/g)).toHaveLength(4);
   });
 
   it("proxies public and authorized character files without unsafe shared caching", () => {

@@ -2,6 +2,7 @@ import { watch } from 'vue'
 import { isPlaybackBlocked, playAvatarVideo } from './mediaPlayback'
 import { markUserActivated, type reportClientEvent } from './useClientDiagnostics'
 import type { useMediaPrompt } from './useMediaPrompt'
+import { activeAvatarVideo } from './activeAvatarVideo'
 
 const SAMPLE_MS = 500
 const STALL_MS = 2000
@@ -9,7 +10,7 @@ const STALL_MS = 2000
 export function useAvatarFrameWatchdog({
   media, canMonitor, isResponding, drawCount, report,
   autoplayOnPause = () => true,
-  getVideo = () => window.characterVideo,
+  getVideo = () => activeAvatarVideo(),
   page = document,
   timers = window,
   now = () => performance.now(),

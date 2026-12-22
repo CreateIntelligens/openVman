@@ -13,7 +13,20 @@
       :style="backgroundStyle"
     />
     <!-- Main rendering canvas required by the avatar runtime -->
-    <canvas id="canvas_video" class="avatar-display" :width="width" :height="height" />
+    <canvas
+      id="canvas_video"
+      class="avatar-display"
+      :class="{ 'avatar-display--off': mouthEngine === 'experimental' }"
+      :width="width"
+      :height="height"
+    />
+    <!-- The experimental mouth engine draws here, only for characters switched to it -->
+    <canvas
+      id="canvas_engine"
+      class="avatar-display avatar-engine-display"
+      :class="{ 'avatar-display--off': mouthEngine !== 'experimental' }"
+      :data-mouth-engine="mouthEngine"
+    />
     <canvas id="avatar-motion-held" class="avatar-motion-held" aria-hidden="true" />
     <!-- WebGL canvas required by WASM engine -->
     <canvas id="canvas_gl" class="avatar-gl-hidden" width="180" height="180" />
@@ -50,6 +63,7 @@ const props = withDefaults(defineProps<{
   motionState?: string | null
   motionTransitioning?: boolean
   motionPending?: number
+  mouthEngine?: "original" | "experimental"
 }>(), {
   width: 800,
   height: 800,
@@ -64,6 +78,7 @@ const props = withDefaults(defineProps<{
   motionState: null,
   motionTransitioning: false,
   motionPending: 0,
+  mouthEngine: "original",
 })
 
 const backgroundClass = computed(() =>
@@ -162,6 +177,15 @@ defineEmits<{}>()
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+.avatar-engine-display {
+  position: absolute;
+  inset: 0;
+}
+
+.avatar-display--off {
+  visibility: hidden;
 }
 
 .avatar-gl-hidden {

@@ -57,6 +57,7 @@ PUBLIC_ROUTES = {
     },
     ("GET", "/api/v1/auth/session"): "前台啟動時查詢登入狀態，匿名只回空帳號。",
     ("GET", "/api/v1/characters"): "只讀公開人物清單。",
+    ("GET", "/api/v1/public/avatar/mouth-engines"): "只讀公開人物清單可見的嘴型設定。",
     (
         "GET",
         "/static/characters/{char_id}/{file_path:path}",

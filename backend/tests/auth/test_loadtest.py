@@ -671,6 +671,9 @@ def test_load_test_accounts_cannot_reach_anything_but_the_frontend(
     ("GET", f"/api/v1/projects/{_PROJECT}/resources", None),
     ("GET", f"/api/v1/knowledge/qa/nodes?project_id={_PROJECT}", None),
     ("GET", "/api/v1/auth/me", None),
+    # 人物清單與嘴型設定一起取；漏掉後者，壓測帳號進前台就整頁「權限不足」。
+    ("GET", f"/api/v1/avatar?project_id={_PROJECT}", None),
+    ("GET", f"/api/v1/avatar/mouth-engines?project_id={_PROJECT}", None),
     ("GET", "/static/backgrounds/bg-1/image.png", None),
 ])
 def test_the_frontend_question_flow_is_not_blocked(

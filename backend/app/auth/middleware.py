@@ -30,6 +30,7 @@ _PUBLIC_EXACT_PATHS = frozenset(
         "/api/v1/loadtest/join",
         "/api/v1/health",
         "/api/v1/characters",
+        "/api/v1/public/avatar/mouth-engines",
         "/healthz",
         "/metrics",
         "/metrics/prometheus",

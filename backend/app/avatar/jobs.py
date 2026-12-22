@@ -206,6 +206,7 @@ def _finalize(
     output = Path(record["output_dir"])
     video = output / "01.webm"
     data = output / "combined_data.json.gz"
+    render_data = output / "render_data.json.gz"
     if not (video.is_file() and data.is_file()):
         record["state"] = STATE_FAILED
         record["error"] = "轉換完成但找不到輸出檔"
@@ -216,6 +217,7 @@ def _finalize(
             label=record.get("label") or "",
             video_bytes=video.read_bytes(),
             data_bytes=data.read_bytes(),
+            render_data_bytes=render_data.read_bytes() if render_data.is_file() else None,
         )
     except CharacterExists as exc:
         record["state"] = STATE_FAILED

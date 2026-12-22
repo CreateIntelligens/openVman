@@ -3,12 +3,16 @@ import { writeAdminHandoff } from "@shared/avatar/adminHandoff";
 import {
   AvatarBackground,
   AvatarCharacter,
+  MouthEngine,
+  MouthEngineInfo,
   deleteAvatarBackground,
   deleteAvatarCharacter,
   fetchAvatarBackgrounds,
   fetchAvatarCharacters,
+  fetchAvatarMouthEngines,
   updateAvatarBackgroundLabel,
   updateAvatarCharacterLabel,
+  updateAvatarCharacterMouthEngine,
   uploadAvatarBackground,
   uploadAvatarCharacter,
 } from "../api";
@@ -127,9 +131,15 @@ export default function Avatar() {
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetchAvatarCharacters(project);
+      const [res, engines] = await Promise.all([
+        fetchAvatarCharacters(project),
+        // 嘴型設定走獨立端點；它失敗不該擋住人物清單，只是少了切換選單的狀態。
+        fetchAvatarMouthEngines(project).catch((): Record<string, MouthEngineInfo> => ({})),
+      ]);
       if (currentListProject.current !== project) return;
-      setCharacters(res.characters);
+      setCharacters(
+        res.characters.map((item) => ({ ...item, ...(engines[item.char_id] ?? {}) })),
+      );
     } catch (err) {
       if (currentListProject.current !== project) return;
       setStatus({ type: "error", message: errorMessage(err) });
@@ -278,6 +288,28 @@ export default function Avatar() {
     }
   }
 
+  async function handleMouthEngineChange(
+    character: AvatarCharacter,
+    engine: MouthEngine,
+  ): Promise<void> {
+    setStatus(null);
+    try {
+      const res = await updateAvatarCharacterMouthEngine(character.char_id, engine);
+      setCharacters((prev) =>
+        prev.map((item) =>
+          item.char_id === character.char_id
+            ? { ...item, has_render_data: res.has_render_data, mouth_engine: res.mouth_engine }
+            : item),
+      );
+      setStatus({
+        type: "success",
+        message: `${character.label} 改用${engine === "experimental" ? "實驗" : "原版"}嘴型`,
+      });
+    } catch (err) {
+      setStatus({ type: "error", message: errorMessage(err) });
+    }
+  }
+
   async function handleRenameSubmit(values: Record<string, string>): Promise<void> {
     const target = renameTarget;
     setRenameTarget(null);
@@ -407,6 +439,7 @@ export default function Avatar() {
           onTry={handleTry}
           onRename={(character) => setRenameTarget({ kind: "character", character })}
           onDelete={handleDelete}
+          onMouthEngineChange={handleMouthEngineChange}
         />
       )}
 

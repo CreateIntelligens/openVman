@@ -193,18 +193,41 @@ export class AvatarRuntime {
     onPlaying: () => void = () => {},
     useFallbackSource?: () => void,
   ): void {
+    const stop = AvatarRuntime.retryPlayback(video, () => {
+      this.stopAwaitingGesture = null;
+      onPlaying();
+    }, useFallbackSource);
+    this.stopAwaitingGesture = () => {
+      stop();
+      this.stopAwaitingGesture = null;
+    };
+  }
+
+  /** Plays *video* on the next tap or key press; the returned function stops waiting. */
+  static retryPlayback(
+    video: HTMLVideoElement,
+    onPlaying: () => void,
+    useFallbackSource?: () => void,
+  ): () => void {
     const windows = gestureWindows();
+    let waiting = true;
+    const stop = (): void => {
+      waiting = false;
+      for (const target of windows) {
+        for (const type of GESTURE_EVENTS) target.removeEventListener(type, play, { capture: true });
+      }
+    };
     const play = (): void => {
       void video.play().then(() => {
-        if (!this.stopAwaitingGesture) return;
-        this.stopAwaitingGesture();
+        if (!waiting) return;
+        stop();
         onPlaying();
       }).catch((error: unknown) => {
         // AbortError 是換來源時中斷的那次 play()，不是影片壞了。
         if (isAutoplayBlocked(error) || (error as { name?: unknown } | null)?.name === "AbortError") return;
         const fallback = useFallbackSource;
         useFallbackSource = undefined;
-        if (!fallback || !this.stopAwaitingGesture) return;
+        if (!fallback || !waiting) return;
         fallback();
         play();
       });
@@ -215,12 +238,7 @@ export class AvatarRuntime {
         target.addEventListener(type, play, { capture: true, passive: true });
       }
     }
-    this.stopAwaitingGesture = () => {
-      for (const target of windows) {
-        for (const type of GESTURE_EVENTS) target.removeEventListener(type, play, { capture: true });
-      }
-      this.stopAwaitingGesture = null;
-    };
+    return stop;
   }
 
   clearAudio(): void {
@@ -264,12 +282,25 @@ export class AvatarRuntime {
   ): void {
     const video = window.characterVideo;
     if (!video) return;
+    this.stopWatchingVideo?.();
+    this.stopWatchingVideo = AvatarRuntime.monitorVideo(
+      video, () => !this.videoAwaitingGesture && window.characterVideo === video,
+      onStall, timers, now,
+    );
+  }
+
+  static monitorVideo(
+    video: HTMLVideoElement,
+    active: () => boolean,
+    onStall: (state: { paused: boolean; readyState: number }) => void,
+    timers = window,
+    now = () => performance.now(),
+  ): () => void {
     let lastTime: number | undefined;
     let lastProgressAt = 0;
     let attempted = false;
     let reported = false;
-    const eligible = () => document.visibilityState === "visible"
-      && !this.videoAwaitingGesture && window.characterVideo === video;
+    const eligible = () => document.visibilityState === "visible" && active();
     const recoverPaused = (): void => {
       if (!eligible() || !video.paused || attempted) return;
       attempted = true;
@@ -301,16 +332,15 @@ export class AvatarRuntime {
       reported = false;
       tick();
     };
-    this.stopWatchingVideo?.();
     video.addEventListener("pause", recoverPaused);
     document.addEventListener("visibilitychange", visibilityChanged);
     const timer = timers.setInterval(tick, 500);
-    this.stopWatchingVideo = () => {
+    tick();
+    return () => {
       timers.clearInterval(timer);
       video.removeEventListener("pause", recoverPaused);
       document.removeEventListener("visibilitychange", visibilityChanged);
     };
-    tick();
   }
 
   dispose(): void {

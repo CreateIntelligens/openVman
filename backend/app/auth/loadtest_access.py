@@ -35,6 +35,8 @@ _EXACT: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/api/v1/backgrounds"),
     # 人物清單（src/composables/useAvatarCatalogCore.ts）。
     ("GET", "/api/v1/avatar"),
+    # 各人物的嘴型引擎（src/composables/useAvatarCatalog.ts），跟人物清單一起取。
+    ("GET", "/api/v1/avatar/mouth-engines"),
     # 開場白（src/composables/greeting.ts）。
     ("GET", "/api/v1/personas/greeting"),
     # 語言分流上限（src/composables/useLanguageRoutes.ts）。

@@ -503,6 +503,6 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 
 ### 13. Avatar SDK（frontend/avatar-sdk）
 
-Avatar SDK 在宿主網站的 DOM 直接建立透明虛擬人，不使用 iframe，公開 global 為 `window.OpenVmanAvatar`。播放模式只做角色渲染、音訊播放與嘴型同步，由宿主自行提供音訊；對話模式以 embed key 透過 `ask()` 完成「回答 + 語音 + 嘴型」一整輪。SDK 使用與前台相同的 WASM 執行環境與 16 kHz PCM 格式，不提供 ASR，也不啟用第 4 節的動作片段。
+Avatar SDK 在宿主網站的 DOM 直接建立透明虛擬人，不使用 iframe，公開 global 為 `window.OpenVmanAvatar`。播放模式只做角色渲染、音訊播放與嘴型同步，由宿主自行提供音訊；對話模式以 embed key 透過 `ask()` 完成「回答 + 語音 + 嘴型」一整輪。SDK 初始化時查詢 `GET /api/v1/public/avatar/mouth-engines`，可見範圍與 `GET /api/v1/characters` 相同。預設使用原版 WASM，人物選用實驗引擎且有對應資料才改載 `/static/sdk/engine/`，由引擎排程播放。兩者共用 16 kHz PCM 格式，不提供 ASR，也不啟用第 4 節的動作片段。
 
 初始化參數、事件、CSP 需求與串接範例見 [Avatar SDK 串接指南](../guides/avatar-embed/README.md)。

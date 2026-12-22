@@ -22,6 +22,7 @@ import { serverErrorText } from "../utils/serverErrorText";
 import { activeLockedLanguage } from "../types/lockedLanguage";
 import type { Greeting } from "./greeting";
 import { speechStartLeadMs } from "../../../shared/avatar/speechStartLead";
+import { activeAvatarVideo } from "./activeAvatarVideo"
 
 interface ConversationOptions {
   settings: ReturnType<typeof useSettingsStore>;
@@ -67,6 +68,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     }
   }
   const audio = useAudioPlayer({
+    engineAudio: () => wasm.engineAudio(),
     onPcmChunk: (pcm) => wasm.pushAudio(pcm),
     onPlaybackStart: () => {
       wasm.beginSpeaking();
@@ -398,7 +400,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
       const resumed = unlockMediaInGesture(audio, undefined, stage.autoplayUnlocked);
       clearTimeout(startPlaybackCheck);
       startPlaybackCheck = setTimeout(() => {
-        if (window.characterVideo?.paused) stage.showAutoplayPrompt();
+        if (activeAvatarVideo()?.paused) stage.showAutoplayPrompt();
       }, 1000);
       await resumed;
       if (!isStarted.value || !chat.sessionId.value) {
@@ -446,13 +448,13 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
         await audio.resumeContext();
         await chat.connect();
 
-        const video = window.characterVideo;
+        const video = activeAvatarVideo();
         if (video?.paused) {
           const source = video.src;
           void playAvatarVideo(video).then(() => {
-            if (video === window.characterVideo && video.src === source && !video.paused) stage.autoplayUnlocked();
+            if (video === activeAvatarVideo() && video.src === source && !video.paused) stage.autoplayUnlocked();
           }, (error: unknown) => {
-            if (video !== window.characterVideo || video.src !== source) return;
+            if (video !== activeAvatarVideo() || video.src !== source) return;
             if (isPlaybackBlocked(error)) stage.showAutoplayPrompt(error);
             else console.warn("[App] characterVideo play failed:", error);
           });

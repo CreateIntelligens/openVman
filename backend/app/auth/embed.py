@@ -43,6 +43,7 @@ _ALLOWLISTED_ROUTES = frozenset(
         ("POST", "/api/v1/chat"),
         ("POST", "/api/v1/chat/stream"),
         ("GET", "/api/v1/characters"),
+        ("GET", "/api/v1/public/avatar/mouth-engines"),
         # 開場白只讀，專案由代理層依金鑰綁定（Brain 以 X-OpenVMan-Project-ID 為準）。
         ("GET", "/api/v1/personas/greeting"),
         ("GET", "/api/v1/tts/providers"),
@@ -62,6 +63,8 @@ _ALLOWLISTED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 # 只有試用金鑰能用，不扣對話的次數：狀態每 3 秒查一次，另外各有每分鐘上限。
 _TRIAL_ROUTE_LIMITS = {("GET", STATUS_PATH): 60, ("POST", DOCUMENT_PATH): 6}
+# SDK 每次開頁都會查一次，就算沒有人物用實驗引擎：不能算進對話的次數，改用自己的每分鐘上限。
+_UNMETERED_ROUTE_LIMITS = {("GET", "/api/v1/public/avatar/mouth-engines"): 600}
 _ALLOWED_METHODS_HEADER = "GET, POST, OPTIONS"
 _ALLOWED_HEADERS_HEADER = "Content-Type, X-Embed-Key"
 
@@ -468,6 +471,15 @@ def authorize_embed_request(
     # Preflight 只驗身分與來源，不計入配額 — 一次真實請求會先送一個
     # OPTIONS，兩者都扣的話等於配額砍半。
     if method.upper() == "OPTIONS":
+        return
+
+    unmetered_limit = _UNMETERED_ROUTE_LIMITS.get((method.upper(), path))
+    if unmetered_limit is not None:
+        retry_after = (limiter or get_rate_limiter()).check(
+            f"{key.key_id}:{path}", unmetered_limit,
+        )
+        if retry_after:
+            raise _rate_limited("Embed key rate limit exceeded", retry_after)
         return
 
     retry_after = (limiter or get_rate_limiter()).check(key.key_id, key.rate_limit_per_minute)

@@ -1,4 +1,5 @@
 import { markUserActivated } from './useClientDiagnostics'
+import { activeAvatarVideo } from './activeAvatarVideo'
 
 export function isPlaybackBlocked(error: unknown): boolean {
   return typeof error === 'object' && error !== null
@@ -15,7 +16,7 @@ export function playAvatarVideo(video: Pick<HTMLVideoElement, 'play'>): Promise<
 
 export function unlockMediaInGesture(
   audio: { resumeContext(): Promise<void> },
-  video = globalThis.window?.characterVideo,
+  video = activeAvatarVideo(),
   onVideoPlaying?: () => void,
 ): Promise<void> {
   markUserActivated()
@@ -27,7 +28,7 @@ export function unlockMediaInGesture(
   const resumed = audio.resumeContext()
   if (playing && onVideoPlaying) {
     void Promise.all([playing, resumed]).then(([played]) => {
-      if (played && video === globalThis.window?.characterVideo && video.src === source && !video.paused) {
+      if (played && video === activeAvatarVideo() && video.src === source && !video.paused) {
         onVideoPlaying()
       }
     }, () => {})

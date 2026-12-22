@@ -16,8 +16,9 @@ export interface AssetGroup {
   /** One manifest per group; files of a group are only ever swapped together. */
   key: string;
   urls: string[];
-  /** Presented as X-Embed-Key with every request of this group. */
   embedKey?: string;
+  // v1 and v2 share the video URL but purge their stored files independently.
+  fileNamespace?: string;
 }
 
 export interface LoadedAsset {
@@ -81,10 +82,9 @@ function header(response: Response, name: string): string {
   return response.headers?.get?.(name) ?? "";
 }
 
-function fileKey(url: string, response: Response, keyed: boolean): string {
+function fileKey(url: string, response: Response, namespace = ""): string {
   // 版本由內容決定，同一版重寫會蓋同一把鍵，寫一半失敗也不會留下另一份孤兒檔。
-  // 帶金鑰與不帶金鑰的兩組分開存，清掉其中一組不會刪到另一組的檔案。
-  const version = `${keyed ? "key:" : ""}${header(response, "last-modified")}|${header(response, "content-length")}`;
+  const version = `${namespace}${header(response, "last-modified")}|${header(response, "content-length")}`;
   const separator = url.includes("?") ? "&" : "?";
   return `${url}${separator}openvman-cache=${encodeURIComponent(version)}`;
 }
@@ -214,7 +214,7 @@ async function writeGroup(
 ): Promise<void> {
   const files: Record<string, ManifestEntry> = { ...(previous?.files ?? {}) };
   for (const [url, { blob, response }] of fresh) {
-    const cacheKey = fileKey(url, response, Boolean(group.embedKey));
+    const cacheKey = fileKey(url, response, group.fileNamespace);
     await cache.put(cacheKey, new Response(blob, {
       headers: { "content-type": header(response, "content-type") || blob.type },
     }));
@@ -332,6 +332,12 @@ async function updateGroup(
 export async function forgetAssetGroup(groupKey: string): Promise<void> {
   const cache = await openCache();
   if (cache) await purgeGroup(cache, groupKey).catch(() => {});
+}
+
+/** Whether this browser holds a complete copy of the group. */
+export async function hasStoredGroup(group: AssetGroup): Promise<boolean> {
+  const cache = await openCache();
+  return !!cache && !!(await readCachedGroup(cache, group).catch(() => null));
 }
 
 /** Downloads *url* without reading or writing the browser's copy. */
