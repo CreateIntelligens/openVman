@@ -14,6 +14,10 @@
 
 - **[2026-12-22]** **刪除專案時停用它的前台金鑰**：[專案路由](backend/app/project_routes.py) 刪除成功後，綁定該專案的前台金鑰一併停用，不再留下指向不存在專案的有效金鑰。前台金鑰的跨來源預檢改由資料庫去重比對，金鑰數量多時不必每次全部讀出。
 
+### Security
+
+- **[2026-12-22]** **前端開發工具的漏洞套件升級**：`vite` 升到 6.4.6；`parse5`、`semver`、`minimatch` 是測試與編譯工具間接帶進來的，在各前端的 `package.json` 用 `pnpm.overrides` 固定到修好的版本。都只在建置與測試時使用，不在送給瀏覽器的程式裡。
+
 ### Fixed
 
 - **[2026-12-22]** **iPhone 不准影片自己載入時，改請使用者點一下，不再載入失敗**：使用者關掉 iOS「自動播放影片預覽」時，沒有手勢連影片都不會開始載入，[Avatar SDK](frontend/avatar-sdk/src/runtime.ts) 之前會等約 23 秒後讓 `init()` 失敗。現在 `init()` 會完成並發出 `AUTOPLAY_BLOCKED`，點一下就載入並播放；SDK 放在同源 iframe 時，點外層頁面也有效。頁面在背景時不計逾時，失敗訊息帶每一次嘗試的影片狀態。官方前台的[動作人物](frontend/app/src/composables/avatarMotionSession.ts) 遇到同樣情況會馬上退回一般人物並提示點一下，不再多等 15 秒（VH-458）。
