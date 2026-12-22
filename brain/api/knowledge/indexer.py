@@ -195,10 +195,14 @@ class _IndexSink:
         self._project_id = project_id
         self._workspace_root = workspace_root
         self._store = store
-        self._flushed_paths: set[str] = set()
+        # 每份文件切塊當下的指紋。算向量要好幾秒，期間檔案可能被換掉。
+        self._flushed: dict[str, str] = {}
 
     def flush(self, records: list[dict[str, Any]]) -> None:
-        self._flushed_paths = {record["path"] for record in records}
+        self._flushed = {
+            record["path"]: str(parse_record_metadata(record).get("fingerprint", ""))
+            for record in records
+        }
         if not records:
             return
         table, created = _ensure_knowledge_table(self._project_id, records)
@@ -213,11 +217,16 @@ class _IndexSink:
         for path in paths:
             relative_path = path.relative_to(self._workspace_root).as_posix()
             try:
-                updates[relative_path] = _fingerprint_document(path)
+                current = _fingerprint_document(path)
             except FileNotFoundError:
+                # 切塊後才被刪掉：不在 checkpoint 裡的文件之後不會被清，這裡就要拿掉。
+                _delete_records_where(self._project_id, "path", relative_path)
                 continue
+            # 記切塊當下的指紋，不記現在的：檔案中途被換掉時記成現在的，下次重建會以為
+            # 新內容已經索引過，舊內容就永遠留在知識庫裡。
+            updates[relative_path] = self._flushed.get(relative_path) or current
             # 文件還在但切不出任何內容（例如被清空）：舊 chunk 全都過時了。
-            if relative_path not in self._flushed_paths:
+            if relative_path not in self._flushed:
                 _delete_records_where(self._project_id, "path", relative_path)
         self._store.commit(updates)
 

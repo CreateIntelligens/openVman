@@ -33,6 +33,7 @@
 - [能力探索與語音串接快速開始](guides/integration-quickstart.md)：帳號能力清單、單次 ASR／TTS 選擇、Python 標準庫範例及音訊格式。
 - [串接方交付說明（模板）](guides/integration-handover-template.md)：交付帳號給串接方時複製填寫的一頁說明，登入入口、key、專案、三個端點範例、台語、錯誤碼。
 - [Avatar JavaScript SDK](guides/avatar-embed/README.md)
+- [官網虛擬人試用](guides/website-trial.md)：訪客填表後自動建專案、對話、上傳文件切換回答；官網串接方式、錯誤代碼、設定與後台清理。
 - [2D 人物素材：格式要求、上架與驗收](guides/avatar-character-assets.md)：DHLiveMini2 依賴的影格數、幀同步標記與姿態矩陣，專案專屬人物的上傳方式。
 - [角色動作測試頁](guides/avatar-motion-lab.md)：動作素材準備、快取切換與錄影、試用正式人物與部署還原。
 - [問答表匯入格式](guides/qa-table-format.md)：給客戶照著填的欄位說明，多語言怎麼處理，匯入後會看到哪些提示。

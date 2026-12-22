@@ -56,7 +56,8 @@ export function tabLabel(tab: TabConfig, vendor = false): string {
   return tab.label;
 }
 export type NavigationGroup = (typeof tabGroups)[number]["label"];
-export type ProjectSummary = { project_id: string; label: string };
+/** `trial`：官網訪客的試用專案，不列在專案選單。 */
+export type ProjectSummary = { project_id: string; label: string; trial?: boolean };
 
 export const pageComponents: Record<
   Tab,

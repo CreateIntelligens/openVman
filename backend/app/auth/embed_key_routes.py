@@ -114,7 +114,12 @@ def _manageable_key(
     """A key whose project is outside the caller's scope is reported as missing."""
     record = runtime.embed_keys.get(key_id)
     scope = resolve_admin_scope(current.user, runtime.admin_scopes)
-    if record is None or not scope.allows(ResourceType.PROJECT, record.project_id):
+    # 試用金鑰只在「官網試用」管理：在這裡重新啟用或放寬上限，會繞過到期與刪除。
+    if (
+        record is None
+        or record.is_trial
+        or not scope.allows(ResourceType.PROJECT, record.project_id)
+    ):
         raise HTTPException(status_code=404, detail=_KEY_NOT_FOUND)
     return record
 
@@ -182,7 +187,8 @@ async def list_embed_keys(
     records = [
         record
         for record in runtime.embed_keys.list_all()
-        if scope.allows(ResourceType.PROJECT, record.project_id)
+        # 試用金鑰一天可能上百把，由「官網試用」頁管理，不混進整合用的清單。
+        if not record.is_trial and scope.allows(ResourceType.PROJECT, record.project_id)
     ]
     return {
         "embed_keys": [

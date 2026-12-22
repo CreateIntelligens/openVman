@@ -12,6 +12,7 @@ from app.loadtest.join_counter import (
     RedisJoinCounter,
 )
 from app.loadtest.repository import LoadtestRepository
+from app.trial.repository import TrialRepository
 
 from .account_access_repository import AccountAccessRepository
 from .admin_scopes_repository import AdminScopeRepository
@@ -55,6 +56,7 @@ class AuthRuntime:
     request_origins: RequestOriginRepository
     temporary_passwords: TemporaryPasswordCipher
     loadtest: LoadtestRepository
+    trials: TrialRepository
     login_throttle: LoginThrottle
     # 每個 runtime 各自一份，測試與重建 runtime 時不會共用失敗次數。
     password_verify_attempts: FailedAttemptLimiter | RedisAttemptLimiter = field(
@@ -66,6 +68,16 @@ class AuthRuntime:
     login_attempts_by_account: FailedAttemptLimiter | RedisAttemptLimiter | None = None
     login_attempts_by_account_ip: FailedAttemptLimiter | RedisAttemptLimiter | None = None
     login_attempts_by_ip: FailedAttemptLimiter | RedisAttemptLimiter | None = None
+    # 官網試用：建立次數按訪客 IP 與 Email 各限一層，服務密鑰猜錯另計。
+    trial_requests_by_ip: FailedAttemptLimiter | RedisAttemptLimiter = field(
+        default_factory=FailedAttemptLimiter,
+    )
+    trial_requests_by_email: FailedAttemptLimiter | RedisAttemptLimiter = field(
+        default_factory=FailedAttemptLimiter,
+    )
+    trial_secret_failures: FailedAttemptLimiter | RedisAttemptLimiter = field(
+        default_factory=FailedAttemptLimiter,
+    )
     # 壓測進場次數；跟限流一樣，多個 worker 時放 Redis 才算同一份。
     loadtest_joins: JoinCounter = field(default_factory=MemoryJoinCounter)
 
@@ -165,6 +177,15 @@ def build_auth_runtime(config: TTSRouterConfig) -> AuthRuntime:
         ),
         loadtest=LoadtestRepository(database),
         loadtest_joins=_join_counter(config),
+        trials=TrialRepository(database),
+        trial_requests_by_ip=_limiter(
+            config, "trial-ip", max_failures=config.trial_ip_hourly_limit, window_seconds=3600,
+        ),
+        trial_requests_by_email=_limiter(
+            config, "trial-email",
+            max_failures=config.trial_email_hourly_limit, window_seconds=3600,
+        ),
+        trial_secret_failures=_limiter(config, "trial-secret", max_failures=20),
     )
 
 

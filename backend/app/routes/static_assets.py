@@ -55,6 +55,14 @@ def _check_resource_access(
         return record
 
     if current.embed_key is not None:
+        if (
+            current.embed_key.is_trial
+            and resource_type is ResourceType.AVATAR_CHARACTER
+            and current.embed_key.allows_character(resource_id)
+        ):
+            # 試用金鑰的人物由部署設定（TRIAL_CHARACTER_ID）決定，不是管理員填的；金鑰會
+            # 改綁到訪客自己的專案，不必替每位訪客各指派一次。
+            return record
         # Embed key 只看金鑰綁定的專案
         embed_proj = current.embed_key.project_id
         is_public = record.visibility is ResourceVisibility.SYSTEM_PUBLIC

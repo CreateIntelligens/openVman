@@ -141,6 +141,8 @@ export function useProjectsAdmin() {
     newProjectFeatures,
     newProjectVendor,
     projects,
+    refreshProjectList,
+    setProjectId,
     setDeleteTargetId,
     setNewProjectFeatures,
     setNewProjectLabel,

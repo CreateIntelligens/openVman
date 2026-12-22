@@ -69,6 +69,10 @@ PUBLIC_ROUTES = {
         "POST",
         "/api/v1/loadtest/join",
     ): "掃 QR 進場，由 handler 檢查同站來源與開放中的壓測場次。",
+    (
+        "POST",
+        "/api/v1/trials",
+    ): "官網伺服器建立試用，由 handler 驗試用服務密鑰，猜錯依來源 IP 限流。",
     ("POST", "/api/v1/knowledge/fetch"): "由 FailClosedAuthMiddleware 驗證身分。",
     ("GET", "/api/v1/vision/health"): "由 FailClosedAuthMiddleware 驗證身分。",
     ("POST", "/api/v1/vision/reset"): "由 FailClosedAuthMiddleware 驗證身分。",

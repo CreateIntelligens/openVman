@@ -149,6 +149,7 @@ async function createInstance(
     assetsBaseUrl,
     options.characterId ?? "000",
     options.cacheAssets ?? true,
+    options.embedKey,
   ).catch((error: unknown) => {
     throw error instanceof OpenVmanAvatarError
       ? error

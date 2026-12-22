@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.cors import api_cors_headers, origin_allowed
+from app.trial.errors import CREATE_PATH, TrialError, is_trial_path
 
 from .dependencies import CurrentAccount, authenticate_request
 from .embed import EMBED_KEY_HEADER, cors_headers, is_preflight_target
@@ -43,6 +44,8 @@ _INTERNAL_AUTH_BYPASS_PATHS = frozenset({
     "/api/v1/internal/a2a/tasks",
     "/api/v1/internal/a2a/groups/messages",
     "/api/v1/internal/model-providers",
+    # 官網伺服器建立試用，由 handler 驗試用服務密鑰。
+    CREATE_PATH,
 })
 _PUBLIC_PREFIXES = (
     "/static/characters/",
@@ -126,6 +129,13 @@ class FailClosedAuthMiddleware(BaseHTTPMiddleware):
         try:
             current = await run_in_threadpool(authenticate_request, request, runtime)
         except HTTPException as exc:
+            if (
+                exc.status_code == 401
+                and not isinstance(exc, TrialError)
+                and is_trial_path(request.scope["path"])
+            ):
+                # 試用頁忘了帶金鑰：一樣回固定的錯誤格式。
+                exc = TrialError("INVALID_KEY")
             headers = dict(exc.headers or {})
             # 401/403/429 也要帶 CORS，否則瀏覽器會把回應整個擋掉，
             # SDK 讀不到狀態碼就無法區分金鑰失效與額度用盡。
@@ -135,7 +145,7 @@ class FailClosedAuthMiddleware(BaseHTTPMiddleware):
                 headers.update(cors_headers(origin))
             return JSONResponse(
                 status_code=exc.status_code,
-                content={"detail": exc.detail},
+                content=exc.body() if isinstance(exc, TrialError) else {"detail": exc.detail},
                 headers=headers,
             )
 
@@ -177,12 +187,7 @@ def _is_embed_principal(current: CurrentAccount | None) -> bool:
 
 
 def _origin_allowed_by_any_key(runtime: AuthRuntime, origin: str) -> bool:
-    if not origin:
-        return False
-    return any(
-        not key.disabled and key.allows_origin(origin)
-        for key in runtime.embed_keys.list_all()
-    )
+    return runtime.embed_keys.origin_in_use(origin)
 
 
 def _embed_error_gets_cors(runtime: AuthRuntime, request: Request, origin: str) -> bool:

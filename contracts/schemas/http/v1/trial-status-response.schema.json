@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-status-response",
+  "x-contract-version": "1.0.0",
+  "title": "TrialStatusResponse",
+  "type": "object",
+  "description": "試用狀態。帶 X-Embed-Key；不計入對話次數，每把金鑰每分鐘最多 60 次。",
+  "properties": {
+    "state": {
+      "type": "string",
+      "description": "default：還沒上傳，回答公司介紹；processing：文件處理中，仍可對話；ready：回答依上傳的文件；failed：這次處理失敗。以後可能增加。"
+    },
+    "expires_at": {
+      "type": "string",
+      "description": "到期時間，ISO 8601（臺灣時間）。"
+    },
+    "upload": {
+      "type": "object",
+      "description": "上傳規則與最近一次上傳的結果。",
+      "properties": {
+        "allowed": {
+          "type": "boolean",
+          "description": "現在能不能上傳。"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "description": "單檔大小上限（位元組）。"
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "接受的副檔名，含點。"
+        },
+        "filename": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "最近一次上傳的檔名。"
+        },
+        "error_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "最近一次處理失敗的錯誤代碼。"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "最近一次處理失敗的原因，可直接顯示。"
+        }
+      },
+      "required": [
+        "allowed",
+        "max_bytes",
+        "extensions",
+        "filename",
+        "error_code",
+        "error"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "state",
+    "expires_at",
+    "upload"
+  ],
+  "additionalProperties": true
+}

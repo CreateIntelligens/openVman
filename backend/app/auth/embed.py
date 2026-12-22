@@ -24,6 +24,7 @@ from typing import Any
 from fastapi import HTTPException, status
 
 from app.project_ids import canonical_project_id
+from app.trial.errors import DOCUMENT_PATH, STATUS_PATH, TrialError, is_trial_path
 
 from .embed_keys_repository import TAIPEI_TZ, taipei_day
 from .models import AccountRole, AccountType, EmbedKeyRecord, UserRecord
@@ -59,6 +60,8 @@ _ALLOWLISTED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # 回答與快速問答附的圖片。<img> 帶不了 X-Embed-Key，要用 fetch 取回再轉成 blob。
     ("GET", re.compile(r"/api/v1/knowledge/qa/images/[^/]+")),
 )
+# 只有試用金鑰能用，不扣對話的次數：狀態每 3 秒查一次，另外各有每分鐘上限。
+_TRIAL_ROUTE_LIMITS = {("GET", STATUS_PATH): 60, ("POST", DOCUMENT_PATH): 6}
 _ALLOWED_METHODS_HEADER = "GET, POST, OPTIONS"
 _ALLOWED_HEADERS_HEADER = "Content-Type, X-Embed-Key"
 
@@ -104,6 +107,8 @@ def is_allowlisted(method: str, path: str) -> bool:
 def is_preflight_target(path: str) -> bool:
     """Whether an `OPTIONS` preflight names a path the allowlist covers."""
     if any(path == allowed_path for _, allowed_path in _ALLOWLISTED_ROUTES):
+        return True
+    if any(path == trial_path for _, trial_path in _TRIAL_ROUTE_LIMITS):
         return True
     if _matches_pattern(path):
         return True
@@ -424,12 +429,35 @@ def authorize_embed_request(
     bookkeeper: EmbedBookkeeper | None = None,
     daily_counter: LocalDailyCounter | RedisDailyCounter | None = None,
     now: datetime | None = None,
+    trial_open: Callable[[], bool] = lambda: True,
 ) -> None:
     """Run every embed gate in spec order, raising the first failure."""
+    on_trial_path = is_trial_path(path)
     if key is None or key.disabled:
-        raise _unauthorized("Unknown or disabled embed key")
+        raise TrialError("INVALID_KEY") if on_trial_path else _unauthorized(
+            "Unknown or disabled embed key"
+        )
     if not origin or not key.allows_origin(origin):
-        raise _forbidden("Origin is not allowed for this embed key")
+        raise TrialError("ORIGIN_NOT_ALLOWED") if on_trial_path else _forbidden(
+            "Origin is not allowed for this embed key"
+        )
+    if key.is_expired(now):
+        # 對話與語音回 401：SDK 只認得 401／403 是金鑰問題，頁面收到後再查試用狀態拿 410。
+        raise TrialError("TRIAL_EXPIRED") if on_trial_path else _unauthorized(
+            "Embed key has expired"
+        )
+    if key.is_trial and not trial_open():
+        raise TrialError("TRIAL_CLOSED")
+    trial_limit = _TRIAL_ROUTE_LIMITS.get((method.upper(), path))
+    if trial_limit is not None:
+        if not key.is_trial:
+            raise TrialError("NOT_A_TRIAL")
+        retry_after = (limiter or get_rate_limiter()).check(
+            f"{key.key_id}:{path}", trial_limit,
+        )
+        if retry_after:
+            raise TrialError("RATE_LIMITED", retry_after=retry_after)
+        return
     if not is_allowlisted(method, path):
         raise _forbidden("Route is not available to embed keys")
 

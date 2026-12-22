@@ -568,6 +568,9 @@ async def plan_tts_voice(
     """
     cfg = get_tts_config()
     language = language.strip()
+    if current.embed_key is not None and current.embed_key.is_trial:
+        # 官網試用的聲音是指定的一個人：頁面帶了語言也不換成該語言慣用的引擎與聲音。
+        language = ""
     switched = None
     if language == language_routes_mod.TAIWANESE:
         # 只有台語才需要問專案分流（會打一次 Brain，有 30 秒快取）。
