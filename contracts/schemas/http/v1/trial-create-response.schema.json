@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-create-response",
+  "x-contract-version": "1.0.0",
+  "title": "TrialCreateResponse",
+  "type": "object",
+  "description": "新建回 201；同一位訪客（Email 與電話都相同）在期限內回來回 200，拿到原本的金鑰。",
+  "properties": {
+    "trial_id": {
+      "type": "string",
+      "description": "試用編號，寫進聯絡名單供專人對照。"
+    },
+    "resumed": {
+      "type": "boolean",
+      "description": "是否為回到原本的試用。"
+    },
+    "embed_key": {
+      "type": "string",
+      "description": "這位訪客專用的金鑰，SDK 的 embedKey。上傳文件前後不變；不要放進網址。"
+    },
+    "character_id": {
+      "type": "string",
+      "description": "SDK 的 characterId。"
+    },
+    "state": {
+      "type": "string",
+      "description": "default：還沒上傳，回答公司介紹；processing：文件處理中，仍可對話；ready：回答依上傳的文件；failed：這次處理失敗。以後可能增加。"
+    },
+    "expires_at": {
+      "type": "string",
+      "description": "到期時間，ISO 8601（臺灣時間）。"
+    },
+    "upload": {
+      "type": "object",
+      "description": "上傳規則。",
+      "properties": {
+        "allowed": {
+          "type": "boolean",
+          "description": "現在能不能上傳。"
+        },
+        "max_bytes": {
+          "type": "integer",
+          "description": "單檔大小上限（位元組）。"
+        },
+        "extensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "接受的副檔名，含點。"
+        }
+      },
+      "required": [
+        "allowed",
+        "max_bytes",
+        "extensions"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "trial_id",
+    "resumed",
+    "embed_key",
+    "character_id",
+    "state",
+    "expires_at",
+    "upload"
+  ],
+  "additionalProperties": true
+}

@@ -43,6 +43,9 @@ from .schema_migrations import (
     _ROOT_ACCOUNT_SCHEMA_VERSION,
     _TEMPORARY_USERNAME_MIGRATION_NAME,
     _TEMPORARY_USERNAME_SCHEMA_VERSION,
+    _TRIAL_MIGRATION_NAME,
+    _TRIAL_SCHEMA_VERSION,
+    _TRIAL_STATEMENTS,
     _WEB_SEARCH_ACCESS_MIGRATION_NAME,
     _WEB_SEARCH_ACCESS_SCHEMA_VERSION,
 )
@@ -225,6 +228,36 @@ class AuthDatabase:
         self._add_loadtest()
         self._add_loadtest_cleanup()
         self._retire_mascots()
+        self._add_trials()
+
+    def _add_trials(self) -> None:
+        """Add trial sessions plus the expiry and kind of an embed key (schema 33)."""
+        with self.transaction(write=True) as connection:
+            if connection.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = ?",
+                (_TRIAL_SCHEMA_VERSION,),
+            ).fetchone():
+                return
+            columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(embed_keys)").fetchall()
+            }
+            if "expires_at" not in columns:
+                connection.execute("ALTER TABLE embed_keys ADD COLUMN expires_at TEXT")
+            if "kind" not in columns:
+                connection.execute(
+                    "ALTER TABLE embed_keys ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard' "
+                    "CHECK (kind IN ('standard', 'trial'))"
+                )
+            for statement in _TRIAL_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(
+                "INSERT INTO schema_migrations(version, details_json) VALUES (?, ?)",
+                (
+                    _TRIAL_SCHEMA_VERSION,
+                    json.dumps({"name": _TRIAL_MIGRATION_NAME}, separators=(",", ":")),
+                ),
+            )
 
     def _retire_mascots(self) -> None:
         # 專案指派表與政策欄位在 _MIGRATIONS 之後才由 schema 23 補齊。

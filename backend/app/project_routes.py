@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -231,6 +232,7 @@ async def list_projects(
             ResourceType.PROJECT,
         )
     }
+    trial_projects = runtime.trials.project_ids()
     projects = [
         {
             # 角色管理頁依這兩個旗標決定欄位能不能改；內部唯讀帳號也要看得出來。
@@ -239,6 +241,8 @@ async def list_projects(
             ),
             **_project_summary(project, accessible[project["project_id"]], current, runtime),
             "can_edit_features": _can_edit_project_features(runtime, current, project["project_id"]),
+            # 只有試用專案才帶這個欄位，後台預設把它們收起來。
+            **({"trial": True} if project["project_id"] in trial_projects else {}),
         }
         for project in payload["projects"]
         if isinstance(project, dict)
@@ -334,6 +338,13 @@ async def delete_project(
         body.project_id,
         access=ResourceAccess.MUTATE,
     )
+    trial_id = runtime.trials.id_for_project(body.project_id)
+    if trial_id and runtime.trials.begin_delete(trial_id, datetime.now(timezone.utc)) is None:
+        # 這時刪掉，正在寫入的試用文件會把專案目錄又建回來。
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"detail": "訪客的文件還在處理，請稍後再刪除"},
+        )
     response = await proxy_to_brain(
         request,
         _PROJECT_PATH,
@@ -343,6 +354,10 @@ async def delete_project(
     if not _is_success(response):
         return response
 
+    # 專案已經不在，綁著它的前台金鑰要一起停用，否則還打得進來。
+    runtime.embed_keys.disable_for_project(body.project_id)
+    if trial_id:
+        runtime.trials.mark_deleted(trial_id, datetime.now(timezone.utc))
     try:
         removed = runtime.resources.unregister(
             ResourceType.PROJECT,

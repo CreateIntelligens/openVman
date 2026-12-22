@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-create-request",
+  "x-contract-version": "1.0.0",
+  "title": "TrialCreateRequest",
+  "type": "object",
+  "description": "官網伺服器建立試用的請求。帶 Authorization: Bearer 試用服務密鑰，密鑰只能放伺服器端。",
+  "properties": {
+    "company": {
+      "type": "string",
+      "description": "公司名稱，1 到 60 字。",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "email": {
+      "type": "string",
+      "description": "訪客的 Email。openVman 只存雜湊。",
+      "minLength": 3,
+      "maxLength": 254
+    },
+    "phone": {
+      "type": "string",
+      "description": "訪客的電話，可含國碼、分隔符號與分機。openVman 只存雜湊。",
+      "minLength": 6,
+      "maxLength": 50
+    },
+    "client_ip": {
+      "type": "string",
+      "description": "訪客的 IP，用來限制建立次數。",
+      "maxLength": 64
+    }
+  },
+  "required": [
+    "company",
+    "email",
+    "phone",
+    "client_ip"
+  ],
+  "additionalProperties": false
+}

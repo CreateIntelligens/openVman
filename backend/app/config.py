@@ -599,6 +599,60 @@ class TTSRouterConfig(BaseSettings):
         default=300, ge=0, validation_alias="LOGIN_FAILURE_WINDOW_SECONDS",
     )
 
+    # --- 官網虛擬人試用（backend/app/trial）---
+    # 少設任何一項必填（兩把密鑰、公司介紹專案、來源網域）都視為沒開，不會半開著。
+    trial_enabled: bool = Field(default=False, validation_alias="TRIAL_ENABLED")
+    # 官網伺服器建立試用時帶的密鑰；只放官網伺服器端。
+    trial_service_secret: str = Field(
+        default="", repr=False, validation_alias="TRIAL_SERVICE_SECRET",
+    )
+    # Email、電話、公司名稱的雜湊密鑰。換掉它，用過的人會變成沒用過，所以不沿用會輪替的密鑰。
+    trial_contact_hash_secret: str = Field(
+        default="", repr=False, validation_alias="TRIAL_CONTACT_HASH_SECRET",
+    )
+    trial_default_project_id: str = Field(default="", validation_alias="TRIAL_DEFAULT_PROJECT_ID")
+    # 逗號分隔的完整來源（https://a.example），寫進每一把試用金鑰。
+    trial_allowed_origins: str = Field(default="", validation_alias="TRIAL_ALLOWED_ORIGINS")
+    trial_character_id: str = Field(default="local_04", validation_alias="TRIAL_CHARACTER_ID")
+    trial_tts_provider: str = Field(default="gemini-tts", validation_alias="TRIAL_TTS_PROVIDER")
+    trial_tts_voice: str = Field(default="Kore", validation_alias="TRIAL_TTS_VOICE")
+    trial_lifetime_hours: int = Field(
+        default=72, ge=1, le=24 * 30, validation_alias="TRIAL_LIFETIME_HOURS",
+    )
+    trial_daily_limit: int = Field(default=100, ge=1, validation_alias="TRIAL_DAILY_LIMIT")
+    trial_ip_hourly_limit: int = Field(default=5, ge=1, validation_alias="TRIAL_IP_HOURLY_LIMIT")
+    trial_email_hourly_limit: int = Field(
+        default=5, ge=1, validation_alias="TRIAL_EMAIL_HOURLY_LIMIT",
+    )
+    trial_rate_limit_per_minute: int = Field(
+        default=20, ge=1, validation_alias="TRIAL_RATE_LIMIT_PER_MINUTE",
+    )
+    trial_daily_request_quota: int = Field(
+        default=200, ge=1, validation_alias="TRIAL_DAILY_REQUEST_QUOTA",
+    )
+    trial_message_max_chars: int = Field(
+        default=500, ge=1, validation_alias="TRIAL_MESSAGE_MAX_CHARS",
+    )
+    trial_upload_max_bytes: int = Field(
+        default=2 * 1024 * 1024, ge=1, validation_alias="TRIAL_UPLOAD_MAX_BYTES",
+    )
+    trial_upload_max_attempts: int = Field(
+        default=3, ge=1, validation_alias="TRIAL_UPLOAD_MAX_ATTEMPTS",
+    )
+    # 轉出來的文字上限；docx 是壓縮檔，2 MB 解開可以變成很多字。
+    trial_document_max_chars: int = Field(
+        default=300_000, ge=1, validation_alias="TRIAL_DOCUMENT_MAX_CHARS",
+    )
+    # Brain 切塊時每一句都要算一次 embedding，而且跟正式客戶共用同一個服務：2 MB 全是
+    # 短句的檔案會佔好幾個小時，所以另外限制句數（句號、問號、驚嘆號或換行算一句）。
+    trial_document_max_sentences: int = Field(
+        default=10_000, ge=1, validation_alias="TRIAL_DOCUMENT_MAX_SENTENCES",
+    )
+    # 全部 worker 合計同時建索引的份數；跟正式客戶共用同一張 GPU。
+    trial_index_concurrency: int = Field(
+        default=2, ge=1, validation_alias="TRIAL_INDEX_CONCURRENCY",
+    )
+
     # --- 888a2a Agent-to-Agent Network ---
     a2a_enabled: bool = Field(
         default=False,

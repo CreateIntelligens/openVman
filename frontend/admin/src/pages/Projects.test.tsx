@@ -101,6 +101,18 @@ describe("Projects", () => {
     expect(screen.queryByRole("button", { name: "Gemini 金鑰" })).toBeNull();
   });
 
+  it("keeps website trials out of the project list, in their own view", async () => {
+    authState.role = "admin";
+    projectsState.fetchProjects.mockResolvedValue({
+      projects: [project, { ...project, project_id: "trial-1", label: "訪客test", trial: true }],
+    });
+    render(<Projects />);
+    await screen.findByText("專案 A");
+    expect(screen.queryByText("訪客test")).toBeNull();
+    expect(screen.getByText("1 個專案")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "官網試用" })).toBeTruthy();
+  });
+
   it("shows the Gemini credential entry only to ROOT", async () => {
     authState.role = "root";
     render(<Projects />);

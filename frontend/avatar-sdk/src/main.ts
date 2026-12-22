@@ -151,7 +151,9 @@ async function createInstance(
   const output = options.audioOutput ?? "speaker";
   // v2 的時鐘是 AudioContext，沒有使用者手勢就不走；silent 正是給沒人點過的視窗用，維持原版。
   let assets = await (output === "silent"
-    ? loadAvatarAssets(resourceBaseUrl, assetsBaseUrl, characterId, useCache)
+    ? loadAvatarAssets(
+      resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
+    )
     : selectAvatarAssets(
       resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
     )
@@ -205,7 +207,9 @@ async function createInstance(
       await engine.loadCharacter(assets);
     } else {
       const original = "payload" in assets
-        ? await loadAvatarAssets(resourceBaseUrl, assetsBaseUrl, characterId, useCache)
+        ? await loadAvatarAssets(
+          resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
+        )
         : assets;
       assets = original;
       runtime = await AvatarRuntime.create(original);

@@ -8,7 +8,7 @@ const origin = "https://avatar.example";
 const setting = { mouth_engine: "experimental", has_render_data: true };
 const options = { characterId: "demo", embedKey: "test-key" };
 
-function page({ lookup = () => Response.json({ engines: { demo: setting } }), missing, storage, startError } = {}) {
+function page({ lookup = () => Response.json({ engines: { demo: setting } }), missing, storage, startError, serve } = {}) {
   const requests = [];
   const calls = [];
   const original = {
@@ -66,6 +66,8 @@ function page({ lookup = () => Response.json({ engines: { demo: setting } }), mi
       if (url.includes("/personas/greeting?")) return Response.json({ text: "Hello" });
       if (url.endsWith("/tts/stream")) return new Response(Uint8Array.of(1, 0, 2, 0));
       if (url.endsWith("/mouth-engines")) return lookup(init.signal);
+      if (serve && url.includes("cdn.example")) return serve(url, init);
+      if (serve && url.includes("/static/characters/")) return serve(url, init);
       if (url.includes("/runtime/") || url.endsWith("combined_data.json.gz")
         || (missing && url.endsWith("render_data.json.gz"))) return new Response(null, { status: 404 });
       return new Response(Uint8Array.of(31, 139), { headers: { "last-modified": "today" } });
@@ -223,3 +225,59 @@ test("blocked audio keeps the public AUTOPLAY_BLOCKED code", async () => {
   assert.deepEqual(codes, ["AUTOPLAY_BLOCKED", "AUTOPLAY_BLOCKED"]);
   avatar.destroy();
 });
+
+const originalOnly = () => Response.json({ engines: {} });
+const file = () => new Response(Uint8Array.of(31, 139), { headers: { "last-modified": "today" } });
+const characterRequests = (requests) => requests
+  .filter(r => r.url.includes("/static/characters/"))
+  .map(r => [r.url.split("/").at(-1), r.init.headers?.["X-Embed-Key"]]);
+// 測試環境跑不了原版 runtime（一律 404，init 會失敗）；這裡只看人物素材是怎麼要的。
+const load = async (sdk, extra = {}) => {
+  await assert.rejects(sdk.init({ ...options, ...extra }));
+  await new Promise(resolve => setTimeout(resolve, 50));
+};
+
+test("the original engine presents the key only after a character file was refused", async () => {
+  const serve = (_url, init) => !init.headers?.["X-Embed-Key"]
+    ? new Response(null, { status: 404 }) : file();
+  const { sdk, requests } = page({ lookup: originalOnly, serve });
+  await load(sdk);
+  assert.deepEqual(characterRequests(requests), [
+    ["combined_data.json.gz", undefined],
+    ["combined_data.json.gz", "test-key"],
+    ["01.webm", "test-key"],
+  ]);
+  assert.ok(requests.filter(r => r.url.includes("/runtime/")).every(r => !r.init.headers));
+});
+
+test("public characters are still loaded without the key", async () => {
+  const { sdk, requests } = page({ lookup: originalOnly, serve: file });
+  await load(sdk);
+  assert.deepEqual(characterRequests(requests), [
+    ["combined_data.json.gz", undefined], ["01.webm", undefined],
+  ]);
+});
+
+test("a refused file on a custom asset origin never triggers a retry with the key", async () => {
+  const serve = () => new Response(null, { status: 403 });
+  const { sdk, requests } = page({ lookup: originalOnly, serve });
+  await load(sdk, { assetsBaseUrl: "https://cdn.example/" });
+  const asked = requests.filter(r => r.url.includes("cdn.example"));
+  assert.equal(asked.length, 1);
+  assert.ok(!asked[0].init.headers);
+});
+
+for (const [route, config, init] of [
+  ["silent output", {}, { audioOutput: "silent" }],
+  ["an engine that cannot start", { startError: new Error("Refused to create a worker") }, {}],
+]) {
+  test(`${route}: the original engine still reaches a project character with the key`, async () => {
+    const serve = (_url, request) => !request.headers?.["X-Embed-Key"]
+      ? new Response(null, { status: 404 }) : file();
+    const { sdk, requests } = page({ ...config, serve });
+    await load(sdk, init);
+    assert.ok(characterRequests(requests).some(
+      ([name, key]) => name === "combined_data.json.gz" && key === "test-key",
+    ));
+  });
+}

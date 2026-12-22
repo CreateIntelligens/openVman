@@ -1,9 +1,12 @@
 import {
   downloadAsset,
   forgetAssetGroup,
+  isAssetDeniedError,
   isTransientAssetError,
   loadAssetGroup,
+  type AssetGroup,
   type LoadedAsset,
+  type LoadedGroup,
 } from "./assetCache";
 
 // 伺服器短暫連不上（重啟、換版）時先等一下再試；明確拒絕（401／403／404）不重試。
@@ -76,6 +79,29 @@ function pick(files: Map<string, LoadedAsset>, url: string): LoadedAsset {
   return asset;
 }
 
+/** The key for character files, or undefined: a host-provided asset proxy never gets it. */
+function assetKey(origin: string, assetsBaseUrl: string, embedKey?: string): string | undefined {
+  return assetsBaseUrl === `${origin}/static/characters` ? embedKey : undefined;
+}
+
+/**
+ * Loads the character's files, presenting the embed key only after the server
+ * refused the plain request. 公開人物照舊不帶金鑰：帶了就會算進金鑰的次數，也會被金鑰的
+ * 人物清單擋下，原本能用的嵌入頁不能因此壞掉。
+ */
+async function loadCharacterGroup(
+  group: AssetGroup, useCache: boolean, embedKey?: string,
+): Promise<{ group: AssetGroup; loaded: LoadedGroup }> {
+  try {
+    return { group, loaded: await withRetry(() => loadAssetGroup(group, { useCache })) };
+  } catch (error) {
+    if (!embedKey || !isAssetDeniedError(error)) throw error;
+    // 分開存：不帶金鑰的那次被拒會清掉自己的存檔，不能連帶清掉這一份。
+    const keyed = { ...group, key: `${group.key}#key`, fileNamespace: "key:", embedKey };
+    return { group: keyed, loaded: await withRetry(() => loadAssetGroup(keyed, { useCache })) };
+  }
+}
+
 /**
  * Gets the runtime and the character before anything is created on the page,
  * so a network failure leaves nothing behind and init() can simply run again.
@@ -85,19 +111,20 @@ export async function loadAvatarAssets(
   assetsBaseUrl: string,
   characterId: string,
   useCache: boolean,
+  embedKey?: string,
 ): Promise<AvatarAssets> {
   const runtime = runtimeUrls(resourceBaseUrl);
   const character = characterUrls(assetsBaseUrl, characterId);
-  const characterGroup = `character:${character.data}`;
-  const [runtimeGroup, characterGroupFiles] = await Promise.all([
+  const [runtimeGroup, { group: characterGroup, loaded: characterGroupFiles }] = await Promise.all([
     withRetry(() => loadAssetGroup(
       { key: `runtime:${resourceBaseUrl}`, urls: [runtime.script, runtime.wasm] },
       { useCache },
     )),
-    withRetry(() => loadAssetGroup(
-      { key: characterGroup, urls: [character.data, character.video] },
-      { useCache },
-    )),
+    loadCharacterGroup(
+      { key: `character:${character.data}`, urls: [character.data, character.video] },
+      useCache,
+      assetKey(resourceBaseUrl, assetsBaseUrl, embedKey),
+    ),
   ]);
   const runtimeFiles = runtimeGroup.files;
   const characterFiles = characterGroupFiles.files;
@@ -118,8 +145,8 @@ export async function loadAvatarAssets(
     ...(video.fromCache
       ? {
         storedVideo: {
-          download: () => downloadAsset(character.video),
-          forget: () => forgetAssetGroup(characterGroup),
+          download: () => downloadAsset(character.video, characterGroup.embedKey),
+          forget: () => forgetAssetGroup(characterGroup.key),
         },
       }
       : {}),
@@ -168,8 +195,7 @@ export async function selectAvatarAssets(
         key: `character:${data}`,
         urls: [data, video],
         fileNamespace: "v2:",
-        // Never forward the SDK key to a host-provided asset proxy.
-        embedKey: assetsBaseUrl === `${origin}/static/characters` ? embedKey : undefined,
+        embedKey: assetKey(origin, assetsBaseUrl, embedKey),
       }, { useCache }));
       const source = pick(group.files, video);
       const payload = pick(group.files, data);
@@ -184,5 +210,5 @@ export async function selectAvatarAssets(
       // The sidecar may have disappeared since the catalog was read.
     }
   }
-  return loadAvatarAssets(origin, assetsBaseUrl, characterId, useCache);
+  return loadAvatarAssets(origin, assetsBaseUrl, characterId, useCache, embedKey);
 }

@@ -5,13 +5,28 @@
 ### Added
 
 - **[2026-12-22]** **人物嘴型可切換成實驗引擎（預設仍是原版）**：每個人物多一個「嘴型」設定，管理者在後台人物卡片切成「實驗」後，openVman 前台與後台「試用」改用自產嘴型引擎（`frontend/shared/avatar-engine`）；其餘人物與前台有動作素材的人物都照舊用原版。實驗引擎只在有人物切到實驗時才下載。實驗引擎需要從人物自己的 `01.webm` 追蹤出的 `render_data.json.gz`：後台轉換工作預設不產生（追蹤約與整個轉換一樣久），要試用的人物用 `python -m pipeline.video_lips` 補產生，或手動轉換時加 `--render-data`。前後台使用兩個新端點：`GET /api/v1/avatar/mouth-engines`（各人物的嘴型設定）與 `PUT /api/v1/avatar/{char_id}/mouth-engine`（切換；沒有或驗證不過實驗資料時不能切到實驗），既有端點的路徑與回應格式完全不動。切到實驗時前台不改 `window.characterVideo`、並清掉原版影片的來源，原版 runtime 不再在背後空轉（實測說話中主執行緒 720p 由 61% 降到 19%，與只跑實驗引擎相同）。實驗引擎預先排好 1 秒音訊，網頁短暫卡住不斷音；語音中途停頓而緩衝還夠時不會提早結束該段。原版 runtime、`combined_data` 產製與既有測試都沒有改動。
+
 - **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 支援實驗嘴型**。SDK 初始化時透過新增的 `GET /api/v1/public/avatar/mouth-engines` 取得可見人物設定。只有選用實驗且具備資料的人物才從 `/static/sdk/engine/` 載入 v2，聲音與嘴型共用引擎時鐘。查詢失敗、逾時、缺少資料或 v2 無法在宿主網站啟動（例如 CSP 擋下 Worker）時沿用原版，`audioOutput: "silent"` 一律使用原版。自動播放被擋時的錯誤代碼與原版相同（`AUTOPLAY_BLOCKED`）。
+
+- **[2026-12-22]** **官網虛擬人試用的後端**：官網伺服器以服務密鑰呼叫 `POST /api/v1/trials`，為每位訪客建立專案並發一把 72 小時到期的前台金鑰；訪客以 `POST /api/v1/trial/document` 上傳一份 `.doc`、`.docx` 或 `.md`（2 MB、只能成功一次），處理好後同一把金鑰改依該文件回答，`GET /api/v1/trial` 查狀態。Email 或電話任一用過就擋，只存雜湊；同名公司加日期與流水號。對話比照廠商限制、每則 500 字，另有次數與每日總量上限。後台「專案」新增「官網試用」分頁，可開關試用、整批刪除。預設關閉，要設 `TRIAL_ENABLED` 等五項；串接與設定見 [官網虛擬人試用](docs/guides/website-trial.md)，契約見 [HTTP 契約](contracts/schemas/http/v1/README.md)（WEB-130）。
+
+### Changed
+
+- **[2026-12-22]** **刪除專案時停用它的前台金鑰**：[專案路由](backend/app/project_routes.py) 刪除成功後，綁定該專案的前台金鑰一併停用，不再留下指向不存在專案的有效金鑰。前台金鑰的跨來源預檢改由資料庫去重比對，金鑰數量多時不必每次全部讀出。
+
+### Fixed
+
+- **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 的原版嘴型也能載入專案專屬人物**：初始化有給 `embedKey` 時，人物素材被拒後會帶金鑰再要一次，網站不必再自行轉發素材。公開人物與自訂素材網址的載入方式不變。
+- **[2026-12-22]** **索引途中換掉的文件不再留下舊內容**：[知識庫索引](brain/api/knowledge/indexer.py) 完成時改記錄切塊當下的指紋。之前記的是當時檔案的指紋，計算向量的幾秒內檔案若被重新上傳或存檔，下次重建會以為新內容已經索引過，回答一直依舊內容；計算途中被刪掉的文件也不再留下片段。
+
+- **[2026-12-22]** **特殊文件不再拖垮 Brain**：[文件切塊](brain/api/knowledge/chunking.py) 移除圖片標記改成一次掃描，之前 200 KB 的 `![` 會讓整個服務停頓十幾秒；超過 200 字的標題改當一般段落，之前會抄進每一塊，幾百 KB 的檔案就用掉十幾 GB 記憶體。
 
 ## [2026-12-21]
 
 ### Added
 
 - **[2026-12-21]** **展示模式開始畫面加上離開方法的提醒**：[開始畫面](frontend/app/src/components/StartOverlay.vue) 在「點一下開始對話」卡片最下方用小字顯示「按住鎖頭旁的文字 3 秒、輸入密碼，就可以切回一般模式」，現場人員不用再找鎖頭的說明。後台帳號勾選的展示模式解鎖只叫出設定，改顯示「就可以叫出設定」；壓測帳號按住標題沒有作用，不顯示（VH-475）。
+
 - **[2026-12-21]** **內網呼叫 `/api/embedding` 免帶 token**：主機 nginx 依來源 IP 判斷，內網請求沒帶 Authorization 時自動補上，公網照舊要 token，自己帶 token 的請求不受影響；免 token 的請求合計每秒 2 個。設定檔為 [embedding-lan.conf](infra/nginx/native/embedding-lan.conf) 與 [embedding-lan-location.conf](infra/nginx/native/embedding-lan-location.conf)，安裝步驟與前提見 [Native nginx 說明](infra/nginx/native/README.md)。
 
 ## [2026-12-18]
@@ -29,7 +44,9 @@
 ### Fixed
 
 - **[2026-12-17]** **回答附的網址也要先判斷相關**：[附件選擇](brain/api/core/reference_media.py) 的候選改為「有圖或有網址」的 QA，只有網址的 QA 也交給決策模型判斷是否回答了問題，無關問題（如問天氣）不會再退回最近那筆引用的網址；決策選了別筆或不附時，[收尾](brain/api/core/chat_service.py) 連同引用清單的 `url`、`source_url` 一起拿掉，官方前台與後台對話測試不會再從引用撿到連結（VH-468）。檢索結果裡沒有 `image_id` 欄位的列（沒有圖的 QA）也能當候選，不會出錯。
+
 - **[2026-12-17]** **前台語音辨識與語音合成選單把離線引擎顯示為停用**：後端新增 `offline`（`GET/PUT /api/v1/settings/my-asr-provider` 與 `/api/v1/me/capabilities` 的 `asr`）與 `available`（`GET /api/v1/tts/providers` 三種身分的各供應商項目），依背景探測與斷路器狀態標記目前離線或冷卻中的引擎；官方前台設定視窗開啟時重抓這兩份狀態，將離線選項標為「（離線）」並停用點擊與鍵盤選取，目前偏好剛好離線時保留偏好並在選單下方顯示「這個引擎目前離線，暫時改用備援。」。
+
 - **[2026-12-17]** **動作人物在交接失敗後不再停在暫停**：[動作播放器](frontend/shared/avatar/motion/motion-controller.js) 在片段結尾暫停舊影片準備循環時，若這次交接被新的切換取代、而新的切換又在取影片或等畫面時失敗，原本沒有任何地方會恢復播放，畫面停到前端看門狗約 2 秒後才補播放。現在最新一次轉場結束（不論成功或失敗）都會恢復仍是目前來源的暫停影片；只影響 HCIOT 動作人物，回歸測試在 [avatar-motion-controller.test.mjs](frontend/app/src/__tests__/avatar-motion-controller.test.mjs)。
 
 ### Removed
@@ -45,9 +62,13 @@
 ### Fixed
 
 - **[2026-12-15]** **修正 Markdown QA 索引遺失網址與圖片的問題**：[文件切塊索引](brain/api/knowledge/chunking.py) 現在會解析 `<!-- qa_metadata: ... -->` 中的 `img` 與 `url` 寫入向量索引 metadata 並自索引文本移除該註解，使後台「新增題目」建出的 Markdown QA 在對話回覆時也能正確附上圖片與「開啟相關連結」按鈕。
+
 - **[2026-12-15]** 從 `?kiosk=0` 切換展示模式時，若瀏覽器不讓改網址，改為整頁換到 `?kiosk=1`，重新整理後不會掉出展示模式。
+
 - **[2026-12-15]** **對話回覆媒體去重**：`ChatPanel.vue` 在 QA 引用的 `imageId` 與專案聯絡圖 `contactImageId` 相同、或 `url` 與專案型錄網址 `catalogUrl` 相同時略過重複渲染，避免同一張 QR code 或同一個型錄連結在氣泡底下出現兩次。
+
 - **[2026-12-15]** 後台帳號的舞台背景選「不指定」後可以儲存權限，重開、勾選或全選背景都會保留這個選擇。新帳號仍預設深色背景。
+
 - **[2026-12-15]** 修正後台即時語音在解碼時被打斷仍播放舊片段，以及切換朗讀訊息時舊請求取消會清掉新訊息播放狀態的問題。
 
 ### Removed

@@ -51,6 +51,10 @@ class AssetDeniedError extends OpenVmanAvatarError {
   }
 }
 
+export function isAssetDeniedError(error: unknown): boolean {
+  return error instanceof AssetDeniedError;
+}
+
 export function isTransientAssetError(error: unknown): boolean {
   return error instanceof TransientAssetError;
 }
@@ -331,8 +335,8 @@ export async function forgetAssetGroup(groupKey: string): Promise<void> {
 }
 
 /** Downloads *url* without reading or writing the browser's copy. */
-export async function downloadAsset(url: string): Promise<Blob> {
-  return readBody(url, await requestHeaders(url, HEADERS_TIMEOUT_MS));
+export async function downloadAsset(url: string, embedKey?: string): Promise<Blob> {
+  return readBody(url, await requestHeaders(url, HEADERS_TIMEOUT_MS, { embedKey }));
 }
 
 /**

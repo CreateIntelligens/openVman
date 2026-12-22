@@ -46,6 +46,8 @@ from app.chat_tts_text import (
 from app.client_disconnect import wait_for_client_disconnect
 from app.config import get_tts_config
 from app.http_client import SharedAsyncClient
+from app.trial.chat import CHAT_BODY_MAX_BYTES, visitor_chat_body
+from app.trial.errors import TrialError
 from app.skill_write_guard import (
     is_skill_toggle,
     is_skill_write,
@@ -79,6 +81,7 @@ _TAG_MEMORY = ["Brain / Memory & Sessions"]
 _TAG_KNOWLEDGE = ["Brain / Knowledge"]
 _TAG_PROTOCOL = ["Brain / Protocol"]
 _PUBLIC_BRAIN_PATHS = frozenset({f"{_PUBLIC_API_PREFIX}/health"})
+_CHAT_BRAIN_PATHS = frozenset({"chat", "chat/stream"})
 _CHAT_PATHS = frozenset({f"{_PUBLIC_API_PREFIX}/chat", f"{_PUBLIC_API_PREFIX}/chat/stream"})
 
 
@@ -487,9 +490,20 @@ async def proxy_to_brain(
     # 先讀 body（受大小上限保護）：授權要看 body 裡的 project_id，不能為了授權
     # 先把整個 body 不設上限地讀進記憶體。
     max_body_bytes = get_tts_config().brain_proxy_max_body_bytes
+    # 官網訪客的對話比照廠商：只剩查知識庫的工具，斜線指令不會變成技能，回覆不帶內部欄位。
+    trial_key = (
+        current.embed_key
+        if current is not None and current.embed_key is not None
+        and current.embed_key.is_trial and normalized_path in _CHAT_BRAIN_PATHS
+        else None
+    )
+    if trial_key is not None:
+        max_body_bytes = CHAT_BODY_MAX_BYTES
     try:
         body = await _read_capped_body(request, max_body_bytes)
     except _BodyTooLarge:
+        if trial_key is not None:
+            return JSONResponse(status_code=400, content=TrialError("MESSAGE_TOO_LONG").body())
         return JSONResponse(
             status_code=413,
             content={"detail": f"請求內容超過上限（{max_body_bytes // (1024 * 1024)} MB）"},
@@ -530,7 +544,16 @@ async def proxy_to_brain(
         current=current,
         project_id=project_id,
     )
-    if vendor:
+    if trial_key is not None:
+        try:
+            body = visitor_chat_body(
+                brain_project_access.proxy_json_object(body),
+                key_id=trial_key.key_id,
+                max_chars=get_tts_config().trial_message_max_chars,
+            )
+        except TrialError as exc:
+            return JSONResponse(status_code=exc.status_code, content=exc.body())
+    if vendor or trial_key is not None:
         headers[VENDOR_HEADER] = "1"
     if project_writes := getattr(request.state, "project_writes", None):
         headers[_PROJECT_WRITES_HEADER] = project_writes

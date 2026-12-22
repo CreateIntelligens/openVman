@@ -54,6 +54,8 @@ export default function TopBar({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const activeProject = projects.find((p) => p.project_id === projectId);
+  // 試用專案一天可能上百個，不放進選單；正在看的那個例外，才看得出自己在哪。
+  const listedProjects = projects.filter((p) => !p.trial || p.project_id === projectId);
   const displayLabel = activeProject?.label || projectId || "default";
   const activeTab = allTabs.find((t) => t.key === active);
   const themeAction = theme === "dark" ? "切換淺色模式" : "切換深色模式";
@@ -119,12 +121,12 @@ export default function TopBar({
               切換專案
             </div>
             <div className="max-h-[16rem] overflow-y-auto py-1">
-              {projects.length === 0 && (
+              {listedProjects.length === 0 && (
                 <div className="px-3 py-3 text-center text-xs text-content-subtle">
                   {loadingProjects ? "載入專案中…" : "沒有可用的專案"}
                 </div>
               )}
-              {projects.map((project) => {
+              {listedProjects.map((project) => {
                 const isActive = project.project_id === projectId;
                 // 內部編號對工作人員沒有意義，只有同名專案要靠它分辨時才顯示。
                 const hasNamesake = Boolean(project.label) && projects.some(

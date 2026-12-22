@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-document-response",
+  "x-contract-version": "1.0.0",
+  "title": "TrialDocumentResponse",
+  "type": "object",
+  "description": "已收下文件（202）；接著查試用狀態等處理完成。",
+  "properties": {
+    "state": {
+      "type": "string",
+      "description": "固定是 processing。"
+    }
+  },
+  "required": [
+    "state"
+  ],
+  "additionalProperties": true
+}

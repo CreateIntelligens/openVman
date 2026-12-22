@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-error",
+  "x-contract-version": "1.0.0",
+  "title": "TrialError",
+  "type": "object",
+  "description": "試用端點的錯誤，格式固定。429 另帶 Retry-After（秒）。",
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "固定的錯誤代碼：INVALID_INPUT、SERVICE_UNAUTHORIZED、INVALID_KEY、ORIGIN_NOT_ALLOWED、NOT_A_TRIAL、CONTACT_ALREADY_USED、ALREADY_UPLOADED、UPLOAD_IN_PROGRESS、UPLOAD_ATTEMPTS_EXCEEDED、TRIAL_EXPIRED、FILE_TOO_LARGE、UNSUPPORTED_FILE、NO_TEXT、RATE_LIMITED、PROCESSING_FAILED、TRIAL_UNAVAILABLE、TRIAL_CLOSED。以後可能增加。"
+    },
+    "detail": {
+      "type": "string",
+      "description": "可以直接顯示給訪客的中文說明。"
+    }
+  },
+  "required": [
+    "code",
+    "detail"
+  ],
+  "additionalProperties": true
+}

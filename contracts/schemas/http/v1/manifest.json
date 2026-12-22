@@ -39,6 +39,26 @@
       "request": "asr-transcribe-request.schema.json",
       "response": "asr-transcribe-response.schema.json",
       "error_response": "http-error.schema.json"
+    },
+    "trial_create": {
+      "method": "POST",
+      "path": "/api/v1/trials",
+      "request": "trial-create-request.schema.json",
+      "response": "trial-create-response.schema.json",
+      "error_response": "trial-error.schema.json"
+    },
+    "trial_status": {
+      "method": "GET",
+      "path": "/api/v1/trial",
+      "response": "trial-status-response.schema.json",
+      "error_response": "trial-error.schema.json"
+    },
+    "trial_document": {
+      "method": "POST",
+      "path": "/api/v1/trial/document",
+      "request": "trial-document-request.schema.json",
+      "response": "trial-document-response.schema.json",
+      "error_response": "trial-error.schema.json"
     }
   }
 }
