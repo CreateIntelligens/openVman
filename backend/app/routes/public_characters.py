@@ -37,6 +37,9 @@ def reset_store() -> None:
 
 def _embed_project_character_ids(runtime: AuthRuntime, key: EmbedKeyRecord) -> set[str]:
     """Characters the key's project owns or was assigned, within the key's allowlist."""
+    if key.is_trial:
+        # 跟素材路由同一條規則：試用金鑰的人物由部署設定決定。
+        return {key.default_character_id, *key.allowed_character_ids}
     owned = {
         resource.resource_id
         for resource in runtime.resources.list_by_owner_project(key.project_id)

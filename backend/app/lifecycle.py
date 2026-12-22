@@ -34,6 +34,8 @@ from app.upstream_probe import run_upstream_probe_loop
 from app.providers.voice_catalog import _http as _voice_catalog_http
 from app.routes import admin as admin_routes
 from app.system_resources import sync_asr_engines, sync_system_resources
+from app.trial import brain as trial_brain
+from app.trial.service import stop_running as stop_trial_uploads
 
 # 量事件迴圈延遲的間隔；門檻在設定裡（event_loop_lag_threshold_seconds）。
 LOOP_LAG_INTERVAL_SECONDS = 0.25
@@ -134,6 +136,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             loop_lag.cancel()
         if a2a_daemon:
             await a2a_daemon.stop()
+        # 還在處理的試用文件先標成失敗，訪客才能馬上重傳；要在關資料庫之前。
+        await stop_trial_uploads()
         # 背景還沒寫進去的 embed key 記帳先寫完再關（最多等 3 秒）。
         from app.auth.embed import get_bookkeeper
 
@@ -149,6 +153,6 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             _crawl_http, _health_http, _vision_http, _asr_http,
             _voice_catalog_http,
         ]
-        await asyncio.gather(*(c.close() for c in clients), admin_routes.close_http())
+        await asyncio.gather(*(c.close() for c in clients), admin_routes.close_http(), trial_brain.close_http())
         await _shutdown_gateway_resources()
         logger.info("backend shutdown complete")

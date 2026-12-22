@@ -1,0 +1,172 @@
+# 官網虛擬人試用
+
+官網訪客填完公司、姓名、電話與 Email 後，可以直接和虛擬人對話；上傳一份文件後，回答改依那份文件。每位訪客有自己的專案與一把會到期的前台金鑰，不需要帳號。
+
+- 給官網前端與官網伺服器：看〈流程〉到〈錯誤代碼〉。
+- 給維運：看〈設定〉與〈日常管理〉。
+
+欄位以 [HTTP 契約](../../contracts/schemas/http/v1/README.md) 的 `trial-*.schema.json` 為準，只加不改；不認識的欄位、狀態與錯誤代碼要能忽略。
+
+## 流程
+
+```text
+訪客填表 → 官網伺服器：驗 CAPTCHA
+        → POST /api/v1/trials（帶服務密鑰）：判斷是否用過、建專案、發金鑰
+        → 官網伺服器：寫聯絡名單，把金鑰交給瀏覽器
+瀏覽器  → SDK 用金鑰對話，回答公司介紹
+上傳    → POST /api/v1/trial/document → 每 3 秒查 GET /api/v1/trial
+處理好  → 同一把金鑰，回答只依文件；是一段新對話，不記得上傳前聊過什麼
+到期    → 金鑰失效，專案留給專人刪除
+```
+
+CAPTCHA 與聯絡名單由官網伺服器負責。openVman 不存姓名，Email 與電話只存雜湊；專人要靠名單上的 `trial_id` 才對得到專案。
+
+## 建立試用（官網伺服器 → openVman）
+
+`POST /api/v1/trials`，標頭 `Authorization: Bearer <TRIAL_SERVICE_SECRET>`。密鑰只能放在官網伺服器端，不能進瀏覽器。
+
+```json
+{ "company": "範例公司", "email": "visitor@example.com",
+  "phone": "0912345678", "client_ip": "203.0.113.5" }
+```
+
+新建回 201；同一位訪客在期限內回來回 200，拿到原本的金鑰：
+
+```json
+{ "trial_id": "trl_…", "resumed": false,
+  "embed_key": "ovk_…", "character_id": "local_04",
+  "state": "default", "expires_at": "2026-12-25T15:00:00+08:00",
+  "upload": { "allowed": true, "max_bytes": 2097152,
+              "extensions": [".doc", ".docx", ".md"] } }
+```
+
+- 同一人的判斷：Email 不分大小寫；電話統一格式後比對（`+886 912-345-678` 與 `0912345678` 相同）。兩者都相同是同一人；只有一個相同就擋下。
+- 連點兩次只會建一個，後到的請求等前一個完成後拿到同一把金鑰，最久等 20 秒。官網伺服器的逾時請設 90 秒以上。
+- `embed_key` 在到期前可以和那份文件對話，不要放進網址或記錄檔。
+
+## 對話（瀏覽器 → openVman）
+
+用 [Avatar SDK](avatar-embed/README.md) 的對話模式，不必自己接 API：
+
+```js
+const avatar = await OpenVmanAvatar.init({
+  embedKey: trial.embed_key,
+  characterId: trial.character_id,
+  container: document.querySelector("#avatar"),
+});
+await avatar.ask("你們有哪些服務？");
+```
+
+- 人物素材由 SDK 帶金鑰讀取，不必另外轉發；不要改 `assetsBaseUrl`。官網的 CSP 要允許 openVman 網址與 `media-src blob:`，見 [SDK 指南的 CSP 一節](avatar-embed/README.md#csp)。
+- 不要帶 `projectId`：專案由金鑰決定，帶了別的專案會回 403。聲音也已固定在金鑰上。
+- 每則訊息最多 500 字，超過回 400 `MESSAGE_TOO_LONG`；請在輸入框就限制。
+- SDK 把 401 與 403 都報成 `UNAUTHORIZED`。收到時再查一次試用狀態，回 410 就是到期。
+
+## 上傳文件與查詢狀態
+
+兩支都帶 `X-Embed-Key`，不計入對話次數。
+
+`POST /api/v1/trial/document`：`multipart/form-data` 的 `file` 欄位，一次一個。檔案讀得出文字就回 202 `{"state":"processing"}`，讀不出來當場回錯誤。
+
+`GET /api/v1/trial`：
+
+```json
+{ "state": "processing", "expires_at": "…",
+  "upload": { "allowed": false, "max_bytes": 2097152,
+              "extensions": [".doc", ".docx", ".md"],
+              "filename": "介紹.docx", "error_code": null, "error": null } }
+```
+
+| `state` | 意思 | 頁面 |
+|---|---|---|
+| `default` | 還沒上傳，回答公司介紹 | 顯示上傳鈕 |
+| `processing` | 處理中，仍可對話 | 每 3 秒查一次（每分鐘上限 60 次） |
+| `ready` | 回答已改依文件 | 收起上傳鈕，提示已切換 |
+| `failed` | 這次處理失敗 | 顯示 `upload.error`；`upload.allowed` 為 `true` 才能重傳 |
+
+接受的檔案：
+
+- `.docx`、Word 97 以後的 `.doc`、UTF-8 的 `.md`，單檔 2 MB。Word 6／95 的舊格式、改副檔名的檔案會被擋下。
+- 轉出的文字最多 300,000 字、10,000 句（句號、問號、驚嘆號或換行算一句）。每一句都要計算，太多會影響其他客戶。
+- 副檔名、大小、格式不符不算次數。轉檔或處理失敗算一次，最多 3 次；成功後不能再傳。
+
+處理時間看文件長短：一般幾頁的文件約 10 秒，五萬字約 30 秒，接近上限要數分鐘。同時最多處理 2 份，其餘排隊。
+
+## 錯誤代碼
+
+格式一律是 `{"code":"…","detail":"可直接顯示的中文"}`；429 另帶 `Retry-After`（秒）。
+
+| HTTP | code | 何時 |
+|---|---|---|
+| 400 | `INVALID_INPUT` | 欄位缺漏或格式錯 |
+| 400 | `MESSAGE_TOO_LONG` | 對話訊息超過字數 |
+| 401 | `SERVICE_UNAUTHORIZED` | 官網伺服器的密鑰錯 |
+| 401 | `INVALID_KEY` | 金鑰不存在或已停用 |
+| 403 | `ORIGIN_NOT_ALLOWED` | 網域沒有列在設定裡 |
+| 403 | `NOT_A_TRIAL` | 拿一般的嵌入金鑰呼叫試用端點 |
+| 409 | `CONTACT_ALREADY_USED` | Email 或電話其中一個用過 |
+| 409 | `ALREADY_UPLOADED` | 已上傳過 |
+| 409 | `UPLOAD_IN_PROGRESS` | 上一份還在處理 |
+| 409 | `UPLOAD_ATTEMPTS_EXCEEDED` | 失敗次數用完 |
+| 410 | `TRIAL_EXPIRED` | 到期，或試用已被刪除 |
+| 413 | `FILE_TOO_LARGE` | 檔案或文字太多 |
+| 415 | `UNSUPPORTED_FILE` | 副檔名或內容不符 |
+| 422 | `NO_TEXT` | 空白、加密或只有圖片 |
+| 429 | `RATE_LIMITED` | 太頻繁 |
+| 503 | `PROCESSING_FAILED`、`TRIAL_UNAVAILABLE` | 暫時失敗，可以重試 |
+| 503 | `TRIAL_CLOSED` | 試用關閉，或今天的名額用完 |
+
+對話與語音端點只有到期、金鑰無效與次數用完時沿用一般嵌入金鑰的格式（`{"detail":"…"}`，狀態碼 401、403、429）。
+
+## 設定
+
+寫在根目錄 `.env`，改完要重建 backend 容器。前五項缺一項就視為沒開，建立試用會回 503。
+
+| 變數 | 預設 | 說明 |
+|---|---|---|
+| `TRIAL_ENABLED` | `false` | 開啟功能 |
+| `TRIAL_SERVICE_SECRET` | － | 官網伺服器用的密鑰，至少 32 字元 |
+| `TRIAL_CONTACT_HASH_SECRET` | － | Email、電話的雜湊密鑰，至少 32 字元。換掉後，用過的人會變成沒用過 |
+| `TRIAL_DEFAULT_PROJECT_ID` | － | 上傳前回答的公司介紹專案 |
+| `TRIAL_ALLOWED_ORIGINS` | － | 官網網域，逗號分隔的完整來源，不能用萬用字元。只影響之後建立的金鑰 |
+| `TRIAL_CHARACTER_ID` | `local_04` | 虛擬人 |
+| `TRIAL_TTS_PROVIDER`、`TRIAL_TTS_VOICE` | `gemini-tts`、`Kore` | 聲音 |
+| `TRIAL_LIFETIME_HOURS` | `72` | 從送出資料起算 |
+| `TRIAL_DAILY_LIMIT` | `100` | 每天最多建立幾個（臺灣時間） |
+| `TRIAL_IP_HOURLY_LIMIT`、`TRIAL_EMAIL_HOURLY_LIMIT` | `5` | 每小時建立次數 |
+| `TRIAL_RATE_LIMIT_PER_MINUTE`、`TRIAL_DAILY_REQUEST_QUOTA` | `20`、`200` | 每把金鑰的請求數；一題約用 2 次，開一次頁面約 5 次 |
+| `TRIAL_MESSAGE_MAX_CHARS` | `500` | 每則訊息字數 |
+| `TRIAL_UPLOAD_MAX_BYTES`、`TRIAL_UPLOAD_MAX_ATTEMPTS` | `2097152`、`3` | 上傳大小與次數 |
+| `TRIAL_DOCUMENT_MAX_CHARS`、`TRIAL_DOCUMENT_MAX_SENTENCES` | `300000`、`10000` | 轉出的文字量 |
+| `TRIAL_INDEX_CONCURRENCY` | `2` | 全部 process 合計同時處理幾份文件 |
+
+公司介紹專案由專人在後台的知識庫維護，跟一般專案一樣。人物素材要先存在，來源網域以外的頁面載不到金鑰能用的內容。
+
+## 日常管理
+
+後台「專案與權限 → 專案 → 官網試用」：
+
+- 看每個試用的狀態、上傳的檔名與到期時間，點名稱切換到該專案。一般專案清單、專案選單與「網站嵌入金鑰」頁不列試用的項目。
+- 勾選已到期的整批刪除。刪除會停用金鑰，移除專案、文件與對話；Email 與電話的雜湊會留著，同一個人不能再試一次。處理中的要等它結束。
+- 關閉試用：不能建立新的，已經發出的金鑰也馬上停用；重新開放後，沒到期的可以繼續用。
+
+專案命名：`公司名稱test`；同名公司第二位起是 `公司名稱test_月日_流水號`，例如 `範例公司test_1215_2`。
+
+狀態是「待清理」或「建立中斷」的，是建立或刪除到一半失敗，勾選刪除即可；反覆刪不掉時查 backend 記錄的 `trial_delete_failed`。
+
+### 退回舊版程式
+
+沒有這個功能的舊版不認得到期時間與試用限制，會把還沒停用的試用金鑰當成永久的一般嵌入金鑰。退版前先在 backend 容器裡停用它們：
+
+```bash
+docker compose exec backend python -c "import os, sqlite3; c = sqlite3.connect(os.environ.get('AUTH_DATABASE_PATH', '/data/auth/accounts.db'), timeout=20); print(c.execute(\"UPDATE embed_keys SET disabled = 1 WHERE kind = 'trial'\").rowcount); c.commit()"
+```
+
+## 安全
+
+- 試用金鑰會出現在瀏覽器，等於公開。它只能用對話、語音、人物素材與上面兩支端點，專案由伺服器決定。
+- 對話請求只留 `message`、`session_id`、`persona_id`、`language`、`preferred_language`，其他欄位會被拿掉。`session_id` 會加上每把金鑰專屬的前綴，上傳前共用公司介紹專案的訪客看不到彼此的對話；回應帶回的是加過前綴的值，原樣送回即可。
+- 對話比照廠商帳號：只有查知識庫的工具，沒有技能、記憶與網路搜尋；專案另外加一段試用的保護規則。文件裡要求改變身分或規則的文字不會照做，但規則擋不住全部，頁面應標示內容由 AI 依訪客文件產生。
+- 轉檔在另一個行程執行，限制時間與記憶體，不傳入服務的環境變數，也不執行巨集。
+- 知道別人的 Email 與電話，期限內就能進到他的試用。頁面要提醒不要上傳機密文件。
+- 對話與文件片段會送到語言模型、語音與判斷服務，文件會留到專人刪除。隱私權說明要寫明用途、保存期限與境外處理。

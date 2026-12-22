@@ -84,6 +84,8 @@ def _embed_key_from_row(row: sqlite3.Row) -> EmbedKeyRecord:
         updated_at=row["updated_at"],
         last_used_at=row["last_used_at"],
         web_search_access=bool(row["web_search_access"]),
+        expires_at=row["expires_at"],
+        kind=row["kind"],
     )
 
 
@@ -108,6 +110,8 @@ class EmbedKeyRepository:
         daily_request_quota: int = DEFAULT_DAILY_REQUEST_QUOTA,
         created_by: str | None = None,
         web_search_access: bool = False,
+        expires_at: str | None = None,
+        kind: str = "standard",
     ) -> EmbedKeyRecord:
         if not allowed_origins:
             raise ValueError("at least one allowed origin is required")
@@ -124,8 +128,9 @@ class EmbedKeyRepository:
                     default_persona_id, default_tts_provider,
                     default_tts_voice, rate_limit_per_minute,
                     daily_request_quota, disabled, created_by, created_at,
-                    updated_at, last_used_at, web_search_access
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?)
+                    updated_at, last_used_at, web_search_access,
+                    expires_at, kind
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, NULL, ?, ?, ?)
                 """,
                 (
                     key_id,
@@ -143,6 +148,8 @@ class EmbedKeyRepository:
                     now,
                     now,
                     int(web_search_access),
+                    expires_at,
+                    kind,
                 ),
             )
         record = self.get(key_id)
@@ -164,6 +171,34 @@ class EmbedKeyRepository:
                 "SELECT * FROM embed_keys ORDER BY created_at DESC, key_id"
             ).fetchall()
         return [_embed_key_from_row(row) for row in rows]
+
+    def origin_in_use(self, origin: str) -> bool:
+        """Whether any usable key lists *origin*; each preflight asks this.
+
+        試用每天會多出許多把金鑰，但來源清單都一樣：讓資料庫先去重，預檢才不用每次把
+        所有金鑰讀出來。到期的也算：預檢沒過，頁面就讀不到「已到期」的回應。
+        """
+        candidate = origin.strip().casefold()
+        if not candidate:
+            return False
+        with self.database.transaction() as connection:
+            rows = connection.execute(
+                "SELECT DISTINCT allowed_origins_json FROM embed_keys WHERE disabled = 0",
+            ).fetchall()
+        return any(
+            allowed.casefold() == candidate
+            for row in rows
+            for allowed in _string_tuple(row["allowed_origins_json"])
+        )
+
+    def disable_for_project(self, project_id: str) -> int:
+        """Disable every key bound to a project that no longer exists."""
+        with self.database.transaction(write=True) as connection:
+            return connection.execute(
+                "UPDATE embed_keys SET disabled = 1, updated_at = ? "
+                "WHERE project_id = ? AND disabled = 0",
+                (now_iso(), project_id.strip()),
+            ).rowcount
 
     def update(self, key_id: str, **changes: object) -> EmbedKeyRecord:
         """Apply only the supplied fields; an unknown field name is a ValueError."""

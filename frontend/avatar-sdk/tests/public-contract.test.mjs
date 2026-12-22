@@ -1081,3 +1081,49 @@ test("files are stored only after the avatar actually loaded", async () => {
   assert.equal(storedKeys(store, "/characters/").length, 2);
   assert.equal(storedKeys(store, "/runtime/").length, 2);
 });
+
+const isCharacter = (url) => String(url).includes("/static/characters/");
+const sentKey = (options) => options?.headers?.["X-Embed-Key"];
+const characterRequests = (requests) => requests.filter(({ url }) => isCharacter(url))
+  .map(({ url, options }) => [String(url).split("/").at(-1), sentKey(options)]);
+const privateCharacter = (url, options) => (isCharacter(url)
+  ? assetResponse({ status: sentKey(options) ? 200 : 404, lastModified: "today" })
+  : undefined);
+
+test("a project character is loaded with the embed key after the plain request is refused", async () => {
+  const { storage } = fakeCaches();
+  const options = { characterId: "000", embedKey: "ovk_demo" };
+  const first = await loadSdk({ cacheStorage: storage, fetchHook: privateCharacter });
+  assert.equal((await first.sdk.init(options)).assetsFromCache, false);
+  await settle();
+  assert.deepEqual(characterRequests(first.requests), [
+    ["combined_data.json.gz", undefined],
+    ["combined_data.json.gz", "ovk_demo"],
+    ["01.webm", "ovk_demo"],
+  ]);
+  const runtime = first.requests.filter(({ url }) => String(url).includes("/runtime/"));
+  assert.ok(runtime.length && runtime.every(({ options: sent }) => !sentKey(sent)));
+
+  // 不帶金鑰的那次又被拒，不能連帶清掉帶金鑰存下來的檔案。
+  const again = await loadSdk({ cacheStorage: storage, fetchHook: privateCharacter });
+  assert.equal((await again.sdk.init(options)).assetsFromCache, true);
+});
+
+test("a public character never uses the embed key", async () => {
+  const { requests, sdk } = await loadSdk();
+  await sdk.init({ characterId: "000", embedKey: "ovk_demo" });
+  assert.deepEqual(characterRequests(requests), [
+    ["combined_data.json.gz", undefined], ["01.webm", undefined],
+  ]);
+});
+
+test("a custom asset origin never receives the embed key", async () => {
+  const { requests, sdk } = await loadSdk({
+    fetchHook: (url) => (String(url).startsWith("https://cdn.example/")
+      ? assetResponse({ status: 403 }) : undefined),
+  });
+  await assert.rejects(sdk.init({
+    characterId: "000", embedKey: "ovk_demo", assetsBaseUrl: "https://cdn.example/",
+  }));
+  assert.ok(requests.every(({ options }) => !sentKey(options)));
+});

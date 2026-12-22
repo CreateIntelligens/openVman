@@ -39,6 +39,8 @@ from app.routes import interrupt as interrupt_routes
 from app.routes import public_characters as public_characters_routes
 from app.routes import static_assets as static_assets_routes
 from app.routes import tts as tts_routes
+from app.trial.routes import admin_router as trial_admin_router
+from app.trial.routes import public_router as trial_router
 from app.server_logging import _UVICORN_LOG_CONFIG, configure_server_logging
 from app.upstream_guard import RequestIdMiddleware
 
@@ -68,6 +70,8 @@ app.include_router(project_gemini_credential_router)
 app.include_router(embed_key_router)
 app.include_router(temporary_accounts_router)
 app.include_router(loadtest_router)
+app.include_router(trial_router)
+app.include_router(trial_admin_router)
 app.include_router(admin_routes.router)
 app.include_router(avatar_routes.router)
 app.include_router(public_characters_routes.router)

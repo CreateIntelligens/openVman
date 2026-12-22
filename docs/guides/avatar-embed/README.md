@@ -261,7 +261,9 @@ SDK 會建立 inline style 與 element style，因此目前需要 `style-src 'un
 
 ## 公開資源
 
-人物大多屬於某個專案（2026-10-16 起全部人物都是專案專屬），不帶憑證讀不到素材。SDK 的 `<video>` 請求帶不了自訂標頭，請由你的網站伺服器轉發 `/static/characters/`，在轉發時加上 `X-Embed-Key` 與金鑰白名單內的 `Origin`，金鑰只放在伺服器端。nginx 範例：
+人物大多屬於某個專案（2026-10-16 起全部人物都是專案專屬），不帶憑證讀不到素材。初始化時有給 `embedKey` 且使用預設素材網址，SDK 會自己帶金鑰讀取：先照公開人物的方式要，被拒才帶金鑰再要一次，所以公開人物不會用到金鑰的次數。檔案先下載再以 Blob 播放，宿主網站的 CSP 要允許 `media-src blob:`。金鑰的人物清單要包含這個人物，載入一次約算 2～3 次請求。自訂外部素材網址不會收到金鑰。
+
+播放模式（沒有 `embedKey`）、不能允許 `blob:` 的網站，或不想把金鑰放進頁面時，請由你的網站伺服器轉發 `/static/characters/`，在轉發時加上 `X-Embed-Key` 與金鑰白名單內的 `Origin`，金鑰只放在伺服器端。nginx 範例：
 
 ```nginx
 location /static/characters/ {

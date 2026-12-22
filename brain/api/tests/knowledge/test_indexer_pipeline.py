@@ -54,6 +54,45 @@ def test_records_have_top_level_path_and_chunk_id(monkeypatch):
     assert meta["title"] == "t"
 
 
+def test_strip_images_matches_the_regex_it_replaced():
+    import random
+    import re
+
+    from knowledge.chunking import _strip_images
+
+    regex = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+    rng = random.Random(7)
+    for _ in range(20_000):
+        line = "".join(rng.choices("![]()a", k=rng.randint(0, 24)))
+        assert _strip_images(line) == regex.sub("", line), line
+
+
+def test_unclosed_image_markers_take_linear_time():
+    import time
+
+    from knowledge.chunking import _clean_text
+
+    started = time.monotonic()
+    for unit in ("![", "![a](", "![a]", "]![("):
+        _clean_text(unit * 200_000)
+    assert time.monotonic() - started < 3
+
+
+def test_an_overlong_heading_is_kept_as_text_not_copied_into_every_chunk(monkeypatch, tmp_path):
+    import knowledge.chunking as chunking
+
+    monkeypatch.setattr(
+        chunking, "get_embedder",
+        lambda: type("E", (), {"encode": lambda _self, texts: [[1.0]] * len(texts)})(),
+    )
+    source = tmp_path / "doc.md"
+    source.write_text("# " + "長" * 20_000 + "\n" + "## 短標題\n內容\n" * 300, encoding="utf-8")
+    chunks = _extract_text_chunks(source, tmp_path)
+    assert sum(chunk.text.count("長") for chunk in chunks) >= 20_000
+    assert sum(len(chunk.text) for chunk in chunks) < 60_000
+    assert chunks[-1].metadata["heading_path"] == ["短標題"]
+
+
 def test_golden_markdown_chunks_stable():
     chunks = _extract_text_chunks(_FIXTURES / "sample.md", _FIXTURES)
     tuples = _chunk_tuples(chunks)

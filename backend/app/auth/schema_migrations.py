@@ -458,6 +458,45 @@ _RETIRE_MASCOTS_STATEMENTS = (
     """,
 )
 
+# 官網虛擬人試用。Email、電話、公司名稱只存雜湊；公司名稱另存一份原文給後台看，
+# 刪除試用時清掉。雜湊在刪除後保留，同一個人才不能再試一次。
+_TRIAL_SCHEMA_VERSION = 33
+_TRIAL_MIGRATION_NAME = "trial_sessions"
+_TRIAL_STATEMENTS = (
+    # creating：占住名稱與聯絡方式，專案還沒建好；cleanup：只剩專案要清，等後台（再）刪一次。
+    # 建立失敗的會釋放聯絡方式，本人可以重填；刪除到一半的保留。
+    """
+    CREATE TABLE IF NOT EXISTS trial_sessions (
+        id TEXT PRIMARY KEY,
+        state TEXT NOT NULL CHECK (state IN (
+            'creating', 'default', 'processing', 'ready', 'failed', 'cleanup', 'deleted'
+        )),
+        company TEXT,
+        company_hash TEXT NOT NULL,
+        company_seq INTEGER NOT NULL CHECK (company_seq >= 1),
+        project_name TEXT UNIQUE,
+        project_id TEXT UNIQUE,
+        key_id TEXT UNIQUE,
+        email_hash TEXT UNIQUE,
+        phone_hash TEXT UNIQUE,
+        upload_attempts INTEGER NOT NULL DEFAULT 0 CHECK (upload_attempts >= 0),
+        upload_token TEXT,
+        upload_indexing INTEGER NOT NULL DEFAULT 0 CHECK (upload_indexing IN (0, 1)),
+        upload_lease_until TEXT,
+        upload_filename TEXT,
+        upload_error TEXT,
+        created_day TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        deleted_at TEXT,
+        UNIQUE (company_hash, company_seq)
+    )
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_trial_sessions_day ON trial_sessions(created_day)
+    """,
+)
+
 _PROJECT_RESOURCE_SCOPE_MIGRATION_NAME = "project_resource_scope"
 
 _PROJECT_RESOURCE_SCOPE_RESOURCES_TABLE = """

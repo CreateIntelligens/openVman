@@ -1,14 +1,31 @@
-"""Cap the request body of project create/delete before FastAPI parses it."""
+"""Cap the request body of a few routes before FastAPI parses it."""
 
 from __future__ import annotations
+
+from collections.abc import Callable
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.config import get_tts_config
+from app.trial.errors import DOCUMENT_PATH, TrialError
+
 # 這兩個路由只收專案名稱或專案 ID；FastAPI 解析型別化 body 前會先把整份讀進來，
 # 不先限制的話，一個超大的請求要等全部讀完才會被擋。
 PROJECT_BODY_MAX_BYTES = 64 * 1024
-_LIMITED = {("POST", "/api/v1/projects"), ("DELETE", "/api/v1/projects")}
+# multipart 的邊界與欄位標頭；檔案本身的精確大小由路由再算一次。
+_MULTIPART_OVERHEAD_BYTES = 64 * 1024
+
+
+def _trial_document_limit() -> int:
+    return get_tts_config().trial_upload_max_bytes + _MULTIPART_OVERHEAD_BYTES
+
+
+_LIMITED: dict[tuple[str, str], Callable[[], int]] = {
+    ("POST", "/api/v1/projects"): lambda: PROJECT_BODY_MAX_BYTES,
+    ("DELETE", "/api/v1/projects"): lambda: PROJECT_BODY_MAX_BYTES,
+    ("POST", DOCUMENT_PATH): _trial_document_limit,
+}
 
 
 class ProjectBodyLimitMiddleware:
@@ -16,11 +33,15 @@ class ProjectBodyLimitMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or (scope["method"], scope["path"]) not in _LIMITED:
+        limit = (
+            _LIMITED.get((scope["method"], scope["path"])) if scope["type"] == "http" else None
+        )
+        if limit is None:
             await self.app(scope, receive, send)
             return
+        max_bytes = limit()
         declared = dict(scope["headers"]).get(b"content-length", b"")
-        if declared.isdigit() and int(declared) > PROJECT_BODY_MAX_BYTES:
+        if declared.isdigit() and int(declared) > max_bytes:
             await _too_large(scope, receive, send)
             return
         chunks: list[bytes] = []
@@ -31,7 +52,7 @@ class ProjectBodyLimitMiddleware:
                 return
             chunk = message.get("body", b"")
             size += len(chunk)
-            if size > PROJECT_BODY_MAX_BYTES:
+            if size > max_bytes:
                 await _too_large(scope, receive, send)
                 return
             chunks.append(chunk)
@@ -51,5 +72,8 @@ class ProjectBodyLimitMiddleware:
 
 
 async def _too_large(scope: Scope, receive: Receive, send: Send) -> None:
-    response = JSONResponse(status_code=413, content={"detail": "request body too large"})
+    content = {"detail": "request body too large"}
+    if scope["path"] == DOCUMENT_PATH:
+        content = TrialError("FILE_TOO_LARGE").body()
+    response = JSONResponse(status_code=413, content=content)
     await response(scope, receive, send)

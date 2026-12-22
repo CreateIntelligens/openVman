@@ -187,6 +187,16 @@ def test_graph_extraction_checkpoint_resume(tmp_path, monkeypatch):
     for i in range(1, 7):
         assert store.load().get(f"knowledge/f{i}.md") is not None
 
+    # 3. A document removed and later put back unchanged must be extracted again
+    removed = knowledge_dir / "f1.md"
+    content = removed.read_text(encoding="utf-8")
+    removed.unlink()
+    rebuild_project_graph("default")
+    removed.write_text(content, encoding="utf-8")
+    rebuild_project_graph("default")
+    assert call_counts["f1.md"] == 2
+    assert _GraphSink("default", store).collected_fragments([removed])["nodes"]
+
 
 def test_graph_worker_respects_llm_semaphore(tmp_path, monkeypatch):
     import time
@@ -259,3 +269,90 @@ def test_coverage_loop_increases_nodes(tmp_path, monkeypatch):
 
 
 
+
+
+def _graph_workspace(tmp_path, monkeypatch):
+    import knowledge.graph as graph
+
+    workspace = tmp_path / "workspace"
+    (workspace / "knowledge").mkdir(parents=True)
+    monkeypatch.setattr(graph, "get_workspace_root", lambda _pid="default": workspace)
+    return graph, workspace
+
+
+def _run_graph_pipeline(graph, workspace, store):
+    import asyncio
+
+    from infra.pipeline import PipelineConfig, run_pipeline
+
+    async def _run():
+        await run_pipeline(
+            graph._GraphItemSource("p", store),
+            graph._GraphWorker(workspace, asyncio.Semaphore(2)),
+            graph._GraphSink("p", store),
+            PipelineConfig(batch_size=5, concurrency=3),
+        )
+
+    asyncio.run(_run())
+
+
+def test_document_replaced_while_extracting_is_extracted_again(tmp_path, monkeypatch):
+    from infra.pipeline import CheckpointStore
+
+    graph, workspace = _graph_workspace(tmp_path, monkeypatch)
+    doc = workspace / "knowledge" / "a.md"
+    doc.write_text("舊內容", encoding="utf-8")
+    seen = []
+
+    def extract(path, _root):
+        text = path.read_text(encoding="utf-8")
+        seen.append(text)
+        if text == "舊內容":
+            doc.write_text("新內容", encoding="utf-8")
+        return {"nodes": [{"id": text}], "edges": [], "hyperedges": []}
+
+    monkeypatch.setattr(graph, "_extract_one_file", extract)
+    store = CheckpointStore(tmp_path / "state.json")
+    for _ in range(3):
+        _run_graph_pipeline(graph, workspace, store)
+    # 第二輪補上新內容，第三輪沒有東西要做。
+    assert seen == ["舊內容", "新內容"]
+    fragments = graph._GraphSink("p", store).collected_fragments([doc])
+    assert fragments["nodes"] == [{"id": "新內容"}]
+
+
+def test_checkpoint_drop_forgets_only_the_given_items(tmp_path):
+    from infra.pipeline import CheckpointStore
+
+    store = CheckpointStore(tmp_path / "state.json")
+    store.commit({"a": "1", "b": "2"})
+    store.drop(store.prune({"b"}))
+    assert store.load() == {"b": "2"}
+
+
+def test_requests_during_a_rebuild_add_exactly_one_more_run(monkeypatch):
+    import asyncio
+
+    import routes.knowledge_graph as routes
+
+    async def scenario():
+        runs = []
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def rebuild(project_id):
+            runs.append(project_id)
+            started.set()
+            await release.wait()
+
+        monkeypatch.setattr(routes, "_run_graph_rebuild", rebuild)
+        assert routes.schedule_graph_rebuild("p") is True
+        await started.wait()
+        assert [routes.schedule_graph_rebuild("p") for _ in range(3)] == [False] * 3
+        release.set()
+        await routes._graph_inflight["p"]
+        assert runs == ["p", "p"]
+        assert routes.schedule_graph_rebuild("p") is True
+        await routes._graph_inflight.pop("p")
+        assert runs == ["p"] * 3
+
+    asyncio.run(scenario())
