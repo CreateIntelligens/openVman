@@ -9,6 +9,8 @@
 ### Fixed
 
 - **[2026-12-23]** **[Avatar SDK](frontend/avatar-sdk/src/audio.ts) 在 iPhone 開過麥克風後會先嘗試恢復聲音**：音訊停在 iOS 的 `interrupted` 狀態時，之前直接回報 `AUTOPLAY_BLOCKED`；現在先恢復，等 1 秒仍不行才回報。尚未在 iPhone 實機驗證。
+- **[2026-12-23]** **iPhone 的語音輸入少漏字、不會卡住**：[Avatar SDK](frontend/avatar-sdk/src/listen.ts) 能錄 webm 就錄 webm，避開 iOS 26.0、26.1 錄 mp4 會漏掉後半段的問題；用過麥克風後，聲音若一直無法恢復，1 秒後回報而不再一直等。沒用過麥克風的嵌入頁行為不變。尚未在 iPhone 實機驗證。
+- **[2026-12-23]** **官網試用不再請訪客去找官方 LINE**：訪客專案的[保護規則](backend/app/trial/brain.py)補上只引導到文件寫到的聯絡方式；之前文件沒寫的題目，虛擬人會照通用範本提到不存在的官方 LINE。只影響之後建立的試用（WEB-130）。
 - **[2026-12-23]** **嵌入頁讀得到 429 要等幾秒**：用前台金鑰的跨站回應加上 `Access-Control-Expose-Headers: Retry-After`，之前瀏覽器會把這個標頭藏起來，SDK 的 `retryAfterSeconds` 一直是空的。
 
 ## [2026-12-22]

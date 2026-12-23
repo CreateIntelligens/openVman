@@ -7,6 +7,7 @@ const DEFAULT_MAX_SECONDS = 30;
 const LONGEST_MAX_SECONDS = 120;
 const UPLOAD_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 3_000;
+const PREFERRED_TYPE = "audio/webm;codecs=opus";
 
 interface Turn {
   recorder: MediaRecorder | null;
@@ -123,9 +124,12 @@ export class AvatarListener {
     let timer: number | undefined;
     let stopTimer: number | undefined;
     try {
-      // 不指定格式，用瀏覽器自己的預設（Chrome 是 webm、Safari 是 mp4），伺服器都收。
-      // 語音 64 kbps 就夠，手機網路上傳比較快。
-      const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 64_000 });
+      // iOS 26 錄 mp4 會漏掉後半段，webm 正常（WebKit bug 299164），所以能錄 webm 就用 webm；
+      // 較舊的 iPhone 不支援，用瀏覽器預設的 mp4，伺服器都收。語音 64 kbps 就夠，上傳比較快。
+      const recorder = new MediaRecorder(stream, {
+        ...(MediaRecorder.isTypeSupported?.(PREFERRED_TYPE) ? { mimeType: PREFERRED_TYPE } : {}),
+        audioBitsPerSecond: 64_000,
+      });
       const chunks: Blob[] = [];
       const finished = new Promise<Blob>((resolve, reject) => {
         recorder.ondataavailable = ({ data }) => { if (data?.size) chunks.push(data); };

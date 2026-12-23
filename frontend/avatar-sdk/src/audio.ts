@@ -66,8 +66,12 @@ export class AvatarAudio {
     await this.player.prepare();
   }
 
-  /** Starts the speaker inside a user gesture; never fails, playback reports its own errors. */
+  /**
+   * Starts the speaker inside the gesture that opens or closes the microphone;
+   * never fails, playback reports its own errors.
+   */
   async unlock(): Promise<void> {
+    if (this.player instanceof WebAudioPlayer) this.player.usedMicrophone = true;
     if (!this.destroyed) await this.prepare().catch(() => {});
   }
 
@@ -332,6 +336,7 @@ function audioContextConstructor(): typeof AudioContext {
 }
 
 class WebAudioPlayer implements AudioPlayer {
+  usedMicrophone = false;
   private context: AudioContext | null = null;
 
   now(): number {
@@ -340,9 +345,10 @@ class WebAudioPlayer implements AudioPlayer {
 
   async prepare(): Promise<void> {
     const context = this.ensureContext();
-    // iOS 開過麥克風後是 "interrupted"，不是 "suspended"；系統還沒放開時 resume() 會一直等，
-    // 所以限時，等不到就照舊回報要使用者點一下。
-    if (context.state === "suspended") await context.resume();
+    // iOS 的音訊被系統中斷時是 "interrupted"，結束後可能停在 "suspended"；系統沒放行時
+    // resume() 會一直等，所以限時，等不到就回報要使用者點一下。沒用過麥克風的頁面，
+    // "suspended" 照舊一直等：有些網站在使用者第一次點擊之前就先呼叫播放。
+    if (context.state === "suspended" && !this.usedMicrophone) await context.resume();
     else if (context.state !== "running" && context.state !== "closed") {
       await Promise.race([
         context.resume().catch(() => {}),

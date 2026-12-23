@@ -219,6 +219,7 @@ def test_create_returns_a_working_key_bound_to_the_company_project(client, brain
     assert body["expires_at"].endswith("+08:00")
     assert brain.projects["proj-1"]["label"] == "範例公司test"
     assert "官網試用規則" in brain.projects["proj-1"]["guardrails"]
+    assert "不提官方 LINE" in brain.projects["proj-1"]["guardrails"]
 
     assert _chat(client, _key(created)).status_code == 200
     sent = brain.seen("POST", "chat")[-1]
