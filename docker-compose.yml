@@ -6,14 +6,11 @@ x-shared: &shared
   restart: unless-stopped
 
 # 兩個值相同就是不准用 swap。閒置的 worker 被換到機械硬碟後，下一個請求要等它搬回來：
-# 2026-12-23 量到 Brain 最輕的查詢從 3 毫秒變成 9.8～61.7 秒。上限只是啟用這個限制的必要條件，
-# 給得比實際用量（最多約 5 GB）大很多。
-x-no-swap: &no-swap
-  mem_limit: ${SERVICE_MEMORY_LIMIT:-24g}
-  memswap_limit: ${SERVICE_MEMORY_LIMIT:-24g}
-
+# 2026-12-23 量到 Brain 最輕的查詢從 3 毫秒變成 9.8～61.7 秒。上限約是當天實測尖峰的兩倍以上，
+# 五個加起來 36 GB：一個服務失控時只結束它自己的 process，不會把整台主機的記憶體吃完。
 x-backend-runtime: &backend-runtime
-  <<: *no-swap
+  mem_limit: 6g
+  memswap_limit: 6g
   # 語音輸入的錄音暫存在 /dev/shm；Docker 預設只有 64 MB，同時二十幾段長錄音就會滿。
   shm_size: 256m
   user: "${UID:-1000}:${GID:-1000}"
@@ -48,7 +45,9 @@ x-backend-runtime: &backend-runtime
 
 services:
   api: &brain-runtime
-    <<: [*shared, *no-swap]
+    <<: *shared
+    mem_limit: 6g
+    memswap_limit: 6g
     user: "${UID:-1000}:${GID:-1000}"
     build:
       context: ./brain/api
@@ -96,6 +95,9 @@ services:
 
   api-chat:
     <<: *brain-runtime
+    # 每個 worker 約 0.3 GB；BRAIN_WORKERS 調高時要一起調。
+    mem_limit: ${BRAIN_CHAT_MEMORY_LIMIT:-12g}
+    memswap_limit: ${BRAIN_CHAT_MEMORY_LIMIT:-12g}
     environment:
       - HOME=/home/appuser
       - ENV=prod
@@ -115,7 +117,9 @@ services:
         condition: service_healthy
 
   embedding:
-    <<: [*shared, *no-swap]
+    <<: *shared
+    mem_limit: 8g
+    memswap_limit: 8g
     profiles: ["embedding"]
     build:
       context: ./brain/embedding
@@ -298,6 +302,8 @@ services:
 
   gateway-worker:
     <<: [*shared, *backend-runtime]
+    mem_limit: 4g
+    memswap_limit: 4g
     environment: *backend-environment
     entrypoint: ["arq", "app.gateway.worker.WorkerSettings"]
     depends_on:
