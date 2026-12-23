@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
+import tempfile
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
@@ -21,22 +24,36 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app import voice_policy
 from app.auth.client_ip import client_ip, rate_limit_ip
 from app.auth.dependencies import CurrentAccount, get_current_account, require_admin
+from app.auth.embed import get_daily_counter, seconds_until_next_taipei_day
 from app.auth.embed_keys_repository import TAIPEI_TZ, taipei_day
-from app.auth.models import ResourceType
+from app.auth.models import ProjectPolicyRecord, ResourceType
 from app.auth.resources import resolve_admin_scope
 from app.auth.runtime import AuthRuntime, get_auth_runtime
 from app.auth.settings_repository import TRIAL_CLOSED, TRIAL_OPEN, TRIAL_OPEN_KEY
 from app.config import TTSRouterConfig
+from app.routes.asr import transcribe_routed
+from app.upstream_guard import set_clip_seconds
 from app.utils.upload import UploadTooLargeError, read_upload_limited
 
 from . import service
 from .documents import TRIAL_SUFFIXES, check_file, clean_filename
-from .errors import CREATE_PATH, DOCUMENT_PATH, STATUS_PATH, TrialError, error_message
+from .errors import (
+    CREATE_PATH,
+    DOCUMENT_PATH,
+    SPEECH_PATH,
+    STATUS_PATH,
+    TrialError,
+    error_message,
+)
 from .repository import TrialSession, upload_refusal
+from .speech import write_clip
 
 logger = logging.getLogger("backend.trial")
+# 用 upstream_attempt 的 logger：backend 的 root logger 沒有 handler，INFO 會被丟掉。
+_usage_logger = logging.getLogger("upstream_attempt")
 _NO_STORE = {"Cache-Control": "no-store"}
 _CREATE_BODY_MAX_BYTES = 16 * 1024
 
@@ -88,6 +105,11 @@ class UploadRule(BaseModel):
     extensions: list[str]
 
 
+class SpeechRule(BaseModel):
+    enabled: bool = Field(description="有沒有開語音輸入；false 時只能打字")
+    max_seconds: int = Field(description="一段錄音最長幾秒")
+
+
 class CreateTrialResponse(BaseModel):
     trial_id: str
     resumed: bool = Field(description="同一位訪客在期限內回來時為 true，拿到的是原本的金鑰")
@@ -96,6 +118,7 @@ class CreateTrialResponse(BaseModel):
     state: str
     expires_at: str
     upload: UploadRule
+    speech: SpeechRule
 
 
 class UploadStatus(UploadRule):
@@ -108,10 +131,15 @@ class TrialStatus(BaseModel):
     state: str = Field(description="default、processing、ready 或 failed")
     expires_at: str
     upload: UploadStatus
+    speech: SpeechRule
 
 
 class DocumentAccepted(BaseModel):
     state: str
+
+
+class SpeechText(BaseModel):
+    text: str = Field(description="聽到的內容，一定有字")
 
 
 def _errors(*codes: int) -> dict[int | str, dict[str, Any]]:
@@ -127,6 +155,13 @@ def _upload_rule(cfg: TTSRouterConfig, trial: TrialSession) -> dict[str, Any]:
         "allowed": trial.upload_allowed(cfg.trial_upload_max_attempts),
         "max_bytes": cfg.trial_upload_max_bytes,
         "extensions": list(TRIAL_SUFFIXES),
+    }
+
+
+def _speech_rule(cfg: TTSRouterConfig) -> dict[str, Any]:
+    return {
+        "enabled": cfg.trial_speech_daily_limit > 0,
+        "max_seconds": cfg.trial_speech_max_seconds,
     }
 
 
@@ -196,6 +231,7 @@ async def create_trial(
             "state": trial.state,
             "expires_at": _local_time(trial.expires_at),
             "upload": _upload_rule(runtime.config, trial),
+            "speech": _speech_rule(runtime.config),
         },
         status_code=200 if created.resumed else 201,
         headers=_NO_STORE,
@@ -239,7 +275,20 @@ async def get_trial(
             error_code=trial.upload_error,
             error=error_message(trial.upload_error) if trial.upload_error else None,
         ),
+        speech=SpeechRule(**_speech_rule(runtime.config)),
     )
+
+
+_ONE_FILE = {
+    "requestBody": {
+        "required": True,
+        "content": {"multipart/form-data": {"schema": {
+            "type": "object",
+            "required": ["file"],
+            "properties": {"file": {"type": "string", "format": "binary"}},
+        }}},
+    },
+}
 
 
 @public_router.post(
@@ -247,16 +296,7 @@ async def get_trial(
     response_model=DocumentAccepted,
     status_code=202,
     responses=_errors(400, 401, 403, 409, 410, 413, 415, 422, 429, 503),
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {"multipart/form-data": {"schema": {
-                "type": "object",
-                "required": ["file"],
-                "properties": {"file": {"type": "string", "format": "binary"}},
-            }}},
-        },
-    },
+    openapi_extra=_ONE_FILE,
     summary="上傳試用文件（一次一份）",
 )
 async def upload_document(
@@ -269,7 +309,7 @@ async def upload_document(
     cfg = runtime.config
     if not trial.upload_allowed(cfg.trial_upload_max_attempts):
         raise upload_refusal(trial, service.now_utc(), cfg.trial_upload_max_attempts)
-    filename, content = await _read_document(request, cfg.trial_upload_max_bytes)
+    filename, content = await _read_file(request, cfg.trial_upload_max_bytes)
     suffix = await asyncio.to_thread(check_file, filename, content)
     await service.accept_document(
         runtime, trial, filename=filename, suffix=suffix, content=content,
@@ -277,7 +317,92 @@ async def upload_document(
     return DocumentAccepted(state="processing")
 
 
-async def _read_document(request: Request, max_bytes: int) -> tuple[str, bytes]:
+@public_router.post(
+    SPEECH_PATH,
+    response_model=SpeechText,
+    responses=_errors(400, 401, 403, 410, 413, 415, 422, 429, 503),
+    openapi_extra=_ONE_FILE,
+    summary="把一段錄音轉成文字",
+)
+async def transcribe_speech(
+    request: Request,
+    response: Response,
+    trial: TrialSession = Depends(_current_trial),
+    current: CurrentAccount = Depends(get_current_account),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> SpeechText:
+    """只回文字，不送進對話；頁面拿到後照打字的流程送出。錄音不留存。"""
+    response.headers.update(_NO_STORE)
+    cfg = runtime.config
+    if cfg.trial_speech_daily_limit <= 0:
+        raise TrialError("SPEECH_UNAVAILABLE", "目前沒有開放語音輸入，請改用打字。")
+    _, content = await _read_file(request, cfg.trial_speech_max_bytes)
+    with tempfile.TemporaryDirectory(prefix="trial-speech-") as folder:
+        clip, seconds = await write_clip(
+            content, Path(folder), max_seconds=cfg.trial_speech_max_seconds,
+        )
+        # 讀不出來或沒聲音的不算次數；從這裡開始才會用到（可能計費的）辨識引擎。
+        await asyncio.to_thread(_count_speech, trial, cfg.trial_speech_daily_limit)
+        return SpeechText(text=await _recognize(runtime, current, trial, clip, seconds))
+
+
+def _count_speech(trial: TrialSession, limit: int) -> None:
+    # 計數只在 Redis，掉了從 0 重算：總量還有每分鐘上限、到期時間與每日試用數擋著。
+    # 用試用編號不用金鑰：計數器出錯時會把這個值寫進記錄檔。
+    used = get_daily_counter().count_use(
+        f"{trial.id}:speech", taipei_day(service.now_utc()), lambda: 0,
+    )
+    if used > limit:
+        raise TrialError(
+            "SPEECH_LIMIT_REACHED", retry_after=seconds_until_next_taipei_day(),
+        )
+
+
+def _asr_scope(
+    runtime: AuthRuntime, current: CurrentAccount,
+) -> tuple[ProjectPolicyRecord | None, voice_policy.BatchAsrScope]:
+    _, policy = voice_policy.request_policy(runtime, current, "")
+    return policy, voice_policy.batch_asr_scope(runtime, current.user, policy, embed=True)
+
+
+async def _recognize(
+    runtime: AuthRuntime, current: CurrentAccount, trial: TrialSession, clip: Path, seconds: float,
+) -> str:
+    # 逾時與用量照這個秒數算。
+    set_clip_seconds(seconds)
+    try:
+        policy, scope = await asyncio.to_thread(_asr_scope, runtime, current)
+        result = await transcribe_routed(
+            current, str(clip),
+            project_id="",
+            language_routes=None,
+            preferred=scope.preferred,
+            trace_id="trial-speech",
+            taiwanese_engine=scope.taiwanese,
+            allowed_providers=set(scope.allowed),
+            engine_order=tuple(policy.asr_engine_order) if policy is not None else (),
+        )
+    except Exception as exc:
+        logger.warning("trial_speech_failed trial_id=%s error=%s", trial.id, type(exc).__name__)
+        raise TrialError("SPEECH_UNAVAILABLE") from exc
+    _usage_logger.info(json.dumps({
+        "event": "trial_speech",
+        "trial_id": trial.id,
+        "provider": result["provider"],
+        "audio_seconds": round(seconds, 1),
+        "elapsed_seconds": result["elapsed_seconds"],
+        "chars": len(result["text"]),
+    }))
+    # 引擎全掛時 text 是「（音訊轉錄失敗）」，不能當成訪客說的話；provider 空的才看得出來。
+    if not result["provider"]:
+        raise TrialError("SPEECH_UNAVAILABLE")
+    text = result["text"].strip()
+    if not text:
+        raise TrialError("NO_SPEECH")
+    return text
+
+
+async def _read_file(request: Request, max_bytes: int) -> tuple[str, bytes]:
     try:
         # 整份請求的大小已由 body 上限的 middleware 擋住，這裡再精確算檔案本身。
         async with request.form(max_files=1, max_fields=5) as form:

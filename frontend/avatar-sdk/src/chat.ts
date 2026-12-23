@@ -17,7 +17,7 @@ interface StreamErrorBody {
   status?: unknown;
 }
 
-type ConversationFailureCode = "CHAT_FAILED" | "SPEECH_FAILED";
+type RequestFailureCode = "CHAT_FAILED" | "LISTEN_FAILED" | "SPEECH_FAILED";
 
 export interface AvatarConversationDeps {
   interrupt(): void;
@@ -341,7 +341,7 @@ export class AvatarConversation {
   private async send(
     url: string,
     payload: Record<string, unknown> | null,
-    failureCode: ConversationFailureCode,
+    failureCode: RequestFailureCode,
     signal: AbortSignal,
     passThroughStatuses: readonly number[] = [],
   ): Promise<Response | null> {
@@ -413,31 +413,32 @@ function streamError(body: StreamErrorBody | null): OpenVmanAvatarError {
   return httpError(status, "CHAT_FAILED", retryAfter);
 }
 
-function httpError(
+export function httpError(
   status: number,
-  failureCode: ConversationFailureCode,
+  failureCode: RequestFailureCode,
   retryAfterSeconds?: number,
+  message?: string,
 ): OpenVmanAvatarError {
   if (status === 401 || status === 403) {
     return new OpenVmanAvatarError(
       "UNAUTHORIZED",
-      `Request rejected with HTTP ${status}.`,
+      message ?? `Request rejected with HTTP ${status}.`,
     );
   }
   if (status === 429) {
     return new OpenVmanAvatarError(
       "RATE_LIMITED",
-      "Request rejected with HTTP 429.",
+      message ?? "Request rejected with HTTP 429.",
       retryAfterSeconds,
     );
   }
   return new OpenVmanAvatarError(
     failureCode,
-    `Request failed with HTTP ${status}.`,
+    message ?? `Request failed with HTTP ${status}.`,
   );
 }
 
-function retryAfterHeader(response: Response): number | undefined {
+export function retryAfterHeader(response: Response): number | undefined {
   const header = response.headers?.get?.("Retry-After");
   if (!header) return undefined;
   const seconds = Number.parseInt(header, 10);

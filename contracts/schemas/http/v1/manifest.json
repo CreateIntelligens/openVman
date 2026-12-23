@@ -59,6 +59,13 @@
       "request": "trial-document-request.schema.json",
       "response": "trial-document-response.schema.json",
       "error_response": "trial-error.schema.json"
+    },
+    "trial_speech": {
+      "method": "POST",
+      "path": "/api/v1/trial/speech",
+      "request": "trial-speech-request.schema.json",
+      "response": "trial-speech-response.schema.json",
+      "error_response": "trial-error.schema.json"
     }
   }
 }

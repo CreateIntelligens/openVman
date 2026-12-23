@@ -1241,3 +1241,16 @@ test("a custom asset origin never receives the embed key", async () => {
   assert.ok(outside.length > 0);
   assert.ok(outside.every(({ options }) => !sentKey(options)));
 });
+
+test("audio the microphone left interrupted (iOS) is resumed before playing", async () => {
+  const resumed = await loadSdk({ audioState: "interrupted", resumeSucceeds: true });
+  const avatar = await resumed.sdk.init({ characterId: "000" });
+  await avatar.playAudio(new ArrayBuffer(8));
+  assert.equal(resumed.runtimeCalls.sourceStarted, 1);
+
+  const stuck = await loadSdk({ audioState: "interrupted", resumeSucceeds: false });
+  const silent = await stuck.sdk.init({ characterId: "000" });
+  await assert.rejects(
+    silent.playAudio(new ArrayBuffer(8)), ({ code }) => code === "AUTOPLAY_BLOCKED",
+  );
+});

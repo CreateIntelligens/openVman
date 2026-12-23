@@ -652,6 +652,17 @@ class TTSRouterConfig(BaseSettings):
     trial_index_concurrency: int = Field(
         default=2, ge=1, validation_alias="TRIAL_INDEX_CONCURRENCY",
     )
+    # 每把金鑰每天可以送幾段錄音（臺灣時間）；0 關閉語音輸入，只留打字。
+    trial_speech_daily_limit: int = Field(
+        default=100, ge=0, validation_alias="TRIAL_SPEECH_DAILY_LIMIT",
+    )
+    trial_speech_max_seconds: int = Field(
+        default=30, ge=1, le=120, validation_alias="TRIAL_SPEECH_MAX_SECONDS",
+    )
+    # 壓縮過的 30 秒約 0.5 MB；留到 3 MB 是讓沒壓縮的 WAV 也送得上來。
+    trial_speech_max_bytes: int = Field(
+        default=3 * 1024 * 1024, ge=1, validation_alias="TRIAL_SPEECH_MAX_BYTES",
+    )
 
     # --- 888a2a Agent-to-Agent Network ---
     a2a_enabled: bool = Field(

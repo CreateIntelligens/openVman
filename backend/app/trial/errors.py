@@ -7,6 +7,7 @@ from fastapi import HTTPException
 CREATE_PATH = "/api/v1/trials"
 STATUS_PATH = "/api/v1/trial"
 DOCUMENT_PATH = "/api/v1/trial/document"
+SPEECH_PATH = "/api/v1/trial/speech"
 
 # code → (HTTP 狀態, 可直接顯示的中文)。對外契約：代碼只加不改。
 _ERRORS: dict[str, tuple[int, str]] = {
@@ -22,10 +23,15 @@ _ERRORS: dict[str, tuple[int, str]] = {
     "UPLOAD_ATTEMPTS_EXCEEDED": (409, "上傳失敗次數已達上限，請與我們聯絡。"),
     "TRIAL_EXPIRED": (410, "試用時間已經結束。"),
     "FILE_TOO_LARGE": (413, "檔案太大，請上傳較小的檔案。"),
+    "SPEECH_TOO_LONG": (413, "這段錄音太長，請分段說。"),
     "UNSUPPORTED_FILE": (415, "只接受 .doc、.docx 與 .md 檔案。"),
+    "UNSUPPORTED_AUDIO": (415, "無法讀取這段錄音，請重新錄音或改用打字。"),
     "NO_TEXT": (422, "讀不到文字，請確認檔案不是空白、加密或只有圖片。"),
+    "NO_SPEECH": (422, "沒有聽清楚，請再說一次。"),
     "RATE_LIMITED": (429, "操作太頻繁，請稍後再試。"),
+    "SPEECH_LIMIT_REACHED": (429, "今天的語音次數已經用完，請改用打字。"),
     "PROCESSING_FAILED": (503, "文件處理失敗，請再上傳一次。"),
+    "SPEECH_UNAVAILABLE": (503, "語音辨識暫時無法使用，請稍後再試或改用打字。"),
     "TRIAL_UNAVAILABLE": (503, "暫時無法建立試用，請稍後再試。"),
     "TRIAL_CLOSED": (503, "試用目前沒有開放，請稍後再來。"),
 }
@@ -54,4 +60,4 @@ def error_message(code: str) -> str:
 
 
 def is_trial_path(path: str) -> bool:
-    return path in {CREATE_PATH, STATUS_PATH, DOCUMENT_PATH}
+    return path in {CREATE_PATH, STATUS_PATH, DOCUMENT_PATH, SPEECH_PATH}

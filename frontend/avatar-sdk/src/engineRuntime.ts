@@ -1,6 +1,6 @@
 import type { AvatarEngine } from "../../shared/avatar-engine/index.mjs";
 import { watchPlaybackClock } from "../../shared/speech/tts/playbackClockWatch";
-import { decodedAudioBufferToPcmChunks } from "./audio";
+import { decodedAudioBufferToPcmChunks, INTERRUPTED_RESUME_MS } from "./audio";
 import type { EngineAssets } from "./avatarAssets";
 import { OpenVmanAvatarError } from "./errors";
 import { AvatarRuntime } from "./runtime";
@@ -153,8 +153,17 @@ export class EngineRuntime {
   }
 
   private async prepare(): Promise<void> {
+    const { audioContext } = this.engine;
     try {
-      await this.engine.prepare();
+      // iOS 開過麥克風後可能是 "interrupted"，系統沒放開時 resume() 不會結束；不限時的話回答會一直卡著。
+      await ((audioContext.state as string) === "interrupted"
+        ? Promise.race([
+          this.engine.prepare(),
+          new Promise((_resolve, reject) => window.setTimeout(
+            () => reject(new Error("The audio clock did not resume.")), INTERRUPTED_RESUME_MS,
+          )),
+        ])
+        : this.engine.prepare());
     } catch (error) {
       if (this.destroyed || this.engine.audioContext.state === "running") throw error;
       throw new OpenVmanAvatarError(
@@ -162,6 +171,11 @@ export class EngineRuntime {
         "Audio playback requires a user gesture.",
       );
     }
+  }
+
+  /** Starts the engine's clock inside a user gesture; playback reports its own errors. */
+  async unlock(): Promise<void> {
+    if (!this.destroyed) await this.engine.prepare().catch(() => {});
   }
 
   untilIdle(): Promise<void> {
