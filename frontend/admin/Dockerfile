@@ -23,6 +23,7 @@ COPY frontend/avatar-sdk/src ./src
 COPY frontend/shared/avatar /shared/avatar
 COPY frontend/shared/avatar-engine/index.d.mts /shared/avatar-engine/index.d.mts
 COPY frontend/shared/avatar-engine/index.mjs /shared/avatar-engine/index.mjs
+COPY frontend/shared/speech/asr/engines.ts /shared/speech/asr/engines.ts
 COPY frontend/shared/speech/tts/playbackClockWatch.ts /shared/speech/tts/playbackClockWatch.ts
 COPY frontend/avatar-sdk/tests ./tests
 COPY frontend/avatar-sdk/tsconfig.json frontend/avatar-sdk/vite.config.ts ./

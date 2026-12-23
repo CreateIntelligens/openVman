@@ -129,7 +129,7 @@ def transcript_suspect_reasons(text: str) -> list[str]:
     return ["replacement_char"] if _REPLACEMENT_CHAR in text else []
 
 
-async def _transcribe_routed(
+async def transcribe_routed(
     account: CurrentAccount,
     tmp_path: str,
     *,
@@ -306,7 +306,7 @@ async def transcribe_for_account(
         # fallback must not expose other engines.
         providers = {requested} if requested else set(scope.allowed)
         tmp_path = await _persist_asr_clip(file, cfg)
-        body = await _transcribe_routed(
+        body = await transcribe_routed(
             account, tmp_path,
             project_id=project_id,
             language_routes=language_routes,
@@ -421,7 +421,7 @@ async def preview_asr(
     cfg = get_tts_config()
     try:
         tmp_path = await _persist_asr_clip(file, cfg)
-        return JSONResponse(content=await _transcribe_routed(
+        return JSONResponse(content=await transcribe_routed(
             admin, tmp_path,
             project_id=project_id,
             language_routes=language_routes,

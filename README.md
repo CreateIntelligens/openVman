@@ -134,7 +134,7 @@ TTS、批次 ASR 與 Brain proxy 的每個外部節點都有連線上限（預�
 
 第三方網站以 Avatar JavaScript SDK（`frontend/avatar-sdk/`，發布於 `/static/sdk/openvman-avatar-sdk.js`）搭配 Embed 金鑰載入角色，以 `playAudio()` 或 `pushPcm()` 提供自己的音訊驅動對嘴，或以 `ask(text)` 走對話模式：經 `POST /api/v1/chat/stream` 逐句取得回答，回答結束後以 `POST /api/v1/tts/stream` 整段合成並播放。SDK 初始化時依後台人物設定選用嘴型引擎，預設原版。選用實驗引擎需要人物的 `render_data.json.gz` 與宿主網站允許 `worker-src blob:`。整合方式見 [Avatar 外部整合指南](docs/guides/avatar-embed/README.md)。
 
-官網訪客可以不登入試用：官網伺服器以 `POST /api/v1/trials` 為每位訪客建立專案與會到期的前台金鑰，訪客上傳一份 `.doc`、`.docx` 或 `.md` 後，回答改依該文件。預設關閉，串接、設定與清理見 [官網虛擬人試用](docs/guides/website-trial.md)。
+官網訪客可以不登入試用：官網伺服器以 `POST /api/v1/trials` 為每位訪客建立專案與會到期的前台金鑰，訪客上傳一份 `.doc`、`.docx` 或 `.md` 後，回答改依該文件；可以打字，也可以按麥克風用講的。預設關閉，串接、設定與清理見 [官網虛擬人試用](docs/guides/website-trial.md)。
 
 動作切換技術預覽位於 `/experiments/avatar-motion/`，以 HCIOT 四段素材與專屬逐幀對嘴資料切換待機、思考、說話、比心與道別，沿用同一個 SDK 與預載快取，不影響正式對話流程。正式 Vman 另提供限定兩個醫院專案使用的 `HCIOT 醫院動作試用` 人物，依思考與實際播放狀態換動作。素材準備、安裝、還原與 E2E 見 [角色動作測試頁](docs/guides/avatar-motion-lab.md)。
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## [2026-12-23]
+
+### Added
+
+- **[2026-12-23]** **官網試用可以用講的**：試用金鑰新增 `POST /api/v1/trial/speech`，收一段瀏覽器錄音（webm、mp4、ogg、wav，30 秒、3 MB 以內）回傳文字，頁面再照打字的流程送進對話。[Avatar SDK](docs/guides/avatar-embed/README.md) 新增 `listen()`、`stopListening()`、`cancelListening()` 與 `listening` 事件，處理麥克風權限與各瀏覽器的錄音格式。每把金鑰每天 100 段、每分鐘 10 次，來源網域、到期與總開關跟其他試用端點相同；`TRIAL_SPEECH_DAILY_LIMIT=0` 可以只關語音輸入。錄音辨識完就刪除。建立試用與查詢狀態的回應多了 `speech`。一般嵌入金鑰仍不能用語音辨識。見 [官網虛擬人試用](docs/guides/website-trial.md)（WEB-130）。
+
+### Changed
+
+- **[2026-12-23]** **實驗嘴型（v2）換成我們自己訓練的模型與係數表**：[`mouth-model.wasm`](frontend/shared/avatar-engine/README.md) 不再含原版引擎的權重，[`LIP_FIELD`](frontend/shared/avatar-engine/character-adapter.mjs) 改由自己的說話影片算出，檔案從 2.6 MB 降為 1.3 MB。335 段沒聽過的聲音（中、英、台語）上，同樣誤閉比例時 p、b、m 有閉嘴由 81% 升到 88%，發 u 時嘴寬縮窄由 3% 變 17%，停頓時會合嘴；「ㄚ」的張嘴比之前小，英文有些不該閉的子音會閉。只影響已切到實驗的人物，原版引擎、API 與人物資料格式不變。真手機尚未測。
+
+### Fixed
+
+- **[2026-12-23]** **[Avatar SDK](frontend/avatar-sdk/src/audio.ts) 在 iPhone 開過麥克風後會先嘗試恢復聲音**：音訊停在 iOS 的 `interrupted` 狀態時，之前直接回報 `AUTOPLAY_BLOCKED`；現在先恢復，等 1 秒仍不行才回報。尚未在 iPhone 實機驗證。
+- **[2026-12-23]** **iPhone 的語音輸入少漏字、不會卡住**：[Avatar SDK](frontend/avatar-sdk/src/listen.ts) 能錄 webm 就錄 webm，避開 iOS 26.0、26.1 錄 mp4 會漏掉後半段的問題；用過麥克風後，聲音若一直無法恢復，1 秒後回報而不再一直等。沒用過麥克風的嵌入頁行為不變。尚未在 iPhone 實機驗證。
+- **[2026-12-23]** **官網試用不再請訪客去找官方 LINE**：訪客專案的[保護規則](backend/app/trial/brain.py)補上只引導到文件寫到的聯絡方式；之前文件沒寫的題目，虛擬人會照通用範本提到不存在的官方 LINE。只影響之後建立的試用（WEB-130）。
+- **[2026-12-23]** **嵌入頁讀得到 429 要等幾秒**：用前台金鑰的跨站回應加上 `Access-Control-Expose-Headers: Retry-After`，之前瀏覽器會把這個標頭藏起來，SDK 的 `retryAfterSeconds` 一直是空的。
+
 ## [2026-12-22]
 
 ### Added

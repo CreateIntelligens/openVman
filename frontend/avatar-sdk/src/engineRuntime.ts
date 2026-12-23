@@ -1,6 +1,6 @@
 import type { AvatarEngine } from "../../shared/avatar-engine/index.mjs";
 import { watchPlaybackClock } from "../../shared/speech/tts/playbackClockWatch";
-import { decodedAudioBufferToPcmChunks } from "./audio";
+import { decodedAudioBufferToPcmChunks, INTERRUPTED_RESUME_MS } from "./audio";
 import type { EngineAssets } from "./avatarAssets";
 import { OpenVmanAvatarError } from "./errors";
 import { AvatarRuntime } from "./runtime";
@@ -25,6 +25,7 @@ export class EngineRuntime {
   private cancelClock?: () => void;
   private destroyed = false;
   private streaming = false;
+  private usedMicrophone = false;
   private completion = Promise.resolve();
 
   private constructor(
@@ -153,8 +154,18 @@ export class EngineRuntime {
   }
 
   private async prepare(): Promise<void> {
+    const { audioContext } = this.engine;
     try {
-      await this.engine.prepare();
+      // 系統沒放行時 resume() 不會結束，不限時的話回答會一直卡著；規則跟原版相同（audio.ts）。
+      const state = audioContext.state as string;
+      await (state === "interrupted" || (state === "suspended" && this.usedMicrophone)
+        ? Promise.race([
+          this.engine.prepare(),
+          new Promise((_resolve, reject) => window.setTimeout(
+            () => reject(new Error("The audio clock did not resume.")), INTERRUPTED_RESUME_MS,
+          )),
+        ])
+        : this.engine.prepare());
     } catch (error) {
       if (this.destroyed || this.engine.audioContext.state === "running") throw error;
       throw new OpenVmanAvatarError(
@@ -162,6 +173,12 @@ export class EngineRuntime {
         "Audio playback requires a user gesture.",
       );
     }
+  }
+
+  /** Same as AvatarAudio.unlock(): starts the clock inside the microphone's gesture. */
+  async unlock(): Promise<void> {
+    this.usedMicrophone = true;
+    if (!this.destroyed) await this.engine.prepare().catch(() => {});
   }
 
   untilIdle(): Promise<void> {

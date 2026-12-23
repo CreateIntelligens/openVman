@@ -10,6 +10,7 @@ export const DEFAULT_AUDIO_LEAD_MS = 150;
 // 照播放速度送 PCM 時，下一包常在上一包播完後才到；給這段寬限，不要每個空檔都
 // 清掉嘴型緩衝、結束說話。
 const IDLE_GRACE_MS = 300;
+export const INTERRUPTED_RESUME_MS = 1000;
 
 interface ScheduledPlay {
   onended: (() => void) | null;
@@ -63,6 +64,15 @@ export class AvatarAudio {
 
   async prepare(): Promise<void> {
     await this.player.prepare();
+  }
+
+  /**
+   * Starts the speaker inside the gesture that opens or closes the microphone;
+   * never fails, playback reports its own errors.
+   */
+  async unlock(): Promise<void> {
+    if (this.player instanceof WebAudioPlayer) this.player.usedMicrophone = true;
+    if (!this.destroyed) await this.prepare().catch(() => {});
   }
 
   async playAudio(source: Blob | ArrayBuffer): Promise<void> {
@@ -326,6 +336,7 @@ function audioContextConstructor(): typeof AudioContext {
 }
 
 class WebAudioPlayer implements AudioPlayer {
+  usedMicrophone = false;
   private context: AudioContext | null = null;
 
   now(): number {
@@ -334,7 +345,16 @@ class WebAudioPlayer implements AudioPlayer {
 
   async prepare(): Promise<void> {
     const context = this.ensureContext();
-    if (context.state === "suspended") await context.resume();
+    // iOS 的音訊被系統中斷時是 "interrupted"，結束後可能停在 "suspended"；系統沒放行時
+    // resume() 會一直等，所以限時，等不到就回報要使用者點一下。沒用過麥克風的頁面，
+    // "suspended" 照舊一直等：有些網站在使用者第一次點擊之前就先呼叫播放。
+    if (context.state === "suspended" && !this.usedMicrophone) await context.resume();
+    else if (context.state !== "running" && context.state !== "closed") {
+      await Promise.race([
+        context.resume().catch(() => {}),
+        new Promise((resolve) => window.setTimeout(resolve, INTERRUPTED_RESUME_MS)),
+      ]);
+    }
     if (context.state !== "running") {
       throw new OpenVmanAvatarError(
         "AUTOPLAY_BLOCKED",

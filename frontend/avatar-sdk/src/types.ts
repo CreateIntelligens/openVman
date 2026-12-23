@@ -1,6 +1,7 @@
 export type OpenVmanAvatarEventType =
   | "destroyed"
   | "error"
+  | "listening"
   | "ready"
   | "reply"
   | "sentence"
@@ -10,6 +11,13 @@ export type OpenVmanAvatarEventType =
 export type OpenVmanAvatarLanguage = "en" | "es" | "ja" | "ko" | "zh";
 
 export type OpenVmanAvatarAudioOutput = "speaker" | "silent";
+
+export type OpenVmanAvatarListeningState = "recording" | "transcribing" | "stop";
+
+export interface OpenVmanAvatarListenOptions {
+  // 錄到這麼久就自動停下來送出（預設 30）；用試用狀態的 speech.max_seconds。
+  maxSeconds?: number;
+}
 
 export interface OpenVmanAvatarTtsOptions {
   provider?: string;
@@ -54,6 +62,8 @@ export interface OpenVmanAvatarEventMap {
     retryAfterSeconds?: number;
     type: "error";
   };
+  // recording 是麥克風真的打開之後才發；使用者還在看權限視窗時不算。
+  listening: { state: OpenVmanAvatarListeningState; type: "listening" };
   ready: { type: "ready" };
   // sessionId／traceId 讓宿主頁面把這一輪對到 openVman 後端的對話紀錄與 log；後端沒給時為空字串。
   reply: { text: string; type: "reply"; sessionId: string; traceId: string };
@@ -84,6 +94,19 @@ export interface OpenVmanAvatarInstance {
    */
   greet(): Promise<void>;
   interrupt(): void;
+  /**
+   * Records one question from the microphone and resolves with its text, ready
+   * for ask(). Call it directly from a click or tap; it stops the avatar's
+   * current answer first. Ends on stopListening() or after maxSeconds. Resolves
+   * "" when cancelled. Website-trial keys only.
+   */
+  listen(options?: OpenVmanAvatarListenOptions): Promise<string>;
+  /** True from listen() until its text or error is ready. */
+  readonly listening: boolean;
+  /** Ends the recording and lets the pending listen() resolve with the text. */
+  stopListening(): void;
+  /** Throws the recording away; the pending listen() resolves with "". */
+  cancelListening(): void;
   off<T extends OpenVmanAvatarEventType>(
     type: T,
     handler: OpenVmanAvatarEventHandler<T>,
