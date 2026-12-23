@@ -53,6 +53,7 @@ async function loadSdk({
   let finishChat;
   let stream = null;
   const heldSources = [];
+  let audioContext;
   let context;
   const createElement = (tagName) => {
     const listeners = new Map();
@@ -292,6 +293,7 @@ async function loadSdk({
   context.window.AudioContext = class {
     constructor() {
       runtimeCalls.audioContexts += 1;
+      audioContext = this;
       this.currentTime = 0;
       this.destination = { kind: "destination" };
       // 沒被使用者點過的視窗：AudioContext 停在 suspended，resume 也沒用。
@@ -354,6 +356,7 @@ async function loadSdk({
   context.globalThis = context;
   vm.runInNewContext(source, context);
   return {
+    audioContext: () => audioContext,
     document: context.document,
     finishChat: () => finishChat?.(),
     releasePlayback: () => {
@@ -1159,7 +1162,9 @@ test("a rejected greeting request maps to UNAUTHORIZED", async () => {
 
 // ── 語音輸入 ──────────────────────────────────────────────
 
-function createMicrophone({ clip = "voice", denied, held = false, silentStop = false } = {}) {
+function createMicrophone({
+  clip = "voice", denied, held = false, silentStop = false, webm = false,
+} = {}) {
   const tracks = [];
   const pending = [];
   const recorders = [];
@@ -1169,9 +1174,10 @@ function createMicrophone({ clip = "voice", denied, held = false, silentStop = f
     return { getTracks: () => [track] };
   };
   class MediaRecorder {
-    constructor() {
+    static isTypeSupported = (type) => webm && type.startsWith("audio/webm");
+    constructor(_stream, { mimeType }) {
       this.state = "inactive";
-      this.mimeType = "audio/mp4";
+      this.mimeType = mimeType ?? "audio/mp4";
       recorders.push(this);
     }
     start() { this.state = "recording"; }
@@ -1395,4 +1401,32 @@ test("a recorder that never reports its end does not leave the microphone on", a
   await assert.rejects(heard, ({ code }) => code === "MICROPHONE_UNAVAILABLE");
   assert.equal(microphone.tracks[0].live, false);
   assert.equal(avatar.listening, false);
+});
+
+test("webm is recorded wherever the browser can (iOS 26 cuts mp4 short)", async () => {
+  for (const [webm, name] of [[true, "speech.webm"], [false, "speech.mp4"]]) {
+    let sent;
+    const { avatar } = await listeningAvatar({
+      microphone: createMicrophone({ webm }),
+      transcribe: (options) => {
+        sent = options.body.get("file").name;
+        return Response.json({ text: "好" });
+      },
+    });
+    await avatar.listen({ maxSeconds: 0.01 });
+    assert.equal(sent, name);
+  }
+});
+
+test("a speaker the microphone left suspended is reported, not waited on forever", async () => {
+  const stuck = async (useMicrophone) => {
+    const { avatar, page } = await listeningAvatar({ microphone: createMicrophone() });
+    if (useMicrophone) await avatar.listen({ maxSeconds: 0.01 });
+    else await avatar.playAudio(new ArrayBuffer(8));
+    Object.assign(page.audioContext(), { resume: () => new Promise(() => {}), state: "suspended" });
+    const playing = avatar.playAudio(new ArrayBuffer(8)).then(() => "played", ({ code }) => code);
+    return Promise.race([playing, new Promise((done) => setTimeout(done, 1300, "waiting"))]);
+  };
+  // 沒用過麥克風的嵌入頁照舊等使用者第一次點擊。
+  assert.deepEqual(await Promise.all([stuck(true), stuck(false)]), ["AUTOPLAY_BLOCKED", "waiting"]);
 });

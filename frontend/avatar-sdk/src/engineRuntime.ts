@@ -25,6 +25,7 @@ export class EngineRuntime {
   private cancelClock?: () => void;
   private destroyed = false;
   private streaming = false;
+  private usedMicrophone = false;
   private completion = Promise.resolve();
 
   private constructor(
@@ -155,8 +156,9 @@ export class EngineRuntime {
   private async prepare(): Promise<void> {
     const { audioContext } = this.engine;
     try {
-      // iOS 開過麥克風後可能是 "interrupted"，系統沒放開時 resume() 不會結束；不限時的話回答會一直卡著。
-      await ((audioContext.state as string) === "interrupted"
+      // 系統沒放行時 resume() 不會結束，不限時的話回答會一直卡著；規則跟原版相同（audio.ts）。
+      const state = audioContext.state as string;
+      await (state === "interrupted" || (state === "suspended" && this.usedMicrophone)
         ? Promise.race([
           this.engine.prepare(),
           new Promise((_resolve, reject) => window.setTimeout(
@@ -173,8 +175,9 @@ export class EngineRuntime {
     }
   }
 
-  /** Starts the engine's clock inside a user gesture; playback reports its own errors. */
+  /** Same as AvatarAudio.unlock(): starts the clock inside the microphone's gesture. */
   async unlock(): Promise<void> {
+    this.usedMicrophone = true;
     if (!this.destroyed) await this.engine.prepare().catch(() => {});
   }
 

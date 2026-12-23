@@ -87,7 +87,8 @@ avatar.on("listening", ({ state }) => setMicButton(state)); // recording、trans
 - 做成「按一下開始、再按一下結束」，不要做成按住說話：第一次會跳出麥克風權限視窗，手指一定會放開。還沒開始錄就 `stopListening()` 等於取消，`listen()` 回空字串。
 - `ask()` 的錯誤訊息是英文，要由頁面依代碼換成中文，跟打字時一樣。頁面若另外監聽 `error` 事件，`listen()` 的錯誤也會送到那裡，只挑一處顯示。
 - 錄音中送出打字的內容（或其他讓虛擬人開口的呼叫）會取消錄音，`listen()` 回空字串。
-- 用講的之後，如果 `ask()` 失敗並回 `SPEECH_FAILED`，回答的文字已經從 `reply` 事件送到，只是沒有聲音；顯示文字即可。訪客下次點擊時會再啟用聲音。
+- 用講的之後如果 `ask()` 回 `SPEECH_FAILED`，回答的文字已經從 `reply` 事件送到，只是沒有聲音：顯示文字，並提示訪客點一下再問；仍然沒有聲音就請他重新整理。
+- iPhone 的靜音鍵開著時，虛擬人不會出聲（文字照常顯示），頁面請提示「請關閉靜音」。
 - 要放棄這次錄音呼叫 `cancelListening()`，例如切換頁面或關閉視窗時。
 - 頁面必須是 https，且 `Permissions-Policy` 不能擋麥克風；有設的話要包含 `microphone=(self)`。試用頁放在 iframe 裡時要加 `allow="microphone"`。
 - 有些 App 內建的瀏覽器不給麥克風，會收到 `MICROPHONE_BLOCKED` 或 `MICROPHONE_UNAVAILABLE`。打字框要一直留著。
