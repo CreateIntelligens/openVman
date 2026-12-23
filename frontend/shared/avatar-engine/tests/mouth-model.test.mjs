@@ -37,3 +37,12 @@ test('no plaintext ONNX model ships with the engine', async () => {
   const names = await readdir(new URL('../assets/', import.meta.url), { recursive: true });
   assert.deepEqual(names.filter(name => name.endsWith('.onnx')), []);
 });
+
+test('silence settles on a shut mouth and the state starts afresh with every utterance', async () => {
+  const { m, input, output } = await load();
+  const settle = () => { m.reset(); input.fill(Math.log(2 ** -23)); for (let i = 0; i < 50; i++) m.step(); return Array.from(output); };
+  const first = settle();
+  assert.ok(first.every(value => Math.abs(value) < 0.5), `silence gives ${first}`);
+  for (const { x } of fixture.runs[0]) { input.set(x); m.step(); }
+  assert.deepEqual(settle(), first);
+});

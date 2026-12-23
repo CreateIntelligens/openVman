@@ -5,7 +5,8 @@
  * - Single worker path; avoids holding an idle model on the main thread.
  * - Extracts 80-dim log-mel features incrementally via StreamingFbank.
  * - Executes mouth-model.wasm 40ms recurrent inference steps as pairs of 20ms features.
- *   The module carries its own weights, encrypted, and restores them in its memory.
+ *   The module carries its own weights, encrypted, restores them in its memory and keeps
+ *   the recurrent state itself; each output belongs to the sound three steps earlier.
  * - Enforces monotonic generation isolation and strict FIFO pump:
  *   - Drops any processing or output from stale generations.
  *   - Guarantees chunk order is never inverted when generations switch during in-flight inference.
@@ -24,7 +25,7 @@ if (typeof importScripts === 'function') {
   }
 }
 
-const SCALES = new Float32Array([0.24, 0.21, 0.24, 0.24, 0.24, 0.24]);
+const SPEAKING = 6; // bsVec slot that tells speech with shut lips from the controller's all-zero stop
 const MEL_BINS = 80;
 const MAX_PCM_CAPACITY = 2000; // Hard safety boundary
 const MAX_UNCONSUMED_PCM_SAMPLES = 160000; // 10.0s bounded capacity limit (160k samples at 16kHz)
@@ -35,8 +36,6 @@ let activeGeneration = -1;
 let activeUtteranceId = null;
 let fbank = typeof self !== 'undefined' && self.StreamingFbank ? new self.StreamingFbank() : null;
 let featureQueue = [];
-let hidden = new Float32Array(384);
-let cell = new Float32Array(384);
 let currentStep = 0;
 let nextExpectedSequence = 0;
 let isPumpRunning = false;
@@ -60,10 +59,9 @@ async function initSession(modelPath) {
   const view = (pointer, length) => new Float32Array(exports.memory.buffer, pointer, length);
   model = {
     step: exports.step,
+    reset: exports.reset,
     input: view(exports.inputPtr(), 160),
     output: view(exports.outputPtr(), 6),
-    hidden: view(exports.hiddenPtr(), 384),
-    cell: view(exports.cellPtr(), 384),
   };
   return performance.now() - started;
 }
@@ -87,8 +85,7 @@ function resetUtteranceState(generation, utteranceId) {
     fbank.reset();
   }
   featureQueue = [];
-  hidden.fill(0);
-  cell.fill(0);
+  model?.reset();
   currentStep = 0;
   nextExpectedSequence = 0;
   isDraining = false;
@@ -105,17 +102,11 @@ function finiteCopy(view, name) {
   return new Float32Array(view);
 }
 
-/** One recurrent step; the generation's own state goes in and comes back out. */
+/** One recurrent step. The state lives in the model and starts afresh with every utterance. */
 function runStep(pair) {
   model.input.set(pair);
-  model.hidden.set(hidden);
-  model.cell.set(cell);
   model.step();
-  return {
-    coefficients: finiteCopy(model.output, 'pose'),
-    hidden: finiteCopy(model.hidden, 'hidden'),
-    cell: finiteCopy(model.cell, 'cell'),
-  };
+  return { coefficients: finiteCopy(model.output, 'pose') };
 }
 
 async function pump() {
@@ -200,18 +191,15 @@ async function pump() {
 
         // CRITICAL CHECK: Did generation change or cancel during await?
         if (activeGeneration !== targetGen) {
-          // Discard output! Do NOT update hidden or cell for the new generation!
+          // Discard output: it belongs to sound that is no longer wanted.
           continue; // Loop back: pump will now cleanly process the new generation!
         }
 
         const { coefficients } = outputs;
-        hidden = outputs.hidden;
-        cell = outputs.cell;
 
         const bsVec = new Float32Array(12);
-        for (let i = 0; i < 6; i += 1) {
-          bsVec[i] = coefficients[i] * SCALES[i];
-        }
+        bsVec.set(coefficients);
+        bsVec[SPEAKING] = 1;
 
         if (typeof self !== 'undefined' && self.postMessage) {
           self.postMessage({
@@ -220,8 +208,6 @@ async function pump() {
             stepIndex,
             bsVec: Array.from(bsVec),
             coefficients: Array.from(coefficients),
-            h: Array.from(hidden),
-            c: Array.from(cell),
             inferDurationMs: inferDuration,
           });
         }
@@ -330,8 +316,6 @@ if (typeof self !== 'undefined') {
           pcmQueue.length = 0;
           totalQueuedPcmSamples = 0;
           featureQueue.length = 0;
-          hidden.fill(0);
-          cell.fill(0);
           isDraining = false;
           self.postMessage({ type: 'STREAM_STOPPED', generation });
         }
@@ -343,8 +327,6 @@ if (typeof self !== 'undefined') {
         pcmQueue.length = 0;
         totalQueuedPcmSamples = 0;
         featureQueue.length = 0;
-        hidden.fill(0);
-        cell.fill(0);
         currentStep = 0;
         isDraining = false;
         break;
