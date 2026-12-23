@@ -10,7 +10,7 @@ export const DEFAULT_AUDIO_LEAD_MS = 150;
 // 照播放速度送 PCM 時，下一包常在上一包播完後才到；給這段寬限，不要每個空檔都
 // 清掉嘴型緩衝、結束說話。
 const IDLE_GRACE_MS = 300;
-const INTERRUPTED_RESUME_MS = 1000;
+export const INTERRUPTED_RESUME_MS = 1000;
 
 interface ScheduledPlay {
   onended: (() => void) | null;
@@ -345,7 +345,7 @@ class WebAudioPlayer implements AudioPlayer {
     if (context.state === "suspended") await context.resume();
     else if (context.state !== "running" && context.state !== "closed") {
       await Promise.race([
-        context.resume(),
+        context.resume().catch(() => {}),
         new Promise((resolve) => window.setTimeout(resolve, INTERRUPTED_RESUME_MS)),
       ]);
     }

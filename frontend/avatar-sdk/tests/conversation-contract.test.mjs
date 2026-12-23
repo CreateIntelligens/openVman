@@ -1159,7 +1159,7 @@ test("a rejected greeting request maps to UNAUTHORIZED", async () => {
 
 // ── 語音輸入 ──────────────────────────────────────────────
 
-function createMicrophone({ clip = "voice", denied, held = false } = {}) {
+function createMicrophone({ clip = "voice", denied, held = false, silentStop = false } = {}) {
   const tracks = [];
   const pending = [];
   const recorders = [];
@@ -1177,6 +1177,7 @@ function createMicrophone({ clip = "voice", denied, held = false } = {}) {
     start() { this.state = "recording"; }
     stop() {
       this.state = "inactive";
+      if (silentStop) return;
       queueMicrotask(() => {
         this.ondataavailable({ data: new Blob(clip ? [clip] : []) });
         this.onstop();
@@ -1358,4 +1359,40 @@ test("listen() needs an embed key and a sane limit", async () => {
       trial.avatar.listen({ maxSeconds }), ({ code }) => code === "INVALID_OPTIONS",
     );
   }
+});
+
+test("the avatar speaking cancels the recording", async () => {
+  for (const speak of [
+    (avatar) => avatar.ask("打字"),
+    (avatar) => avatar.playAudio(new ArrayBuffer(8)),
+    (avatar) => avatar.pushPcm(new Int16Array(4)),
+  ]) {
+    const microphone = createMicrophone();
+    const { avatar, page } = await listeningAvatar({ microphone });
+    const heard = avatar.listen();
+    await flush();
+    await speak(avatar);
+    assert.equal(await heard, "");
+    assert.equal(microphone.tracks[0].live, false);
+    assert.ok(!page.requests.some(({ url }) => String(url).endsWith("/trial/speech")));
+  }
+});
+
+test("listen() after destroy() never opens the microphone", async () => {
+  const microphone = createMicrophone();
+  const { avatar } = await listeningAvatar({ microphone });
+  avatar.destroy();
+  await assert.rejects(avatar.listen(), ({ code }) => code === "RUNTIME_DISPOSED");
+  assert.equal(microphone.tracks.length, 0);
+});
+
+test("a recorder that never reports its end does not leave the microphone on", async () => {
+  const microphone = createMicrophone({ silentStop: true });
+  const { avatar } = await listeningAvatar({ microphone });
+  const heard = avatar.listen();
+  await flush();
+  avatar.stopListening();
+  await assert.rejects(heard, ({ code }) => code === "MICROPHONE_UNAVAILABLE");
+  assert.equal(microphone.tracks[0].live, false);
+  assert.equal(avatar.listening, false);
 });

@@ -6,11 +6,14 @@ import type { OpenVmanAvatarListenOptions, OpenVmanAvatarListeningState } from "
 const DEFAULT_MAX_SECONDS = 30;
 const LONGEST_MAX_SECONDS = 120;
 const UPLOAD_TIMEOUT_MS = 60_000;
+const STOP_TIMEOUT_MS = 3_000;
 
 interface Turn {
   recorder: MediaRecorder | null;
   upload: AbortController;
   stopped: boolean;
+  /** Gives up when the browser never reports the end of the recording. */
+  expire: () => void;
   /** Settles the wait for the microphone or the recording when the turn is cancelled. */
   cancel: () => void;
   cancelled: Promise<null>;
@@ -52,6 +55,7 @@ export class AvatarListener {
     const cancelled = new Promise<null>((resolve) => { cancel = () => resolve(null); });
     const turn: Turn = {
       recorder: null, upload: new AbortController(), stopped: false, cancel, cancelled,
+      expire: () => {},
     };
     this.turn = turn;
     try {
@@ -82,6 +86,7 @@ export class AvatarListener {
       return;
     }
     turn.stopped = true;
+    turn.expire();
     if (turn.recorder.state !== "inactive") turn.recorder.stop();
   }
 
@@ -116,6 +121,7 @@ export class AvatarListener {
     }
 
     let timer: number | undefined;
+    let stopTimer: number | undefined;
     try {
       // 不指定格式，用瀏覽器自己的預設（Chrome 是 webm、Safari 是 mp4），伺服器都收。
       // 語音 64 kbps 就夠，手機網路上傳比較快。
@@ -124,9 +130,11 @@ export class AvatarListener {
       const finished = new Promise<Blob>((resolve, reject) => {
         recorder.ondataavailable = ({ data }) => { if (data?.size) chunks.push(data); };
         recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType }));
-        recorder.onerror = () => reject(new OpenVmanAvatarError(
+        const broken = () => reject(new OpenVmanAvatarError(
           "MICROPHONE_UNAVAILABLE", "錄音中斷了，請再試一次。",
         ));
+        recorder.onerror = broken;
+        turn.expire = () => { stopTimer = window.setTimeout(broken, STOP_TIMEOUT_MS); };
       });
       recorder.start();
       turn.recorder = recorder;
@@ -137,6 +145,7 @@ export class AvatarListener {
       throw error instanceof OpenVmanAvatarError ? error : microphoneError(error);
     } finally {
       window.clearTimeout(timer);
+      window.clearTimeout(stopTimer);
       // 先關麥克風再上傳：iPhone 開著麥克風時，回答的聲音會變小或從聽筒出來。
       release(stream);
     }

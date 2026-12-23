@@ -335,9 +335,19 @@ async function createInstance(
     get videoAwaitingGesture() {
       return runtime.videoAwaitingGesture;
     },
-    ask: (text) => reported("CHAT_FAILED", () => conversation.ask(text)),
-    greet: () => reported("CHAT_FAILED", () => conversation.greet()),
-    listen: (listenOptions) => reported("LISTEN_FAILED", () => {
+    ask: (text) => reported("CHAT_FAILED", () => {
+      // 要開口了就不再錄：麥克風會收到虛擬人自己的聲音，錄到的話也會切斷這次回答。
+      listener.cancel();
+      return conversation.ask(text);
+    }),
+    greet: () => reported("CHAT_FAILED", () => {
+      listener.cancel();
+      return conversation.greet();
+    }),
+    listen: (listenOptions) => reported("LISTEN_FAILED", async () => {
+      if (destroyed) {
+        throw new OpenVmanAvatarError("RUNTIME_DISPOSED", "The avatar has been destroyed.");
+      }
       conversation.interrupt();
       // 要在使用者的點擊裡先啟用喇叭：文字回來才 ask() 時已經不算使用者操作了。
       void audio.unlock();
@@ -393,9 +403,11 @@ async function createInstance(
       }
     },
     async playAudio(source) {
+      listener.cancel();
       await runAudio(() => audio.playAudio(source));
     },
     async pushPcm(chunk) {
+      listener.cancel();
       await runAudio(() => audio.pushPcm(chunk));
     },
     async rebuildAudio() {

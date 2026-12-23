@@ -219,7 +219,7 @@ for (const { charId, label } of characters) {
 - `avatar.cancelListening()` 丟掉這次錄音，`listen()` resolve 為空字串；`destroy()` 也會取消。
 - `avatar.listening` 從呼叫 `listen()` 起為 `true`，直到拿到文字或錯誤。
 - 錯誤的 `message` 是可以直接顯示的中文（`INVALID_OPTIONS` 除外，那是程式寫錯），同時會派送 `error` 事件。
-- 開始上傳前就關掉麥克風，不會在回答時還開著。
+- 開始上傳前就關掉麥克風。錄音中呼叫 `ask()`、`greet()`、`playAudio()` 或 `pushPcm()` 會取消錄音，不會在虛擬人講話時還開著。
 
 ### `await avatar.playAudio(source)`
 

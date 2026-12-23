@@ -350,3 +350,13 @@ test("a video iOS will not load before a tap is kept and handed to the original 
   assert.ok([...storage.files.keys()].some(key => key.includes("/01.webm?openvman-cache=v2")));
   assert.ok(requests.some(r => r.url.endsWith("combined_data.json.gz")));
 });
+
+test("v2 reports audio the microphone left interrupted instead of waiting forever", async () => {
+  const { sdk, engine } = page();
+  const avatar = await sdk.init(options);
+  engine.audioContext.state = "interrupted";
+  engine.prepare = () => new Promise(() => {});
+  await assert.rejects(avatar.pushPcm(Int16Array.of(1)), ({ code }) => code === "AUTOPLAY_BLOCKED");
+  engine.prepare = async () => { engine.audioContext.state = "running"; };
+  await avatar.pushPcm(Int16Array.of(1));
+});
