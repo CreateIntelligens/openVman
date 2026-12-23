@@ -5,7 +5,17 @@ x-shared: &shared
     - TZ=Asia/Taipei
   restart: unless-stopped
 
+# 兩個值相同就是不准用 swap。閒置的 worker 被換到機械硬碟後，下一個請求要等它搬回來：
+# 2026-12-23 量到 Brain 最輕的查詢從 3 毫秒變成 9.8～61.7 秒。上限只是啟用這個限制的必要條件，
+# 給得比實際用量（最多約 5 GB）大很多。
+x-no-swap: &no-swap
+  mem_limit: ${SERVICE_MEMORY_LIMIT:-24g}
+  memswap_limit: ${SERVICE_MEMORY_LIMIT:-24g}
+
 x-backend-runtime: &backend-runtime
+  <<: *no-swap
+  # 語音輸入的錄音暫存在 /dev/shm；Docker 預設只有 64 MB，同時二十幾段長錄音就會滿。
+  shm_size: 256m
   user: "${UID:-1000}:${GID:-1000}"
   image: "${OPENVMAN_IMAGE_PREFIX:-ghcr.io/createintelligens}/openvman-backend:${OPENVMAN_IMAGE_TAG:-latest}"
   labels:
@@ -38,7 +48,7 @@ x-backend-runtime: &backend-runtime
 
 services:
   api: &brain-runtime
-    <<: *shared
+    <<: [*shared, *no-swap]
     user: "${UID:-1000}:${GID:-1000}"
     build:
       context: ./brain/api
@@ -105,7 +115,7 @@ services:
         condition: service_healthy
 
   embedding:
-    <<: *shared
+    <<: [*shared, *no-swap]
     profiles: ["embedding"]
     build:
       context: ./brain/embedding

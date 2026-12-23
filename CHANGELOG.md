@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- **[2026-12-23]** **久沒人用之後的第一次對話或語音不再等很久**：Brain、backend 與 embedding 容器不再使用 swap（[`docker-compose.yml`](docker-compose.yml) 的 `SERVICE_MEMORY_LIMIT`，預設 24g）。之前閒置的 worker 會被系統換到機械硬碟，下一個請求要等它搬回來，最輕的查詢從 3 毫秒變成 9.8～61.7 秒。既有容器要重建才會套用，見[部署手冊](docs/operations/11_DEPLOYMENT.md)。
+- **[2026-12-23]** **官網試用的語音輸入不再偶爾等十幾秒才出字**：[解碼程式](backend/app/trial/speech.py)每 4 分鐘預熱一次，錄音暫存檔改放記憶體（backend 的 `shm_size` 加大到 256 MB，不夠時改用硬碟）。之前久沒用時光載入解碼程式就要 2～11 秒。`trial_speech` 紀錄多了 `prepare_seconds`，看得出時間是不是花在辨識之前（WEB-130）。
 - **[2026-12-23]** **[Avatar SDK](frontend/avatar-sdk/src/audio.ts) 在 iPhone 開過麥克風後會先嘗試恢復聲音**：音訊停在 iOS 的 `interrupted` 狀態時，之前直接回報 `AUTOPLAY_BLOCKED`；現在先恢復，等 1 秒仍不行才回報。尚未在 iPhone 實機驗證。
 - **[2026-12-23]** **iPhone 的語音輸入少漏字、不會卡住**：[Avatar SDK](frontend/avatar-sdk/src/listen.ts) 能錄 webm 就錄 webm，避開 iOS 26.0、26.1 錄 mp4 會漏掉後半段的問題；用過麥克風後，聲音若一直無法恢復，1 秒後回報而不再一直等。沒用過麥克風的嵌入頁行為不變。尚未在 iPhone 實機驗證。
 - **[2026-12-23]** **官網試用不再請訪客去找官方 LINE**：訪客專案的[保護規則](backend/app/trial/brain.py)補上只引導到文件寫到的聯絡方式；之前文件沒寫的題目，虛擬人會照通用範本提到不存在的官方 LINE。只影響之後建立的試用（WEB-130）。

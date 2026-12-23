@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -104,7 +107,7 @@ def test_the_file_name_does_not_matter(client, engine, webm):  # noqa: F811
 
 
 def test_nothing_is_kept_after_the_answer(client, engine, webm, tmp_path, monkeypatch):  # noqa: F811
-    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    monkeypatch.setattr(speech, "_MEMORY_DIR", str(tmp_path))
     key = _key(_create(client))
     assert _say(client, key, webm).status_code == 200
     engine.error = RuntimeError("boom")
@@ -272,3 +275,59 @@ def test_a_stuck_decoder_is_stopped(client, engine, webm, monkeypatch):  # noqa:
     monkeypatch.setattr(speech, "_TIMEOUT_SECONDS", 0)
     assert _code(_say(client, _key(_create(client)), webm)) == (503, "SPEECH_UNAVAILABLE")
     assert engine.calls == []
+
+
+def test_recordings_stay_off_the_disk(client, engine, webm, tmp_path, monkeypatch):  # noqa: F811
+    memory = tmp_path / "shm"
+    memory.mkdir()
+    monkeypatch.setattr(speech, "_MEMORY_DIR", str(memory))
+    key = _key(_create(client))
+    assert _say(client, key, webm).status_code == 200
+    assert engine.calls[-1].path.startswith(str(memory))
+
+    # 記憶體快滿時改用硬碟，不能讓語音跟著壞掉。
+    monkeypatch.setattr(speech, "_MEMORY_SPARE_BYTES", 1 << 62)
+    assert _say(client, key, webm).status_code == 200
+    assert not engine.calls[-1].path.startswith(str(memory))
+    monkeypatch.setattr(speech, "_MEMORY_SPARE_BYTES", 1)
+
+    # 沒有 /dev/shm 的環境退回一般暫存目錄，不能因此不能用。
+    monkeypatch.setattr(speech, "_MEMORY_DIR", str(tmp_path / "missing"))
+    assert _say(client, key, webm).status_code == 200
+    assert not engine.calls[-1].path.startswith(str(tmp_path / "missing"))
+
+
+def test_the_log_shows_the_time_spent_before_recognition(client, engine, webm, caplog):  # noqa: F811
+    with caplog.at_level(logging.INFO):
+        assert _say(client, _key(_create(client)), webm).status_code == 200
+    events = [json.loads(r.message) for r in caplog.records if '"trial_speech"' in r.message]
+    assert len(events) == 1 and 0 < events[0]["prepare_seconds"] < 30
+
+
+def test_the_decoder_is_kept_loaded_and_survives_a_failure(monkeypatch):
+    tries: list[str] = []
+    decoded: list[bytes] = []
+    decode = speech._decode
+
+    async def flaky(source, demuxer, seconds):
+        tries.append(demuxer)
+        if len(tries) == 1:
+            raise speech.TrialError("SPEECH_UNAVAILABLE")
+        pcm = await decode(source, demuxer, seconds)
+        decoded.append(pcm)
+        return pcm
+
+    monkeypatch.setattr(speech, "_decode", flaky)
+
+    async def run():
+        task = asyncio.create_task(speech.keep_decoder_loaded(0.01))
+        for _ in range(500):
+            if len(decoded) >= 2:
+                break
+            await asyncio.sleep(0.02)
+        assert not task.done()
+        task.cancel()
+
+    asyncio.run(run())
+    # 背景工作會吞掉例外，所以數成功解出聲音的次數，不能只數試了幾次。
+    assert len(decoded) >= 2 and all(decoded) and set(tries) == {"matroska"}

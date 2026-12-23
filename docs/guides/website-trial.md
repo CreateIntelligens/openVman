@@ -194,6 +194,8 @@ SDK 的錯誤代碼：
 | `TRIAL_SPEECH_DAILY_LIMIT` | `100` | 每把金鑰每天幾段語音輸入（臺灣時間）；`0` 只關語音輸入，對話照常 |
 | `TRIAL_SPEECH_MAX_SECONDS`、`TRIAL_SPEECH_MAX_BYTES` | `30`、`3145728` | 每段錄音的長度與大小 |
 
+出字變慢時看 backend 的 `trial_speech` 紀錄：`elapsed_seconds` 是辨識引擎的時間，`prepare_seconds` 是之前的收檔、解碼與查專案設定。語音輸入有開時，backend 每 4 分鐘預熱一次解碼程式。
+
 語音辨識的引擎不另外設定：用金鑰當下所屬專案的預設語音辨識引擎，專案沒指定就用部署的 `ASR_PROVIDER`，語言分流與詞表也照該專案。
 
 公司介紹專案由專人在後台的知識庫維護，跟一般專案一樣。人物素材要先存在，來源網域以外的頁面載不到金鑰能用的內容。

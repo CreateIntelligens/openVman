@@ -35,7 +35,9 @@ from app.providers.voice_catalog import _http as _voice_catalog_http
 from app.routes import admin as admin_routes
 from app.system_resources import sync_asr_engines, sync_system_resources
 from app.trial import brain as trial_brain
+from app.trial.service import is_configured as trial_configured
 from app.trial.service import stop_running as stop_trial_uploads
+from app.trial.speech import keep_decoder_loaded
 
 # 量事件迴圈延遲的間隔；門檻在設定裡（event_loop_lag_threshold_seconds）。
 LOOP_LAG_INTERVAL_SECONDS = 0.25
@@ -124,6 +126,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if lag_threshold > 0
         else None
     )
+    # 沒開試用或關掉語音的部署不用預熱。
+    speech_decoder = (
+        asyncio.create_task(keep_decoder_loaded(), name="trial-speech-decoder")
+        if getattr(cfg, "trial_speech_daily_limit", 0) > 0 and trial_configured(cfg)
+        else None
+    )
     logger.info("backend startup complete")
     try:
         yield
@@ -134,6 +142,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             upstream_probe.cancel()
         if loop_lag:
             loop_lag.cancel()
+        if speech_decoder:
+            speech_decoder.cancel()
         if a2a_daemon:
             await a2a_daemon.stop()
         # 還在處理的試用文件先標成失敗，訪客才能馬上重傳；要在關資料庫之前。

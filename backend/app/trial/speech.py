@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import shutil
 import signal
+import tempfile
 import wave
 from array import array
 from contextlib import suppress
@@ -33,6 +35,36 @@ _SILENT_PEAK = 100
 _DECODERS = "opus,libopus,vorbis,aac,pcm_s16le,pcm_s24le,pcm_f32le"
 # 每個 process 同時最多解兩段，不跟正式客戶搶 CPU。
 _slots = asyncio.Semaphore(2)
+# 錄音只放記憶體：正式站是機械硬碟，忙的時候光刪一個暫存檔就量到 1.3 秒。
+_MEMORY_DIR = "/dev/shm"
+# 剩不到這麼多就改用硬碟：錄音加解出來的聲音最多約 4 MB，要留給同時進來的幾段。
+_MEMORY_SPARE_BYTES = 32 * 1024 * 1024
+# ffmpeg 要載入兩百多個檔案，久沒用會被系統清出記憶體，下一位訪客得等硬碟重讀（量到 2～11 秒）。
+KEEP_LOADED_SECONDS = 240.0
+
+
+def scratch() -> tempfile.TemporaryDirectory[str]:
+    """A folder for one recording, in memory when /dev/shm has room for it."""
+    usable = (
+        os.access(_MEMORY_DIR, os.W_OK)
+        and shutil.disk_usage(_MEMORY_DIR).free >= _MEMORY_SPARE_BYTES
+    )
+    return tempfile.TemporaryDirectory(
+        prefix="trial-speech-", dir=_MEMORY_DIR if usable else None,
+    )
+
+
+async def keep_decoder_loaded(interval: float = KEEP_LOADED_SECONDS) -> None:
+    """Decode a short clip now and then so a visitor never waits for ffmpeg to load."""
+    # 跟瀏覽器錄的一樣是 webm／Opus，走到的解碼程式才會相同。
+    sample = Path(__file__).with_name("warm_up.webm").read_bytes()
+    while True:
+        try:
+            with scratch() as folder:
+                await write_clip(sample, Path(folder), max_seconds=1)
+        except Exception as exc:  # noqa: BLE001 - 只是預熱，失敗就等下一輪
+            logger.warning("trial_speech_warm_up_failed error=%s", type(exc).__name__)
+        await asyncio.sleep(interval)
 
 
 def _container(content: bytes) -> str:
