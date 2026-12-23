@@ -19,27 +19,14 @@ const softPositive = (value, knee) => {
   return knee * (x > 30 ? x : Math.log1p(Math.exp(x)));
 };
 
-// The retained audio model settles here on digital silence, and that is its
-// closed mouth; the all-zero vector is a parted one. Poses are measured from here.
-export const LATENT_REST = Object.freeze([-4.172, -2.566, -4.243, -2.737, 1.528, -3.051]);
-// Gains per latent start from calibrate-mouth-latents.py, which fits authored viseme
-// poses over labelled speech. Two edits were then made by eye on the reference page:
-// every gap gain (c0..c2 raised unevenly, c3..c5 moved off zero) and round's c4
-// (-0.0881 to -0.05). The rest is the fit rounded to four places. No displacement
-// data is regressed; PROVENANCE records the values and what this does not establish.
-const DECODE = Object.freeze({
-  gap: [0.0068, 0.0095, 0.0145, -0.002, -0.003, -0.003],
-  jaw: [0.0043, 0.0045, -0.0063, 0.0052, 0.0048, 0.0029],
-  round: [-0.0087, 0.0436, -0.0458, -0.0105, -0.05, -0.0114],
-});
+// What the mouth model sends while it is speaking with the lips shut: six zero controls and
+// the speaking flag. All zeros is the controller's stop: the video's own mouth, untouched.
+export const LATENT_REST = Object.freeze([0, 0, 0, 0, 0, 0, 1]);
+const SPEAKING = 6;
 // Lips stay sealed until the decoded gap clears this margin, which is why a mouth
 // can stay shut while the other channels keep moving around rest.
 const SEAL_MARGIN = 0.03;
 const SEAL_KNEE = 0.006;
-// The rest anchor fades out over this latent magnitude so that the controller's
-// all-zero stop sentinel stays the source video. Real speech rarely comes this close
-// to zero, and when it does the fade only closes the mouth slightly.
-const ANCHOR_BLEND = 1;
 const ROUND_GAIN = 2;
 const MAX_GAP = 0.26;
 const MAX_CLOSURE = 0.07;
@@ -62,14 +49,14 @@ const OPENING_SCALE = [0.55, 1.15];
 const LOWER_TEETH_SHOWING = [0.03, 0.14];
 const LOWER_TEETH_SHARE = [0.7, 0.48];
 // How far the upper row comes down on a wide opening, in mouth widths, and the decoded
-// opening from which it starts to (an 'e' is about 0.08, an 'a' 0.25).
+// opening from which it starts to (an "a" is about 0.1).
 const UPPER_TEETH_SHOWING = 0.03;
-const UPPER_TEETH_FROM = 0.12;
-// How each latent moves the lips, in mouth widths per unit of latent, so the mouth moves
-// the way the original engine's does. Measured on the original over the sample video
-// and fitted as curves symmetric across the mouth, with s from -1 at one corner to 1 at
-// the other: [y0, y2, y4, x1, x3] for y = y0 + y2·s² + y4·s⁴ (down positive) and
-// x = x1·s + x3·s³. Fitting and its residual are in avatar-renderer-next/PROVENANCE.md.
+const UPPER_TEETH_FROM = 0.082;
+// Six controls and what each does to the lips, per unit, in mouth widths: the six directions
+// that explain most (98%) of the lip movement tracked in our own talking videos, found by
+// principal components over four speakers. Each line is a curve symmetric across the mouth,
+// with s from -1 at one corner to 1 at the other: [y0, y2, y4, x1, x3] for
+// y = y0 + y2·s² + y4·s⁴ (down positive) and x = x1·s + x3·s³.
 const LATENT_REACH = 32;
 const CORNER_REACH = 0.05;
 const CORNER_TAPER = 0.8;
@@ -109,31 +96,43 @@ const LIP_OVERLAP = 0.02;
 // adds no such sag to the video's own lip line.
 const UPPER_LIP_BEND = [0.4, 0.8];
 const LIP_FIELD = Object.freeze({
-  upper: [[-0.00037, -0.00455, 0.00485, 0.00004, 0.00018], [-0.00002, 0.00645, -0.00079, -0.00178, -0.00027],
-    [-0.01251, 0.00797, 0.00284, 0.0026, 0.00035], [0.00692, -0.01248, 0.00762, -0.00085, -0.00027],
-    [0.00802, -0.00425, -0.00344, 0.00374, -0.00015], [0.00563, -0.01404, 0.00755, -0.00217, 0.00106]],
-  lower: [[0.00428, -0.00053, -0.00118, -0.00055, 0.00034], [0.00748, -0.0015, 0.00059, -0.00094, -0.00004],
-    [0.00779, -0.00513, 0.00038, 0.00299, 0.00036], [0.00218, 0.00065, -0.00035, -0.00247, 0.00102],
-    [0.00189, 0.00236, -0.00439, 0.00764, -0.0032], [0.00528, -0.00117, -0.00208, -0.0016, 0.0006]],
-  outerUpper: [[-0.00118, 0.00109, 0.00049, 0.00058, -0.00035], [0.00113, 0.00354, 0.00146, -0.00097, -0.00131],
-    [-0.00925, 0.00792, 0.00111, 0.00387, -0.00084], [0.00464, -0.00813, 0.0061, -0.00228, 0.00121],
-    [0.00502, -0.0016, -0.00377, 0.00194, 0.00221], [0.00201, -0.00415, 0.00211, -0.00182, 0.00123]],
-  outerLower: [[0.00453, 0.00027, -0.00288, -0.00004, 0.0002], [0.00761, -0.00071, -0.00077, 0.00013, -0.00183],
-    [0.00708, -0.00202, -0.00314, 0.00574, -0.00211], [0.00239, 0.00036, 0.00036, -0.00222, 0.00117],
-    [0.00545, -0.0066, 0.0006, 0.00532, -0.00127], [0.00374, -0.00201, -0.00073, -0.00145, 0.00135]],
+  upper: [[-0.00525, 0.00127, 0.00425, 0.00904, -0.00311], [-0.00119, -0.00013, 0.00124, 0.00839, 0.00025],
+    [-0.00388, 0.0035, 0.00071, -0.00526, -0.00056], [-0.00407, 0.00442, -0.0002, 0.00037, 0.00035],
+    [-0.00029, -0.0001, 0.00041, 0.00032, -0.00001], [-0.00068, 0.00037, 0.00054, 0.00032, 0.00093]],
+  lower: [[0.01788, -0.01691, -0.00124, 0.00739, -0.00189], [-0.00035, 0.00448, -0.00404, 0.00736, 0.00128],
+    [0.00284, -0.00395, 0.00079, -0.0052, -0.00063], [-0.00175, 0.00064, 0.00096, 0.00046, 0.00029],
+    [0.00074, 0.00083, -0.00159, -0.00051, 0.00082], [-0.0006, -0.00301, 0.00338, 0.00068, 0.00065]],
+  outerUpper: [[-0.00255, -0.00221, 0.00464, 0.01077, -0.00358], [0.00112, -0.0023, 0.00122, 0.00444, 0.00374],
+    [-0.00145, 0.00031, 0.00118, -0.00333, -0.00229], [-0.0036, 0.00309, 0.00079, 0.0013, -0.00022],
+    [0.00005, 0.00006, 0.00007, -0.00182, 0.00167], [0.00164, -0.00185, 0.0002, -0.00103, 0.00216]],
+  outerLower: [[0.01871, -0.01159, -0.00713, 0.01146, -0.00488], [-0.00329, 0.00882, -0.00524, 0.00016, 0.00804],
+    [-0.00004, 0.00181, -0.00201, -0.00318, -0.00265], [-0.00097, 0.00136, -0.00028, 0.00092, 0.00004],
+    [0.00142, 0.00242, -0.00375, -0.003, 0.00283], [-0.00037, -0.0016, 0.0016, -0.00016, 0.00137]],
 });
+// The channels that pose teeth, jaw and seal are read off the same table: how far each
+// control parts the lips, drops the chin and draws the corners in.
+const DECODE = Object.freeze({
+  open: LIP_FIELD.lower.map((row, k) => row[0] - LIP_FIELD.upper[k][0]),
+  jaw: LIP_FIELD.outerLower.map(row => row[0] * 0.5),
+  round: LIP_FIELD.outerUpper.map((row, k) => -4 * (row[3] + row[4] + LIP_FIELD.outerLower[k][3] + LIP_FIELD.outerLower[k][4])),
+});
+const GAP_SHARE = 0.8;
+// People rated the model's own openings a little small. Only a mouth already open is opened
+// further: scaling everything also parted the lips on m, b and p.
+const OPENING_GAIN = 1.3;
+const OPENING_GAIN_FROM = [0.02, 0.07];
 
 /** Signed anatomy for one latent vector, in mouth widths (round is -1..1 after gain). */
 export function decodeMouthPose(coefficients) {
-  const magnitude = Math.hypot(coefficients[0], coefficients[1], coefficients[2],
-    coefficients[3], coefficients[4], coefficients[5]);
-  const anchor = smooth(magnitude / ANCHOR_BLEND);
-  const channel = gains => gains.reduce((sum, gain, index) =>
-    sum + gain * (coefficients[index] - anchor * LATENT_REST[index]), 0);
-  const gap = channel(DECODE.gap), jaw = channel(DECODE.jaw);
-  const latent = Array.from({ length: 6 }, (_, index) => coefficients[index] - anchor * LATENT_REST[index]);
+  const channel = (gains, latent) => gains.reduce((sum, gain, k) => sum + gain * latent[k], 0);
   // speaking: 1 in speech, 0 at the all-zero stop sentinel; eased like the rest.
-  return { gap, jaw, round: channel(DECODE.round), dentalGap: gap, dentalJaw: jaw, speaking: anchor, latent };
+  const speaking = smooth(coefficients[SPEAKING] ?? 0);
+  const raw = Array.from({ length: 6 }, (_, k) => coefficients[k]);
+  const [from, to] = OPENING_GAIN_FROM;
+  const gain = 1 + (OPENING_GAIN - 1) * smooth((channel(DECODE.open, raw) - from) / (to - from));
+  const latent = raw.map(value => value * gain);
+  const gap = GAP_SHARE * channel(DECODE.open, latent), jaw = channel(DECODE.jaw, latent);
+  return { gap, jaw, round: channel(DECODE.round, latent), dentalGap: gap, dentalJaw: jaw, speaking, latent };
 }
 
 // The jaw and rounding carry more mass than the lips. Closing is deliberately no
