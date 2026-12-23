@@ -21,7 +21,9 @@ logger = logging.getLogger("backend.trial")
 
 _SAMPLE_RATE = 16_000
 _BYTES_PER_SECOND = _SAMPLE_RATE * 2
-_TIMEOUT_SECONDS = 15
+# 惡意檔案由 CPU 時間擋；等待時間放寬，容器剛重啟而硬碟又忙時，光載入 ffmpeg 就要十幾秒。
+_CPU_SECONDS = 10
+_TIMEOUT_SECONDS = 30
 # 頁面到時間才按停，計時器會晚一點；多錄的這點不算超過。
 _GRACE_SECONDS = 2
 _MIN_SECONDS = 0.3
@@ -68,7 +70,7 @@ async def write_clip(content: bytes, folder: Path, *, max_seconds: int) -> tuple
 async def _decode(source: Path, demuxer: str, seconds: int) -> bytes:
     async with _slots:
         process = await asyncio.create_subprocess_exec(
-            "prlimit", "--as=1073741824", f"--cpu={_TIMEOUT_SECONDS}", "--core=0",
+            "prlimit", "--as=1073741824", f"--cpu={_CPU_SECONDS}", "--core=0",
             "ffmpeg", "-nostdin", "-loglevel", "quiet", "-threads", "1",
             "-protocol_whitelist", "file", "-codec_whitelist", _DECODERS,
             "-f", demuxer, "-i", str(source),
@@ -84,7 +86,9 @@ async def _decode(source: Path, demuxer: str, seconds: int) -> bytes:
         try:
             pcm, _ = await asyncio.wait_for(process.communicate(), _TIMEOUT_SECONDS)
         except TimeoutError as exc:
-            raise TrialError("UNSUPPORTED_AUDIO") from exc
+            # 主機太忙，不是錄音的問題。
+            logger.warning("trial_speech_decode_timeout container=%s", demuxer)
+            raise TrialError("SPEECH_UNAVAILABLE") from exc
         finally:
             if process.returncode is None:
                 with suppress(ProcessLookupError):

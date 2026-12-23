@@ -270,4 +270,5 @@ def test_preflight_covers_the_speech_route(client):  # noqa: F811
 
 def test_a_stuck_decoder_is_stopped(client, engine, webm, monkeypatch):  # noqa: F811
     monkeypatch.setattr(speech, "_TIMEOUT_SECONDS", 0)
-    assert _code(_say(client, _key(_create(client)), webm)) == (415, "UNSUPPORTED_AUDIO")
+    assert _code(_say(client, _key(_create(client)), webm)) == (503, "SPEECH_UNAVAILABLE")
+    assert engine.calls == []
