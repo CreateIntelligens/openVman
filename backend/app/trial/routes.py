@@ -10,10 +10,10 @@ import asyncio
 import hmac
 import json
 import logging
-import tempfile
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from pathlib import Path
+from time import monotonic
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, UploadFile
@@ -49,7 +49,7 @@ from .errors import (
     error_message,
 )
 from .repository import TrialSession, upload_refusal
-from .speech import write_clip
+from .speech import scratch, write_clip
 
 logger = logging.getLogger("backend.trial")
 # 用 upstream_attempt 的 logger：backend 的 root logger 沒有 handler，INFO 會被丟掉。
@@ -336,14 +336,17 @@ async def transcribe_speech(
     cfg = runtime.config
     if cfg.trial_speech_daily_limit <= 0:
         raise TrialError("SPEECH_UNAVAILABLE", "目前沒有開放語音輸入，請改用打字。")
+    started = monotonic()
     _, content = await _read_file(request, cfg.trial_speech_max_bytes)
-    with tempfile.TemporaryDirectory(prefix="trial-speech-") as folder:
+    with scratch() as folder:
         clip, seconds = await write_clip(
             content, Path(folder), max_seconds=cfg.trial_speech_max_seconds,
         )
         # 讀不出來或沒聲音的不算次數；從這裡開始才會用到（可能計費的）辨識引擎。
         await asyncio.to_thread(_count_speech, trial, cfg.trial_speech_daily_limit)
-        return SpeechText(text=await _recognize(runtime, current, trial, clip, seconds))
+        return SpeechText(text=await _recognize(
+            runtime, current, trial, clip, seconds, started,
+        ))
 
 
 def _count_speech(trial: TrialSession, limit: int) -> None:
@@ -367,6 +370,7 @@ def _asr_scope(
 
 async def _recognize(
     runtime: AuthRuntime, current: CurrentAccount, trial: TrialSession, clip: Path, seconds: float,
+    started: float,
 ) -> str:
     # 逾時與用量照這個秒數算。
     set_clip_seconds(seconds)
@@ -391,6 +395,8 @@ async def _recognize(
         "provider": result["provider"],
         "audio_seconds": round(seconds, 1),
         "elapsed_seconds": result["elapsed_seconds"],
+        # 收檔、解碼與查專案設定的時間：變慢時看得出不是辨識引擎。
+        "prepare_seconds": round(monotonic() - started - result["elapsed_seconds"], 2),
         "chars": len(result["text"]),
     }))
     # 引擎全掛時 text 是「（音訊轉錄失敗）」，不能當成訪客說的話；provider 空的才看得出來。
