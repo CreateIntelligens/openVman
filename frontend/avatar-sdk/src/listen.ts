@@ -103,15 +103,17 @@ export class AvatarListener {
     const opening = navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     });
-    // 取消之後使用者才按「允許」：麥克風一打開就要關掉，不然錄音燈會一直亮著。
-    opening.then((stream) => { if (this.turn !== turn) release(stream); }, () => {});
     let stream: MediaStream | null;
     try {
       stream = await Promise.race([opening, turn.cancelled]);
     } catch (error) {
       throw microphoneError(error);
     }
-    if (!stream || this.turn !== turn) return null;
+    if (!stream || this.turn !== turn) {
+      // 取消之後使用者才按「允許」：麥克風一打開就要關掉，不然錄音燈會一直亮著。
+      opening.then(release, () => {});
+      return null;
+    }
 
     let timer: number | undefined;
     try {

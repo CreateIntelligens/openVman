@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.auth.embed import get_rate_limiter
+from app.auth.embed import RedisDailyCounter, get_rate_limiter
 from app.auth.runtime import get_auth_runtime
 from app.gateway import ingestion_audio
 from app.routes import asr
-from app.trial import speech
+from app.trial import routes, speech
 from tests.trial.test_trial import (  # noqa: F401 - fixtures
     _DEFAULT,
     _SITE,
@@ -195,10 +195,22 @@ def test_daily_limit_counts_only_what_was_recognized(start, engine, webm):  # no
     refused = _say(client, key, webm)
     assert _code(refused) == (429, "SPEECH_LIMIT_REACHED")
     assert int(refused.headers["retry-after"]) > 0
+    assert refused.headers["access-control-expose-headers"] == "Retry-After"
     assert len(engine.calls) == 2
     # 別人的次數與自己的對話次數都不受影響。
     assert _say(client, other, webm).status_code == 200
     assert _chat(client, key).status_code == 200
+
+
+def test_a_broken_counter_never_logs_the_key(client, engine, webm, monkeypatch, caplog):  # noqa: F811
+    class Redis:
+        def eval(self, *_args):
+            raise TimeoutError
+
+    monkeypatch.setattr(routes, "get_daily_counter", lambda: RedisDailyCounter(Redis()))
+    key = _key(_create(client))
+    assert _say(client, key, webm).status_code == 200
+    assert "redis_failed" in caplog.text and key["X-Embed-Key"] not in caplog.text
 
 
 def test_per_minute_limit(client, engine):  # noqa: F811

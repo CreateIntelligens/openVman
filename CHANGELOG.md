@@ -9,6 +9,7 @@
 ### Fixed
 
 - **[2026-12-23]** **[Avatar SDK](frontend/avatar-sdk/src/audio.ts) 在 iPhone 開過麥克風後會先嘗試恢復聲音**：音訊停在 iOS 的 `interrupted` 狀態時，之前直接回報 `AUTOPLAY_BLOCKED`；現在先恢復，等 1 秒仍不行才回報。尚未在 iPhone 實機驗證。
+- **[2026-12-23]** **嵌入頁讀得到 429 要等幾秒**：用前台金鑰的跨站回應加上 `Access-Control-Expose-Headers: Retry-After`，之前瀏覽器會把這個標頭藏起來，SDK 的 `retryAfterSeconds` 一直是空的。
 
 ## [2026-12-22]
 

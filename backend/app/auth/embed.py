@@ -428,6 +428,8 @@ def cors_headers(origin: str) -> dict[str, str]:
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Headers": _ALLOWED_HEADERS_HEADER,
         "Access-Control-Allow-Methods": _ALLOWED_METHODS_HEADER,
+        # 沒公開的話跨站頁面讀不到 429 要等幾秒。
+        "Access-Control-Expose-Headers": "Retry-After",
         "Vary": "Origin",
     }
 

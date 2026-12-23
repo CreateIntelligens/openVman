@@ -1269,6 +1269,22 @@ test("letting go before the microphone opens cancels and never leaves it on", as
   assert.ok(!page.requests.some(({ url }) => String(url).endsWith("/speech")));
 });
 
+test("cancelling in the same moment the microphone opens still turns it off", async () => {
+  // 差幾個 microtask 都要關得掉，逐一試過。
+  for (let delay = 0; delay < 8; delay += 1) {
+    const microphone = createMicrophone({ held: true });
+    const { avatar } = await listeningAvatar({ microphone });
+    const heard = avatar.listen();
+    await flush();
+    microphone.allow();
+    for (let step = 0; step < delay; step += 1) await null;
+    avatar.cancelListening();
+    assert.equal(await heard, "");
+    await flush();
+    assert.deepEqual(microphone.tracks.map(({ live }) => live), [false], `delay ${delay}`);
+  }
+});
+
 test("cancelling while recording or uploading drops the turn", async () => {
   const microphone = createMicrophone();
   let signal;

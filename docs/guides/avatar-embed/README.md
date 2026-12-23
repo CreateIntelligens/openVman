@@ -218,7 +218,7 @@ for (const { charId, label } of characters) {
 - `avatar.stopListening()` 結束錄音並送出，`listen()` 隨後 resolve 為文字；超過 `maxSeconds`（預設 30，最多 120）會自動結束。使用者還沒允許麥克風就呼叫等於取消。
 - `avatar.cancelListening()` 丟掉這次錄音，`listen()` resolve 為空字串；`destroy()` 也會取消。
 - `avatar.listening` 從呼叫 `listen()` 起為 `true`，直到拿到文字或錯誤。
-- 錯誤的 `message` 是可以直接顯示的中文，同時會派送 `error` 事件。
+- 錯誤的 `message` 是可以直接顯示的中文（`INVALID_OPTIONS` 除外，那是程式寫錯），同時會派送 `error` 事件。
 - 開始上傳前就關掉麥克風，不會在回答時還開著。
 
 ### `await avatar.playAudio(source)`

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import tempfile
 from collections.abc import Awaitable, Callable
@@ -28,7 +29,7 @@ from app.auth.client_ip import client_ip, rate_limit_ip
 from app.auth.dependencies import CurrentAccount, get_current_account, require_admin
 from app.auth.embed import get_daily_counter, seconds_until_next_taipei_day
 from app.auth.embed_keys_repository import TAIPEI_TZ, taipei_day
-from app.auth.models import ResourceType
+from app.auth.models import ProjectPolicyRecord, ResourceType
 from app.auth.resources import resolve_admin_scope
 from app.auth.runtime import AuthRuntime, get_auth_runtime
 from app.auth.settings_repository import TRIAL_CLOSED, TRIAL_OPEN, TRIAL_OPEN_KEY
@@ -51,6 +52,8 @@ from .repository import TrialSession, upload_refusal
 from .speech import write_clip
 
 logger = logging.getLogger("backend.trial")
+# 用 upstream_attempt 的 logger：backend 的 root logger 沒有 handler，INFO 會被丟掉。
+_usage_logger = logging.getLogger("upstream_attempt")
 _NO_STORE = {"Cache-Control": "no-store"}
 _CREATE_BODY_MAX_BYTES = 16 * 1024
 
@@ -345,13 +348,21 @@ async def transcribe_speech(
 
 def _count_speech(trial: TrialSession, limit: int) -> None:
     # 計數只在 Redis，掉了從 0 重算：總量還有每分鐘上限、到期時間與每日試用數擋著。
+    # 用試用編號不用金鑰：計數器出錯時會把這個值寫進記錄檔。
     used = get_daily_counter().count_use(
-        f"{trial.key_id}:speech", taipei_day(service.now_utc()), lambda: 0,
+        f"{trial.id}:speech", taipei_day(service.now_utc()), lambda: 0,
     )
     if used > limit:
         raise TrialError(
             "SPEECH_LIMIT_REACHED", retry_after=seconds_until_next_taipei_day(),
         )
+
+
+def _asr_scope(
+    runtime: AuthRuntime, current: CurrentAccount,
+) -> tuple[ProjectPolicyRecord | None, voice_policy.BatchAsrScope]:
+    _, policy = voice_policy.request_policy(runtime, current, "")
+    return policy, voice_policy.batch_asr_scope(runtime, current.user, policy, embed=True)
 
 
 async def _recognize(
@@ -360,8 +371,7 @@ async def _recognize(
     # 逾時與用量照這個秒數算。
     set_clip_seconds(seconds)
     try:
-        _, policy = voice_policy.request_policy(runtime, current, "")
-        scope = voice_policy.batch_asr_scope(runtime, current.user, policy, embed=True)
+        policy, scope = await asyncio.to_thread(_asr_scope, runtime, current)
         result = await transcribe_routed(
             current, str(clip),
             project_id="",
@@ -375,11 +385,14 @@ async def _recognize(
     except Exception as exc:
         logger.warning("trial_speech_failed trial_id=%s error=%s", trial.id, type(exc).__name__)
         raise TrialError("SPEECH_UNAVAILABLE") from exc
-    logger.info(
-        "trial_speech trial_id=%s provider=%s seconds=%.1f elapsed=%s chars=%d",
-        trial.id, result["provider"] or "-", seconds, result["elapsed_seconds"],
-        len(result["text"]),
-    )
+    _usage_logger.info(json.dumps({
+        "event": "trial_speech",
+        "trial_id": trial.id,
+        "provider": result["provider"],
+        "audio_seconds": round(seconds, 1),
+        "elapsed_seconds": result["elapsed_seconds"],
+        "chars": len(result["text"]),
+    }))
     # 引擎全掛時 text 是「（音訊轉錄失敗）」，不能當成訪客說的話；provider 空的才看得出來。
     if not result["provider"]:
         raise TrialError("SPEECH_UNAVAILABLE")
