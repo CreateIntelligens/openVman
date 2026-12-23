@@ -4,7 +4,8 @@ import { loadAvatarAssets, selectAvatarAssets } from "./avatarAssets";
 import { AvatarConversation } from "./chat";
 import { createAvatarDom, removeAvatarDom } from "./dom";
 import { EngineRuntime } from "./engineRuntime";
-import { OpenVmanAvatarError } from "./errors";
+import { OpenVmanAvatarError, type OpenVmanAvatarErrorCode } from "./errors";
+import { AvatarListener } from "./listen";
 import { AvatarRuntime } from "./runtime";
 import type {
   OpenVmanAvatarCharacter,
@@ -296,6 +297,34 @@ async function createInstance(
     untilIdle: () => audio.untilIdle(),
   });
 
+  const listener = new AvatarListener(
+    resourceBaseUrl, options.embedKey, (state) => emit("listening", { state, type: "listening" }),
+  );
+
+  const reported = async <T>(
+    fallback: OpenVmanAvatarErrorCode, operation: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await operation();
+    } catch (error) {
+      const publicError = error instanceof OpenVmanAvatarError
+        ? error
+        : new OpenVmanAvatarError(
+          fallback,
+          error instanceof Error ? error.message : String(error),
+        );
+      emit("error", {
+        code: publicError.code,
+        message: publicError.message,
+        ...(publicError.retryAfterSeconds === undefined
+          ? {}
+          : { retryAfterSeconds: publicError.retryAfterSeconds }),
+        type: "error",
+      });
+      throw publicError;
+    }
+  };
+
   const videoBlockedEvent = {
     code: "AUTOPLAY_BLOCKED",
     message: "The character video starts after a tap or key press on the page.",
@@ -306,52 +335,29 @@ async function createInstance(
     get videoAwaitingGesture() {
       return runtime.videoAwaitingGesture;
     },
-    async ask(text) {
-      try {
-        return await conversation.ask(text);
-      } catch (error) {
-        const publicError = error instanceof OpenVmanAvatarError
-          ? error
-          : new OpenVmanAvatarError(
-            "CHAT_FAILED",
-            error instanceof Error ? error.message : String(error),
-          );
-        emit("error", {
-          code: publicError.code,
-          message: publicError.message,
-          ...(publicError.retryAfterSeconds === undefined
-            ? {}
-            : { retryAfterSeconds: publicError.retryAfterSeconds }),
-          type: "error",
-        });
-        throw publicError;
-      }
+    ask: (text) => reported("CHAT_FAILED", () => conversation.ask(text)),
+    greet: () => reported("CHAT_FAILED", () => conversation.greet()),
+    listen: (listenOptions) => reported("LISTEN_FAILED", () => {
+      conversation.interrupt();
+      // 要在使用者的點擊裡先啟用喇叭：文字回來才 ask() 時已經不算使用者操作了。
+      void audio.unlock();
+      return listener.listen(listenOptions);
+    }),
+    get listening() {
+      return listener.active;
     },
-    async greet() {
-      try {
-        await conversation.greet();
-      } catch (error) {
-        const publicError = error instanceof OpenVmanAvatarError
-          ? error
-          : new OpenVmanAvatarError(
-            "CHAT_FAILED",
-            error instanceof Error ? error.message : String(error),
-          );
-        emit("error", {
-          code: publicError.code,
-          message: publicError.message,
-          ...(publicError.retryAfterSeconds === undefined
-            ? {}
-            : { retryAfterSeconds: publicError.retryAfterSeconds }),
-          type: "error",
-        });
-        throw publicError;
-      }
+    stopListening() {
+      void audio.unlock();
+      listener.stop();
+    },
+    cancelListening() {
+      listener.cancel();
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
       runtimeDisposed = true;
+      listener.cancel();
       conversation.interrupt();
       audio.destroy();
       stopWatchingGl();

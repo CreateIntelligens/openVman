@@ -8,7 +8,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import get_tts_config
-from app.trial.errors import DOCUMENT_PATH, TrialError
+from app.trial.errors import DOCUMENT_PATH, SPEECH_PATH, TrialError, is_trial_path
 
 # 這兩個路由只收專案名稱或專案 ID；FastAPI 解析型別化 body 前會先把整份讀進來，
 # 不先限制的話，一個超大的請求要等全部讀完才會被擋。
@@ -21,10 +21,15 @@ def _trial_document_limit() -> int:
     return get_tts_config().trial_upload_max_bytes + _MULTIPART_OVERHEAD_BYTES
 
 
+def _trial_speech_limit() -> int:
+    return get_tts_config().trial_speech_max_bytes + _MULTIPART_OVERHEAD_BYTES
+
+
 _LIMITED: dict[tuple[str, str], Callable[[], int]] = {
     ("POST", "/api/v1/projects"): lambda: PROJECT_BODY_MAX_BYTES,
     ("DELETE", "/api/v1/projects"): lambda: PROJECT_BODY_MAX_BYTES,
     ("POST", DOCUMENT_PATH): _trial_document_limit,
+    ("POST", SPEECH_PATH): _trial_speech_limit,
 }
 
 
@@ -73,7 +78,7 @@ class ProjectBodyLimitMiddleware:
 
 async def _too_large(scope: Scope, receive: Receive, send: Send) -> None:
     content = {"detail": "request body too large"}
-    if scope["path"] == DOCUMENT_PATH:
+    if is_trial_path(scope["path"]):
         content = TrialError("FILE_TOO_LARGE").body()
     response = JSONResponse(status_code=413, content=content)
     await response(scope, receive, send)

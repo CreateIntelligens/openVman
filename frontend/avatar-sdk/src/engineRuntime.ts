@@ -164,6 +164,11 @@ export class EngineRuntime {
     }
   }
 
+  /** Starts the engine's clock inside a user gesture; playback reports its own errors. */
+  async unlock(): Promise<void> {
+    if (!this.destroyed) await this.engine.prepare().catch(() => {});
+  }
+
   untilIdle(): Promise<void> {
     window.clearTimeout(this.idleTimer);
     if (this.streaming) {

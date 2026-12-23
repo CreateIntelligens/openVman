@@ -13,7 +13,7 @@
 訪客填表 → 官網伺服器：驗 CAPTCHA
         → POST /api/v1/trials（帶服務密鑰）：判斷是否用過、建專案、發金鑰
         → 官網伺服器：寫聯絡名單，把金鑰交給瀏覽器
-瀏覽器  → SDK 用金鑰對話，回答公司介紹
+瀏覽器  → SDK 用金鑰對話，回答公司介紹；用打的或按麥克風用講的
 上傳    → POST /api/v1/trial/document → 每 3 秒查 GET /api/v1/trial
 處理好  → 同一把金鑰，回答只依文件；是一段新對話，不記得上傳前聊過什麼
 到期    → 金鑰失效，專案留給專人刪除
@@ -37,7 +37,8 @@ CAPTCHA 與聯絡名單由官網伺服器負責。openVman 不存姓名，Email 
   "embed_key": "ovk_…", "character_id": "local_04",
   "state": "default", "expires_at": "2026-12-25T15:00:00+08:00",
   "upload": { "allowed": true, "max_bytes": 2097152,
-              "extensions": [".doc", ".docx", ".md"] } }
+              "extensions": [".doc", ".docx", ".md"] },
+  "speech": { "enabled": true, "max_seconds": 30 } }
 ```
 
 - 同一人的判斷：Email 不分大小寫；電話統一格式後比對（`+886 912-345-678` 與 `0912345678` 相同）。兩者都相同是同一人；只有一個相同就擋下。
@@ -63,9 +64,48 @@ await avatar.ask("你們有哪些服務？");
 - `init()` 完成後先看 `avatar.videoAwaitingGesture`：為 `true` 時要顯示「點一下開始」。有些 iPhone 設定不准影片自己載入，沒有提示的話訪客只會看到空白，見 [SDK 指南](avatar-embed/README.md)。
 - SDK 把 401 與 403 都報成 `UNAUTHORIZED`。收到時再查一次試用狀態，回 410 就是到期。
 
+## 語音輸入（按我說話）
+
+按一下開始錄，再按一下（或到 30 秒）送出，拿到文字後照打字的流程送進對話。錄音、麥克風權限與各瀏覽器的格式都由 SDK 處理：
+
+```js
+micButton.addEventListener("click", async () => {
+  if (avatar.listening) return avatar.stopListening();
+  try {
+    const text = await avatar.listen({ maxSeconds: trial.speech.max_seconds });
+    if (text) await sendMessage(text); // 跟打字送出同一個函式，裡面呼叫 avatar.ask(text)
+  } catch (error) {
+    showNotice(error.message); // listen() 的錯誤訊息是可以直接顯示的中文
+  }
+});
+avatar.on("listening", ({ state }) => setMicButton(state)); // recording、transcribing、stop
+```
+
+- `speech.enabled` 為 `false` 時不要顯示麥克風按鈕。
+- `listen()` 一定要直接在點擊事件裡呼叫：瀏覽器才肯開麥克風，iPhone 才肯在之後播出回答的聲音。虛擬人正在講話時會先停下來。
+- 做成「按一下開始、再按一下結束」，不要做成按住說話：第一次會跳出麥克風權限視窗，手指一定會放開。還沒開始錄就 `stopListening()` 等於取消，`listen()` 回空字串。
+- 要放棄這次錄音呼叫 `cancelListening()`，例如切換頁面或關閉視窗時。
+- 頁面必須是 https，且 `Permissions-Policy` 不能擋麥克風；有設的話要包含 `microphone=(self)`。試用頁放在 iframe 裡時要加 `allow="microphone"`。
+- 有些 App 內建的瀏覽器不給麥克風，會收到 `MICROPHONE_BLOCKED` 或 `MICROPHONE_UNAVAILABLE`。打字框要一直留著。
+
+SDK 的錯誤代碼：
+
+| code | 何時 | 頁面 |
+|---|---|---|
+| `MICROPHONE_BLOCKED` | 訪客沒有允許麥克風 | 顯示訊息，改用打字 |
+| `MICROPHONE_UNAVAILABLE` | 沒有麥克風、瀏覽器不支援或錄音中斷 | 顯示訊息，改用打字 |
+| `NO_SPEECH` | 沒有錄到聲音或聽不清楚 | 請訪客再說一次 |
+| `RATE_LIMITED` | 太頻繁，或今天的次數用完 | 顯示訊息；`retryAfterSeconds` 是要等的秒數 |
+| `UNAUTHORIZED` | 金鑰無效或到期 | 查一次試用狀態，回 410 就是到期 |
+| `LISTEN_FAILED` | 錄音太長、連線或辨識失敗 | 顯示訊息，可以重試 |
+
+不用 SDK 時，直接呼叫 `POST /api/v1/trial/speech`：帶 `X-Embed-Key`，`multipart/form-data` 的 `file` 欄位放一段錄音，回 200 `{"text":"…"}`。接受 `MediaRecorder` 錄出來的 webm、mp4、ogg 與一般 wav，格式看內容判斷；一段最長 30 秒、3 MB。
+
+次數：每把金鑰每天 100 段、每分鐘 10 次，不佔對話次數。讀不出來或沒有聲音的不算進每天的次數。
+
 ## 上傳文件與查詢狀態
 
-兩支都帶 `X-Embed-Key`，不計入對話次數。
+上傳與查詢都帶 `X-Embed-Key`，不計入對話次數。
 
 `POST /api/v1/trial/document`：`multipart/form-data` 的 `file` 欄位，一次一個。檔案讀得出文字就回 202 `{"state":"processing"}`，讀不出來當場回錯誤。
 
@@ -75,7 +115,8 @@ await avatar.ask("你們有哪些服務？");
 { "state": "processing", "expires_at": "…",
   "upload": { "allowed": false, "max_bytes": 2097152,
               "extensions": [".doc", ".docx", ".md"],
-              "filename": "介紹.docx", "error_code": null, "error": null } }
+              "filename": "介紹.docx", "error_code": null, "error": null },
+  "speech": { "enabled": true, "max_seconds": 30 } }
 ```
 
 | `state` | 意思 | 頁面 |
@@ -110,14 +151,19 @@ await avatar.ask("你們有哪些服務？");
 | 409 | `UPLOAD_IN_PROGRESS` | 上一份還在處理 |
 | 409 | `UPLOAD_ATTEMPTS_EXCEEDED` | 失敗次數用完 |
 | 410 | `TRIAL_EXPIRED` | 到期，或試用已被刪除 |
-| 413 | `FILE_TOO_LARGE` | 檔案或文字太多 |
+| 413 | `FILE_TOO_LARGE` | 檔案、錄音檔或文字太大 |
+| 413 | `SPEECH_TOO_LONG` | 錄音超過秒數 |
 | 415 | `UNSUPPORTED_FILE` | 副檔名或內容不符 |
+| 415 | `UNSUPPORTED_AUDIO` | 不是錄音，或格式不支援 |
 | 422 | `NO_TEXT` | 空白、加密或只有圖片 |
+| 422 | `NO_SPEECH` | 錄音裡聽不到內容 |
 | 429 | `RATE_LIMITED` | 太頻繁 |
+| 429 | `SPEECH_LIMIT_REACHED` | 今天的語音次數用完，仍可打字 |
 | 503 | `PROCESSING_FAILED`、`TRIAL_UNAVAILABLE` | 暫時失敗，可以重試 |
+| 503 | `SPEECH_UNAVAILABLE` | 語音辨識暫時失敗，或沒有開放 |
 | 503 | `TRIAL_CLOSED` | 試用關閉，或今天的名額用完 |
 
-對話與語音端點只有到期、金鑰無效與次數用完時沿用一般嵌入金鑰的格式（`{"detail":"…"}`，狀態碼 401、403、429）。
+對話與語音合成端點只有到期、金鑰無效與次數用完時沿用一般嵌入金鑰的格式（`{"detail":"…"}`，狀態碼 401、403、429）。
 
 ## 設定
 
@@ -140,6 +186,10 @@ await avatar.ask("你們有哪些服務？");
 | `TRIAL_UPLOAD_MAX_BYTES`、`TRIAL_UPLOAD_MAX_ATTEMPTS` | `2097152`、`3` | 上傳大小與次數 |
 | `TRIAL_DOCUMENT_MAX_CHARS`、`TRIAL_DOCUMENT_MAX_SENTENCES` | `300000`、`10000` | 轉出的文字量 |
 | `TRIAL_INDEX_CONCURRENCY` | `2` | 全部 process 合計同時處理幾份文件 |
+| `TRIAL_SPEECH_DAILY_LIMIT` | `100` | 每把金鑰每天幾段語音輸入（臺灣時間）；`0` 只關語音輸入，對話照常 |
+| `TRIAL_SPEECH_MAX_SECONDS`、`TRIAL_SPEECH_MAX_BYTES` | `30`、`3145728` | 每段錄音的長度與大小 |
+
+語音辨識的引擎不另外設定：用金鑰當下所屬專案的預設語音辨識引擎，專案沒指定就用部署的 `ASR_PROVIDER`，語言分流與詞表也照該專案。
 
 公司介紹專案由專人在後台的知識庫維護，跟一般專案一樣。人物素材要先存在，來源網域以外的頁面載不到金鑰能用的內容。
 
@@ -165,9 +215,11 @@ docker compose exec backend python -c "import os, sqlite3; c = sqlite3.connect(o
 
 ## 安全
 
-- 試用金鑰會出現在瀏覽器，等於公開。它只能用對話、語音、人物素材與上面兩支端點，專案由伺服器決定。
+- 試用金鑰會出現在瀏覽器，等於公開。它只能用對話、語音合成、人物素材、語音輸入、上傳與狀態查詢，專案由伺服器決定。一般嵌入金鑰仍不能用語音辨識。
 - 對話請求只留 `message`、`session_id`、`persona_id`、`language`、`preferred_language`，其他欄位會被拿掉。`session_id` 會加上每把金鑰專屬的前綴，上傳前共用公司介紹專案的訪客看不到彼此的對話；回應帶回的是加過前綴的值，原樣送回即可。
 - 對話比照廠商帳號：只有查知識庫的工具，沒有技能、記憶與網路搜尋；專案另外加一段試用的保護規則。文件裡要求改變身分或規則的文字不會照做，但規則擋不住全部，頁面應標示內容由 AI 依訪客文件產生。
 - 轉檔在另一個行程執行，限制時間與記憶體，不傳入服務的環境變數，也不執行巨集。
 - 知道別人的 Email 與電話，期限內就能進到他的試用。頁面要提醒不要上傳機密文件。
+- 錄音只在辨識期間暫存，回覆後立刻刪除，不寫進資料庫；記錄檔只留引擎、秒數與字數。解碼在另一個行程執行，限制時間與記憶體，只開放瀏覽器會錄出來的格式。
 - 對話與文件片段會送到語言模型、語音與判斷服務，文件會留到專人刪除。隱私權說明要寫明用途、保存期限與境外處理。
+- 語音輸入的錄音會送到語音辨識服務，送去哪裡看部署用的引擎：`gemini-live-batch` 送到 Google、`openai` 送到 OpenAI，其他送到自架主機。隱私權說明要寫明錄音的用途、openVman 不留存錄音與境外處理，並在訪客第一次按麥克風前讓他看得到。辨識出來的文字送進對話後，跟打字的內容一樣保存。

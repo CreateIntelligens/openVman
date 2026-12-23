@@ -24,7 +24,13 @@ from typing import Any
 from fastapi import HTTPException, status
 
 from app.project_ids import canonical_project_id
-from app.trial.errors import DOCUMENT_PATH, STATUS_PATH, TrialError, is_trial_path
+from app.trial.errors import (
+    DOCUMENT_PATH,
+    SPEECH_PATH,
+    STATUS_PATH,
+    TrialError,
+    is_trial_path,
+)
 
 from .embed_keys_repository import TAIPEI_TZ, taipei_day
 from .models import AccountRole, AccountType, EmbedKeyRecord, UserRecord
@@ -61,8 +67,13 @@ _ALLOWLISTED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     # 回答與快速問答附的圖片。<img> 帶不了 X-Embed-Key，要用 fetch 取回再轉成 blob。
     ("GET", re.compile(r"/api/v1/knowledge/qa/images/[^/]+")),
 )
-# 只有試用金鑰能用，不扣對話的次數：狀態每 3 秒查一次，另外各有每分鐘上限。
-_TRIAL_ROUTE_LIMITS = {("GET", STATUS_PATH): 60, ("POST", DOCUMENT_PATH): 6}
+# 只有試用金鑰能用，不扣對話的次數：狀態每 3 秒查一次，另外各有每分鐘上限。語音另有每日
+# 次數（TRIAL_SPEECH_DAILY_LIMIT），在路由裡算。
+_TRIAL_ROUTE_LIMITS = {
+    ("GET", STATUS_PATH): 60,
+    ("POST", DOCUMENT_PATH): 6,
+    ("POST", SPEECH_PATH): 10,
+}
 # SDK 每次開頁都會查一次，就算沒有人物用實驗引擎：不能算進對話的次數，改用自己的每分鐘上限。
 _UNMETERED_ROUTE_LIMITS = {("GET", "/api/v1/public/avatar/mouth-engines"): 600}
 _ALLOWED_METHODS_HEADER = "GET, POST, OPTIONS"
@@ -497,11 +508,11 @@ def authorize_embed_request(
     if used_today > key.daily_request_quota:
         raise _rate_limited(
             "Embed key daily quota exceeded",
-            _seconds_until_next_taipei_day(moment),
+            seconds_until_next_taipei_day(moment),
         )
 
 
-def _seconds_until_next_taipei_day(now: datetime | None = None) -> int:
+def seconds_until_next_taipei_day(now: datetime | None = None) -> int:
     local = (now or datetime.now(timezone.utc)).astimezone(TAIPEI_TZ)
     tomorrow = datetime.combine(
         (local + timedelta(days=1)).date(), datetime.min.time(), tzinfo=TAIPEI_TZ,
@@ -533,6 +544,7 @@ __all__ = [
     "get_rate_limiter",
     "is_allowlisted",
     "is_preflight_target",
+    "seconds_until_next_taipei_day",
     "static_character_id",
     "taipei_day",
 ]

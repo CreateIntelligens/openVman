@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-speech-request",
+  "x-contract-version": "1.0.0",
+  "title": "TrialSpeechRequest",
+  "type": "object",
+  "x-encoding": "multipart/form-data",
+  "description": "一段錄音（webm、mp4、ogg 或 wav，預設 30 秒、3 MB 以內）。帶 X-Embed-Key。錄音不留存。",
+  "properties": {
+    "file": {
+      "type": "string",
+      "format": "binary",
+      "description": "MediaRecorder 錄出來的檔案，一次一段；格式看內容判斷，檔名不拘。"
+    }
+  },
+  "required": [
+    "file"
+  ],
+  "additionalProperties": true
+}

@@ -210,6 +210,17 @@ for (const { charId, label } of characters) {
 
 只在對話模式可用，完成一整輪對話並回傳回覆文字，詳見上方[對話模式](#對話模式)。
 
+### `await avatar.listen({ maxSeconds })`
+
+用麥克風錄一句話並回傳文字，可直接交給 `ask()`。目前只有[官網試用](../website-trial.md#語音輸入按我說話)的金鑰能用，其他金鑰會得到 `UNAUTHORIZED`；沒有設 `embedKey` 回 `INVALID_OPTIONS`。
+
+- 要直接在 click／tap 的處理函式裡呼叫。它會先停掉虛擬人正在講的內容，並在同一次點擊裡啟用喇叭，之後的 `ask()` 才播得出聲音。
+- `avatar.stopListening()` 結束錄音並送出，`listen()` 隨後 resolve 為文字；超過 `maxSeconds`（預設 30，最多 120）會自動結束。使用者還沒允許麥克風就呼叫等於取消。
+- `avatar.cancelListening()` 丟掉這次錄音，`listen()` resolve 為空字串；`destroy()` 也會取消。
+- `avatar.listening` 從呼叫 `listen()` 起為 `true`，直到拿到文字或錯誤。
+- 錯誤的 `message` 是可以直接顯示的中文，同時會派送 `error` 事件。
+- 開始上傳前就關掉麥克風，不會在回答時還開著。
+
 ### `await avatar.playAudio(source)`
 
 接受 `Blob` 或 `ArrayBuffer`，由瀏覽器解碼、播放並同步驅動嘴形。新的 `playAudio()` 會中止並取代前一次完整音訊。
@@ -256,6 +267,7 @@ for await (const chunk of pcmStream) {
 | `ready` | `{ type: "ready" }` | runtime 與角色已可用；在 init 完成後訂閱也會收到。 |
 | `speaking` | `{ type, state: "start" \| "stop" }` | 音訊播放狀態。`start` 在第一段音訊真正開始播時才派送；佇列播完後再等 300 ms 沒有新音訊才派送 `stop`（`audioLeadMs: 0` 時播完立即派送），照播放速度送 PCM 的空檔不會斷成好幾段。 |
 | `reply` | `{ type, text, sessionId, traceId }` | 對話模式取得回覆文字，於語音合成前派送。`sessionId` 是這個 instance 的對話 ID，`traceId` 是後端這一輪的追蹤 ID（後端沒給時為空字串），可用來對照後端 log 與對話紀錄。 |
+| `listening` | `{ type, state: "recording" \| "transcribing" \| "stop" }` | 語音輸入的狀態。`recording` 在麥克風真的打開後才派送。 |
 | `error` | `{ type, code, message, retryAfterSeconds?, recoverable?, paused?, readyState? }` | 音訊、畫面、資源、autoplay 或對話錯誤。`retryAfterSeconds` 用於 `RATE_LIMITED`，恢復資訊見下方的錯誤碼表。 |
 | `destroyed` | `{ type: "destroyed" }` | instance 已清理。 |
 
@@ -300,6 +312,7 @@ location /static/characters/ {
 | `/api/v1/chat` | 對話模式的回答端點（需 embed key 或 session）。 |
 | `/api/v1/chat/stream` | 同一個回答以 SSE 逐句送出，SDK 的 `ask()` 預設走這條（需 embed key 或 session；事件格式見[串接快速開始](../integration-quickstart.md)）。 |
 | `/api/v1/tts/stream` | 對話模式的語音合成端點，SDK 帶 `format: "pcm16k"` 邊收邊播（需 embed key 或 session）。 |
+| `/api/v1/trial/speech` | `listen()` 的語音辨識，只有官網試用金鑰能用。 |
 | `/v1/audio/speech` | 整句語音合成；部署沒有 `/api/v1/tts/stream` 時 SDK 退回這條（需 embed key 或 session）。 |
 | `GET /api/v1/knowledge/qa/nodes` | 快速問答的題目樹（唯讀，需 embed key 或 session）。embed key 只讀得到它綁定的專案，帶別的 `project_id` 回 403；而且只拿到前台會顯示的分類與題目（隱藏的不回），欄位為 `node_id`、`label`、`order`、`child_ids`、`qa_entries`（`question`、`full_question`、`image_id`）、`children`。 |
 | `GET /api/v1/knowledge/qa/nodes/<nodeId>/merged` | 展開一個快速問答節點（唯讀，限金鑰綁定的專案）。embed key 只拿到顯示中的題目，欄位為 `index`、`q`、`a`、`img`、`url`；隱藏的分類回 404。 |
@@ -325,6 +338,10 @@ location /static/characters/ {
 | `RATE_LIMITED` | 對話請求回 429，可能帶 `retryAfterSeconds`。 |
 | `CHAT_FAILED` | 對話請求失敗或回應缺少 `reply`。 |
 | `SPEECH_FAILED` | 語音合成請求失敗。 |
+| `MICROPHONE_BLOCKED` | `listen()`：使用者或網站設定不允許麥克風。 |
+| `MICROPHONE_UNAVAILABLE` | `listen()`：沒有麥克風、瀏覽器不支援錄音，或錄音中斷。 |
+| `NO_SPEECH` | `listen()`：沒有錄到聲音或聽不清楚。 |
+| `LISTEN_FAILED` | `listen()`：錄音太長、連線或辨識失敗。 |
 
 ## 排錯
 

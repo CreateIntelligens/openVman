@@ -10,6 +10,7 @@ export const DEFAULT_AUDIO_LEAD_MS = 150;
 // 照播放速度送 PCM 時，下一包常在上一包播完後才到；給這段寬限，不要每個空檔都
 // 清掉嘴型緩衝、結束說話。
 const IDLE_GRACE_MS = 300;
+const INTERRUPTED_RESUME_MS = 1000;
 
 interface ScheduledPlay {
   onended: (() => void) | null;
@@ -63,6 +64,11 @@ export class AvatarAudio {
 
   async prepare(): Promise<void> {
     await this.player.prepare();
+  }
+
+  /** Starts the speaker inside a user gesture; never fails, playback reports its own errors. */
+  async unlock(): Promise<void> {
+    if (!this.destroyed) await this.prepare().catch(() => {});
   }
 
   async playAudio(source: Blob | ArrayBuffer): Promise<void> {
@@ -334,7 +340,15 @@ class WebAudioPlayer implements AudioPlayer {
 
   async prepare(): Promise<void> {
     const context = this.ensureContext();
+    // iOS 開過麥克風後是 "interrupted"，不是 "suspended"；系統還沒放開時 resume() 會一直等，
+    // 所以限時，等不到就照舊回報要使用者點一下。
     if (context.state === "suspended") await context.resume();
+    else if (context.state !== "running" && context.state !== "closed") {
+      await Promise.race([
+        context.resume(),
+        new Promise((resolve) => window.setTimeout(resolve, INTERRUPTED_RESUME_MS)),
+      ]);
+    }
     if (context.state !== "running") {
       throw new OpenVmanAvatarError(
         "AUTOPLAY_BLOCKED",

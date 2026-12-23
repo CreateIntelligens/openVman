@@ -31,6 +31,9 @@ async function loadSdk({
   audioBlocked = false,
   // 播放不會自己結束，測試用 releasePlayback() 放行，用來確認合成不必等播完。
   holdPlayback = false,
+  // createMicrophone() 給的麥克風；transcribe 是 /api/v1/trial/speech 的回應。
+  microphone,
+  transcribe = () => Response.json({ text: "你們有哪些服務" }),
 } = {}) {
   const source = await readFile(bundleUrl, "utf8");
   const script = { src: "https://avatar.example/static/sdk/openvman-avatar-sdk.js" };
@@ -185,6 +188,7 @@ async function loadSdk({
           status: greetingStatus,
         };
       }
+      if (String(url).endsWith("/api/v1/trial/speech")) return transcribe(options);
       if (String(url).endsWith("/api/v1/chat/stream")) {
         const respond = () => {
           if (streamStatus !== 200) {
@@ -281,6 +285,7 @@ async function loadSdk({
     performance: { now: () => performance.now() },
     window: { clearTimeout, setTimeout, clearInterval() {}, setInterval() { return 0; } },
   };
+  Object.assign(context, microphone?.globals ?? { navigator: {} });
   if (withCryptoUuid) {
     context.crypto = { randomUUID: () => globalThis.crypto.randomUUID() };
   }
@@ -1150,4 +1155,191 @@ test("a rejected greeting request maps to UNAUTHORIZED", async () => {
   const avatar = await sdk.init({ characterId: "000", language: "en" });
 
   await assert.rejects(avatar.greet(), (error) => error.code === "UNAUTHORIZED");
+});
+
+// ── 語音輸入 ──────────────────────────────────────────────
+
+function createMicrophone({ clip = "voice", denied, held = false } = {}) {
+  const tracks = [];
+  const pending = [];
+  const recorders = [];
+  const open = () => {
+    const track = { live: true, stop() { this.live = false; } };
+    tracks.push(track);
+    return { getTracks: () => [track] };
+  };
+  class MediaRecorder {
+    constructor() {
+      this.state = "inactive";
+      this.mimeType = "audio/mp4";
+      recorders.push(this);
+    }
+    start() { this.state = "recording"; }
+    stop() {
+      this.state = "inactive";
+      queueMicrotask(() => {
+        this.ondataavailable({ data: new Blob(clip ? [clip] : []) });
+        this.onstop();
+      });
+    }
+  }
+  return {
+    allow: () => pending.splice(0).forEach((resolve) => resolve(open())),
+    globals: {
+      FormData,
+      MediaRecorder,
+      navigator: { mediaDevices: { getUserMedia: async () => {
+        if (denied) throw Object.assign(new Error("denied"), { name: denied });
+        return held ? new Promise((resolve) => pending.push(resolve)) : open();
+      } } },
+    },
+    recorders,
+    tracks,
+  };
+}
+
+async function listeningAvatar(options = {}) {
+  const page = await loadSdk(options);
+  const avatar = await page.sdk.init({ characterId: "000", embedKey: "ovk_trial" });
+  const states = [];
+  const errors = [];
+  avatar.on("listening", ({ state }) => states.push(state));
+  avatar.on("error", ({ code }) => errors.push(code));
+  return { avatar, errors, page, states };
+}
+
+test("listen() records until stopListening() and resolves with the text", async () => {
+  const microphone = createMicrophone();
+  const sent = [];
+  const { avatar, page, states } = await listeningAvatar({
+    microphone,
+    transcribe: (options) => {
+      // 上傳時麥克風要已經關掉。
+      sent.push({ ...options, live: microphone.tracks[0].live });
+      return Response.json({ text: "你們有哪些服務" });
+    },
+  });
+  const heard = avatar.listen();
+  await flush();
+  assert.equal(avatar.listening, true);
+  // 喇叭在點擊當下就啟用，不等到 ask()。
+  assert.equal(page.runtimeCalls.audioContexts, 1);
+  avatar.stopListening();
+  avatar.stopListening();
+  assert.equal(await heard, "你們有哪些服務");
+  assert.deepEqual(states, ["recording", "transcribing", "stop"]);
+  assert.equal(avatar.listening, false);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].live, false);
+  assert.equal(sent[0].credentials, "omit");
+  assert.equal(sent[0].headers["X-Embed-Key"], "ovk_trial");
+  assert.equal(sent[0].body.get("file").name, "speech.mp4");
+  assert.ok(!page.requests.some(({ url }) => String(url).includes("ovk_trial")));
+});
+
+test("listen() stops by itself at maxSeconds", async () => {
+  const { avatar } = await listeningAvatar({ microphone: createMicrophone() });
+  assert.equal(await avatar.listen({ maxSeconds: 0.02 }), "你們有哪些服務");
+});
+
+test("listen() cuts off the answer being spoken", async () => {
+  const { avatar, page } = await listeningAvatar({
+    holdPlayback: true, microphone: createMicrophone(),
+  });
+  void avatar.playAudio(new ArrayBuffer(8));
+  await flush();
+  const heard = avatar.listen();
+  assert.equal(page.runtimeCalls.sourceStopped, 1);
+  avatar.cancelListening();
+  assert.equal(await heard, "");
+});
+
+test("letting go before the microphone opens cancels and never leaves it on", async () => {
+  const microphone = createMicrophone({ held: true });
+  const { avatar, errors, page, states } = await listeningAvatar({ microphone });
+  const heard = avatar.listen();
+  await flush();
+  avatar.stopListening();
+  assert.equal(await heard, "");
+  microphone.allow();
+  await flush();
+  assert.deepEqual(microphone.tracks.map(({ live }) => live), [false]);
+  assert.equal(microphone.recorders.length, 0);
+  assert.deepEqual([states, errors], [["stop"], []]);
+  assert.ok(!page.requests.some(({ url }) => String(url).endsWith("/speech")));
+});
+
+test("cancelling while recording or uploading drops the turn", async () => {
+  const microphone = createMicrophone();
+  let signal;
+  const { avatar, errors } = await listeningAvatar({
+    microphone,
+    transcribe: (options) => new Promise((_resolve, reject) => {
+      signal = options.signal;
+      signal.addEventListener("abort", () => reject(new Error("aborted")));
+    }),
+  });
+  let heard = avatar.listen();
+  await flush();
+  avatar.cancelListening();
+  assert.equal(await heard, "");
+  assert.equal(microphone.tracks[0].live, false);
+  heard = avatar.listen();
+  await flush();
+  avatar.stopListening();
+  await flush();
+  avatar.destroy();
+  assert.equal(await heard, "");
+  assert.equal(signal.aborted, true);
+  assert.equal(microphone.tracks[1].live, false);
+  assert.deepEqual(errors, []);
+});
+
+test("listen() reports what went wrong in words the page can show", async () => {
+  const refuse = (status, body, headers) => () => Response.json(body, { headers, status });
+  for (const [options, code, message] of [
+    [{ microphone: createMicrophone({ denied: "NotAllowedError" }) }, "MICROPHONE_BLOCKED", /權限/],
+    [{ microphone: createMicrophone({ denied: "NotFoundError" }) }, "MICROPHONE_UNAVAILABLE", /麥克風/],
+    [{}, "MICROPHONE_UNAVAILABLE", /不能錄音/],
+    [{ microphone: createMicrophone({ clip: "" }) }, "NO_SPEECH", /沒有錄到/],
+    [{ transcribe: refuse(422, { code: "NO_SPEECH", detail: "沒有聽清楚" }) }, "NO_SPEECH", /沒有聽清楚/],
+    [{ transcribe: refuse(410, { code: "TRIAL_EXPIRED", detail: "已經結束" }) }, "UNAUTHORIZED", /已經結束/],
+    [{ transcribe: refuse(503, { code: "SPEECH_UNAVAILABLE", detail: "暫時" }) }, "LISTEN_FAILED", /暫時/],
+    [{ transcribe: () => new Response("<html>", { status: 502 }) }, "LISTEN_FAILED", /改用打字/],
+    [{ transcribe: () => Promise.reject(new Error("offline")) }, "LISTEN_FAILED", /改用打字/],
+  ]) {
+    const microphone = "microphone" in options || !options.transcribe
+      ? options.microphone : createMicrophone();
+    const { avatar, errors, states } = await listeningAvatar({ ...options, microphone });
+    const heard = avatar.listen({ maxSeconds: 0.01 });
+    await assert.rejects(heard, (error) => error.code === code && message.test(error.message));
+    assert.deepEqual(errors, [code]);
+    assert.equal(states.at(-1), "stop");
+    assert.equal(avatar.listening, false);
+    assert.ok(!microphone?.tracks.some(({ live }) => live));
+  }
+});
+
+test("a used-up speech limit carries the wait", async () => {
+  const { avatar } = await listeningAvatar({
+    microphone: createMicrophone(),
+    transcribe: () => Response.json(
+      { code: "SPEECH_LIMIT_REACHED", detail: "今天的語音次數已經用完，請改用打字。" },
+      { headers: { "Retry-After": "120" }, status: 429 },
+    ),
+  });
+  await assert.rejects(avatar.listen({ maxSeconds: 0.01 }), (error) =>
+    error.code === "RATE_LIMITED" && error.retryAfterSeconds === 120 && /打字/.test(error.message));
+});
+
+test("listen() needs an embed key and a sane limit", async () => {
+  const page = await loadSdk({ microphone: createMicrophone() });
+  const avatar = await page.sdk.init({ characterId: "000" });
+  await assert.rejects(avatar.listen(), ({ code }) => code === "INVALID_OPTIONS");
+  const trial = await listeningAvatar({ microphone: createMicrophone() });
+  for (const maxSeconds of [0, -1, NaN, 121]) {
+    await assert.rejects(
+      trial.avatar.listen({ maxSeconds }), ({ code }) => code === "INVALID_OPTIONS",
+    );
+  }
 });

@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026-12-23]
+
+### Added
+
+- **[2026-12-23]** **官網試用可以用講的**：試用金鑰新增 `POST /api/v1/trial/speech`，收一段瀏覽器錄音（webm、mp4、ogg、wav，30 秒、3 MB 以內）回傳文字，頁面再照打字的流程送進對話。[Avatar SDK](docs/guides/avatar-embed/README.md) 新增 `listen()`、`stopListening()`、`cancelListening()` 與 `listening` 事件，處理麥克風權限與各瀏覽器的錄音格式。每把金鑰每天 100 段、每分鐘 10 次，來源網域、到期與總開關跟其他試用端點相同；`TRIAL_SPEECH_DAILY_LIMIT=0` 可以只關語音輸入。錄音辨識完就刪除。建立試用與查詢狀態的回應多了 `speech`。一般嵌入金鑰仍不能用語音辨識。見 [官網虛擬人試用](docs/guides/website-trial.md)（WEB-130）。
+
+### Fixed
+
+- **[2026-12-23]** **[Avatar SDK](frontend/avatar-sdk/src/audio.ts) 在 iPhone 開過麥克風後會先嘗試恢復聲音**：音訊停在 iOS 的 `interrupted` 狀態時，之前直接回報 `AUTOPLAY_BLOCKED`；現在先恢復，等 1 秒仍不行才回報。尚未在 iPhone 實機驗證。
+
 ## [2026-12-22]
 
 ### Added

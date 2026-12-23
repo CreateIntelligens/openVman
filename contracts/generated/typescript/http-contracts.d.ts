@@ -168,6 +168,11 @@ export type TrialCreateResponse = {
     "extensions": Array<string>;
     [key: string]: unknown;
   };
+  "speech": {
+    "enabled": boolean;
+    "max_seconds": number;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 };
 
@@ -189,6 +194,11 @@ export type TrialStatusResponse = {
     "error": string | null;
     [key: string]: unknown;
   };
+  "speech": {
+    "enabled": boolean;
+    "max_seconds": number;
+    [key: string]: unknown;
+  };
   [key: string]: unknown;
 };
 
@@ -199,5 +209,15 @@ export type TrialDocumentRequest = {
 
 export type TrialDocumentResponse = {
   "state": string;
+  [key: string]: unknown;
+};
+
+export type TrialSpeechRequest = {
+  "file": Blob;
+  [key: string]: unknown;
+};
+
+export type TrialSpeechResponse = {
+  "text": string;
   [key: string]: unknown;
 };

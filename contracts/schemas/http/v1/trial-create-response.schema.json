@@ -56,6 +56,25 @@
         "extensions"
       ],
       "additionalProperties": true
+    },
+    "speech": {
+      "type": "object",
+      "description": "語音輸入的規則。",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "有沒有開語音輸入；false 時不要顯示麥克風按鈕。"
+        },
+        "max_seconds": {
+          "type": "integer",
+          "description": "一段錄音最長幾秒，SDK listen() 的 maxSeconds。"
+        }
+      },
+      "required": [
+        "enabled",
+        "max_seconds"
+      ],
+      "additionalProperties": true
     }
   },
   "required": [
@@ -65,7 +84,8 @@
     "character_id",
     "state",
     "expires_at",
-    "upload"
+    "upload",
+    "speech"
   ],
   "additionalProperties": true
 }
