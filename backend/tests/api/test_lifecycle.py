@@ -88,3 +88,41 @@ def test_unreadable_model_keys_are_logged_without_blocking_startup(caplog):
 
     errors = [record for record in caplog.records if record.levelname == "ERROR"]
     assert len(errors) == 1 and "gemini, openai" in errors[0].getMessage()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("configured", "limit", "expected"), [
+    (True, 100, True), (True, 0, False), (False, 100, False),
+])
+async def test_the_speech_decoder_is_warmed_only_where_trials_can_speak(
+    monkeypatch, configured, limit, expected,
+):
+    app = FastAPI()
+    app.state.openapi_builder = SimpleNamespace(build=AsyncMock())
+    cfg = SimpleNamespace(
+        a2a_enabled=False, edge_tts_enabled=False, trial_speech_daily_limit=limit,
+    )
+    started, stopped = asyncio.Event(), asyncio.Event()
+
+    async def keep_loaded():
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(lifecycle, "get_auth_runtime", lambda: object())
+    monkeypatch.setattr(lifecycle, "get_tts_config", lambda: cfg)
+    monkeypatch.setattr(lifecycle, "trial_configured", lambda _cfg: configured)
+    monkeypatch.setattr(lifecycle, "keep_decoder_loaded", keep_loaded)
+    monkeypatch.setattr(lifecycle, "sync_asr_engines", Mock())
+    for name in (
+        "_startup_gateway_resources", "_shutdown_gateway_resources", "sync_system_resources",
+    ):
+        monkeypatch.setattr(lifecycle, name, AsyncMock())
+
+    async with lifecycle.lifespan(app):
+        await asyncio.sleep(0)
+        assert started.is_set() is expected
+    await asyncio.sleep(0)
+    assert stopped.is_set() is expected

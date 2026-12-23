@@ -402,6 +402,24 @@ sudo ./scripts/ensure-data-dirs.sh
 用 `./scripts/up.sh` 啟動可以避免這個問題重複發生——每次新增 bind mount 目錄時，
 直接 `docker compose up -d` 都會再踩一次。
 
+### 久沒人用之後第一次對話特別慢
+
+閒置的 worker 被系統換到 swap，而 swap 在機械硬碟上：下一個請求要等它搬回來。2026-12-23 量到 Brain 最輕的查詢從 3 毫秒變成 9.8～61.7 秒，搬回來之後又恢復正常，所以看起來像偶發。
+
+`api`、`api-chat`、`embedding`、`backend`、`gateway-worker` 因此不用 swap：`docker-compose.yml` 把 `mem_limit` 與 `memswap_limit` 設成同一個值（`SERVICE_MEMORY_LIMIT`，預設 `24g`）。上限只是 Docker 關閉 swap 的必要條件，給得比實際用量大很多；`api-chat` 每個 worker 約 0.3～0.5 GB，`BRAIN_WORKERS` 調到 40 以上時要一起調高。
+
+檢查有沒有生效（要是 `0`）：
+
+```bash
+docker exec openvman-api-chat-1 cat /sys/fs/cgroup/memory.swap.max
+```
+
+既有容器要重建才會套用 compose 的設定。`deploy-prod.sh` 只重建 image 有變的服務；不想中斷服務時可以直接改執行中的容器，已經在 swap 裡的部分要等用到或重建才會搬回來：
+
+```bash
+docker update --memory 24g --memory-swap 24g openvman-api-1 openvman-api-chat-1 openvman-embedding-1 openvman-backend-1 openvman-gateway-worker-1
+```
+
 ### 線上行為與 repo 設定不符
 
 主機 nginx 與 repo 分岔了：
