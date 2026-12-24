@@ -21,11 +21,11 @@
   "devDependencies": {
     "@types/node": "^22.20.5",
     "@types/pako": "^2.0.4",
-    "@vitejs/plugin-vue": "^5.2.4",
+    "@vitejs/plugin-vue": "^6.1.2",
     "@vue/compiler-sfc": "^3.5.44",
-    "esbuild": "^0.25.12",
+    "esbuild": "^0.27.7",
     "typescript": "^5.9.3",
-    "vite": "^6.4.6",
+    "vite": "^8.4.6",
     "vite-plugin-checker": "^0.13.0",
     "vue-tsc": "^2.2.12"
   },

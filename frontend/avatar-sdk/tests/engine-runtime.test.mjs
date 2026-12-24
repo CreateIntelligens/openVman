@@ -197,6 +197,7 @@ for (const [reason, config] of Object.entries({
   noSidecar: { lookup: () => Response.json({ engines: { demo: { ...setting, has_render_data: false } } }) },
   removedSidecar: { missing: true },
   silent: { init: { audioOutput: "silent" } },
+  noSimd: { startError: new Error("Init error: This browser does not support WebAssembly SIMD"), sidecar: true },
   engineBlocked: { startError: new Error("Refused to create a worker"), sidecar: true },
 })) {
   test("legacy fallback: " + reason, async () => {

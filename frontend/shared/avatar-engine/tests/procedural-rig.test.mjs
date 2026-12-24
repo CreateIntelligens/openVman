@@ -50,8 +50,8 @@ test('rig is fully generated with no network or source asset input', async () =>
     const a = await loadCharacter('/unavailable/rig'), b = await loadCharacter();
     assert.deepEqual(a, b);
     assert.equal(a.profile, 'openvman.procedural-mouth.v1');
-    assert.equal(a.teeth.length, 256 * 4);
-    assert.deepEqual(a.atlasSize, [256, 1]);
+    assert.deepEqual(a.atlasSize, [512, 64]);
+    assert.equal(a.teeth.length, 512 * 64 * 4);
     assert.ok(a.indices.every(index => index < a.count));
   } finally { globalThis.fetch = previous; }
 });
@@ -69,20 +69,22 @@ test('only skin the rig can move is replaced; the nose, cheeks and crop edge kee
   assert.ok(changed(2, 60) > 0.9, `chin: ${changed(2, 60)}`);
 });
 
-test('crown profile is mirrored with few soft grooves rather than a ruled row of tiles', () => {
-  const profile = createDentalProfile();
-  assert.deepEqual(profile, createDentalProfile());
-  const channel = (x, c) => profile[x * 4 + c];
-  for (let x = 0; x < 256; x++) for (let c = 0; c < 4; c++)
-    assert.equal(channel(x, c), channel(255 - x, c), `mirror ${x}/${c}`);
-  for (const c of [0, 2]) {
-    const values = Array.from({ length: 256 }, (_, x) => channel(x, c));
-    // Even at its deepest a groove only dims the crown; it never cuts it to black.
-    assert.ok(Math.min(...values) >= 255 * 0.72, 'groove contrast');
-    let grooves = 0;
-    for (let x = 1; x < 128; x++) if (values[x] < 230 && values[x - 1] >= 230) grooves++;
-    assert.ok(grooves <= 5, `at most five crown joints per side, saw ${grooves}`);
-  }
+test('the teeth are separate mirrored crowns with rounded edges, not one bar or a ruled fence', () => {
+  const [width, height] = [512, 64], profile = createDentalProfile(width, height);
+  assert.deepEqual(profile, createDentalProfile(width, height));
+  const at = (x, y, c) => profile[(y * width + x) * 4 + c];
+  for (let y = 0; y < height; y += 7) for (let x = 0; x < width; x++) for (let c = 0; c < 4; c++)
+    assert.equal(at(x, y, c), at(width - 1 - x, y, c), `mirror ${x}/${y}/${c}`);
+  // Half way up the crowns: joints that read, none of them black.
+  const shade = Array.from({ length: width / 2 }, (_, x) => at(x, 32, 0));
+  assert.ok(Math.min(...shade) > 255 * 0.45, `darkest joint ${Math.min(...shade)}`);
+  let joints = 0;
+  for (let x = 1; x < width / 2 - 1; x++) if (shade[x] < shade[x - 1] && shade[x] <= shade[x + 1] && shade[x] < 190) joints++;
+  assert.ok(joints >= 3 && joints <= 6, `${joints} joints a side`);
+  // The biting edge steps from crown to crown instead of running straight.
+  const edge = x => { let y = 0; while (y < height && at(x, y, 1) < 128) y++; return y; };
+  const edges = new Set(Array.from({ length: 200 }, (_, x) => edge(width / 2 - 1 - x)));
+  assert.ok(edges.size >= 5, `edge heights ${[...edges]}`);
 });
 
 test('the model silence vector is a sealed mouth and the zero sentinel stays the source', async () => {
@@ -101,8 +103,8 @@ test('the model silence vector is a sealed mouth and the zero sentinel stays the
   assert.ok(parting > 1 && shut < 0.31, `silence leaves the lips ${shut} apart`);
   for (let i = 0; i < binding.innerShift.length; i++)
     assert.ok(Math.abs(binding.innerShift[i]) <= parting, 'silence must not move the lips past the seal');
-  assert.deepEqual(decodeMouthPose(LATENT_REST), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 1, latent: [0, 0, 0, 0, 0, 0] });
-  assert.deepEqual(decodeMouthPose([0, 0, 0, 0, 0, 0]), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] });
+  assert.deepEqual(decodeMouthPose(LATENT_REST), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 1, expression: 1, latent: [0, 0, 0, 0, 0, 0] });
+  assert.deepEqual(decodeMouthPose([0, 0, 0, 0, 0, 0]), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, expression: 0, latent: [0, 0, 0, 0, 0, 0] });
 });
 
 test('a smile resting open is shut in pauses without a slit and comes back at the stop', async () => {
@@ -483,13 +485,12 @@ test('a video resting with parted lips reports its real aperture, so its teeth d
   assert.ok(g.dental.opening > 0.08, `aperture ${g.dental.opening}`);
 });
 
-test('with the jaw open the upper teeth never show more than a sliver, however far the lip lifts', async () => {
+test('a lip that lifts high never bares more than the crowns of the upper teeth', async () => {
   const binding = new CharacterBinding(await rig());
-  for (const [name, controls] of Object.entries(SOUNDS)) {
-    const { dental, pose } = binding.update(0, controls);
-    // Spread consonants (palatal, apical, retroflex) barely open the jaw and do show teeth.
-    if (pose.jaw < 0.05) continue;
-    assert.ok(dental.upperEdge - dental.upperLip <= 0.055, `${name} shows ${dental.upperEdge - dental.upperLip}`);
+  for (const [name, controls] of Object.entries({ ...SOUNDS, wide: WIDE })) {
+    const { dental } = binding.update(0, controls);
+    // Past this the picture of the teeth runs out into gum.
+    assert.ok(dental.upperEdge - dental.upperLip <= 0.108, `${name} shows ${dental.upperEdge - dental.upperLip}`);
   }
 });
 
@@ -577,12 +578,13 @@ function stubPlayer(FramePlayer, binding, video) {
   const player = Object.create(FramePlayer.prototype), draws = [], reads = [], cleanDraws = [];
   player.context = {
     save() {}, restore() {}, clearRect() {}, putImageData() {},
-    drawImage(source) { draws.push(source); },
-    getImageData(x, y, width, height) { reads.push([width, height]); return { data: new Uint8ClampedArray(width * height * 4) }; },
-    createImageData(width, height) { return { width, height, data: new Uint8ClampedArray(width * height * 4) }; },
+    // Drawn with a source rectangle, the video only patches its marked corner.
+    drawImage(source, ...args) { if (source !== video || args.length === 4) draws.push(source); },
+    getImageData(...args) { reads.push(args); },
   };
   player.canvas = { width: 720, height: 1280 };
-  player.video = video;
+  player.video = Object.assign(video, { videoWidth: 720, videoHeight: 1280 });
+  player.readMarker = () => 0;
   player.skin = {};
   player.surface = {};
   player.clean = { width: 0, height: 0 };
@@ -604,7 +606,7 @@ test('FramePlayer neutral path leaves the source pixels untouched by the crop co
   player.draw();
   assert.equal(player.renders, 0);
   assert.deepEqual(draws, [video]);
-  assert.ok(reads.every(([w, h]) => w <= 17 && h <= 17), 'only the marker corner is read back');
+  assert.deepEqual(reads, [], 'the visible canvas is never read back');
   player.holdControls(SOUNDS.a);
   player.draw();
   assert.equal(player.renders, 1);
@@ -663,7 +665,26 @@ test('FramePlayer blends between coefficient steps and eases shut after a stop',
   player.holdControls(SOUNDS.a);
   player.running = false;
   player.releaseControls();
-  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] }, 'nothing will paint the easing');
+  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, expression: 0, latent: [0, 0, 0, 0, 0, 0] }, 'nothing will paint the easing');
+});
+
+test('the expression changes gently at both ends while the lips keep up with the sound', () => {
+  const talking = decodeMouthPose(SOUNDS.a), silent = decodeMouthPose(new Float32Array(12));
+  const run = (dynamics, target) => Array.from({ length: 60 }, () => ({ ...dynamics.step(target, 1 / 60) }));
+  const dynamics = new MouthDynamics();
+  for (const [poses, from, to] of [[run(dynamics, talking), 0, 1], [run(dynamics, silent), 1, 0]]) {
+    const path = [from, ...poses.map(({ expression }) => expression)], steps = path.slice(1).map((v, i) => Math.abs(v - path[i]));
+    assert.ok(steps[0] < 0.02, `sets off at ${steps[0]}`);
+    assert.ok(Math.max(...steps) < 0.06, `quickest paint moves it ${Math.max(...steps)}`);
+    assert.ok(steps.indexOf(Math.max(...steps)) > 3, 'it picks up speed rather than starting at its quickest');
+    assert.ok(Math.abs(path.at(-1) - to) < 0.02, `after a second it is at ${path.at(-1)}`);
+  }
+  const closing = new MouthDynamics();
+  closing.snap(talking);
+  assert.ok(closing.step(silent, 0.04).gap > talking.gap * 0.5, 'a stop does not snap the mouth shut');
+  assert.ok(closing.step(silent, 0.3).gap < talking.gap * 0.05, 'but it is shut within a third of a second');
+  const opened = new MouthDynamics().step(talking, 0.1);
+  assert.ok(opened.gap > talking.gap * 0.95, 'the lips are open long before the smile has gone');
 });
 
 test('mouth easing depends on elapsed time, not on how many paints it took', () => {
@@ -735,6 +756,52 @@ test('a smile-stretched mouth opens less than a neutral one of the same width', 
   assert.ok(smiling > neutral * 0.5, 'the floor keeps a smiling mouth talking');
 });
 
+const FACE_POINTS = 468;
+/** The test mouth on a face whose chin sits `lower` mouth widths below the nose base. */
+const facedFrame = (lower, nose = 60) => {
+  const face = Array.from({ length: FACE_POINTS }, () => [90, 60]).flat();
+  const put = (id, x, y) => { face[id * 2] = x; face[id * 2 + 1] = y; };
+  [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397]
+    .forEach((id, k) => put(id, 90 + (k - 6) * 8, 62 + lower * 72 - Math.abs(k - 6) * 3));
+  [216, 206, 207, 205].forEach(id => put(id, 40, 80));
+  [436, 426, 427, 425].forEach(id => put(id, 140, 80));
+  put(2, 90, 62);
+  put(129, 90 - nose / 2, 60);
+  put(358, 90 + nose / 2, 60);
+  return { ...frame(), eyeSpan: 125, face };
+};
+
+test('the jaw sizes the opening: a wide mouth on a long lower face is not mistaken for a smile', async () => {
+  // Same mouth and same eyes, so only the length of the lower face tells them apart.
+  const apertureFor = async (...lengths) => {
+    const binding = new CharacterBinding({ ...await loadCharacter(), frames: lengths.map(facedFrame) });
+    const g = binding.update(0, SOUNDS.a);
+    return g.gap / g.width;
+  };
+  const short = await apertureFor(0.95), neutral = await apertureFor(1.14), long = await apertureFor(1.32);
+  assert.ok(short < neutral * 0.95 && long > neutral * 1.08, `${short} ${neutral} ${long}`);
+  // A nod shortens the face for a few frames; the size of the opening must not follow it.
+  assert.equal(await apertureFor(0.8, 1.14, 1.14), neutral);
+});
+
+test('a shut smile relaxes to speak and comes back at the stop; a broad mouth at rest is left alone', async () => {
+  // The same 72-unit mouth, corners raised, under a narrow nose (a smile) or a broad one (his build).
+  const raised = nose => {
+    const lift = points => points.map((value, k) => k % 2 ? value - 6 * ((points[k - 1] - 90) / 36) ** 2 : value);
+    const rest = facedFrame(1.14, nose);
+    return { ...rest, outer: lift(rest.outer), inner: lift(rest.inner) };
+  };
+  const cornersOf = async nose => {
+    const binding = new CharacterBinding({ ...await loadCharacter(), frames: [raised(nose)] });
+    const { left, right } = snapshot(binding, SOUNDS.a), rest = snapshot(binding, new Float32Array(12));
+    return { dropped: left[1] - rest.left[1], narrowed: right[0] - left[0] - (rest.right[0] - rest.left[0]), rest };
+  };
+  const smiling = await cornersOf(50), broad = await cornersOf(60);
+  assert.ok(smiling.dropped > broad.dropped + 2, `corners fall ${smiling.dropped} vs ${broad.dropped}`);
+  assert.ok(smiling.narrowed < broad.narrowed - 4, `mouth narrows ${smiling.narrowed} vs ${broad.narrowed}`);
+  assert.ok(smiling.rest.g.neutral, 'the stop shows the video\'s own smile');
+});
+
 test('a video already resting open is not opened a second time', async () => {
   // Measured over the whole opening: a grin's neutral mouth moves height from the
   // corners to the middle without opening any further.
@@ -781,14 +848,51 @@ test('the lower teeth stay with an open lower lip even when the jaw reads near z
   }
 });
 
-test('the upper row stays behind the lip on narrow openings and shows on wide ones', async () => {
-  // A sliver under a barely parted lip read as a paler, thicker lip; wide open, people
-  // show their upper teeth, so the row comes down below the lip.
+test('speech shows the upper teeth, more the wider it opens, and only the edge of the lower', async () => {
   const binding = new CharacterBinding(await rig());
-  const showing = controls => { const { dental } = binding.update(0, controls); return dental.upperEdge - dental.upperLip; };
-  assert.ok(showing(SOUNDS.e) <= 1e-6, `e: ${showing(SOUNDS.e)}`);
-  const sliver = showing(WIDE);
-  assert.ok(sliver > 0.015 && sliver <= 0.035, `wide: ${sliver}`);
+  const showing = controls => {
+    const { dental, opening, width } = binding.update(0, controls);
+    return { upper: dental.upperEdge - dental.upperLip, lower: opening / width - (dental.lowerEdge - dental.upperLip) };
+  };
+  assert.ok(showing(SOUNDS.bilabial).upper < 0.005, 'behind the lips on m, b, p');
+  const [e, a, wide] = [SOUNDS.e, SOUNDS.a, WIDE].map(showing);
+  assert.ok(e.upper > 0.01 && a.upper > e.upper && wide.upper > a.upper, `${e.upper} ${a.upper} ${wide.upper}`);
+  assert.ok(wide.lower < wide.upper * 0.75, `lower ${wide.lower} vs upper ${wide.upper}`);
+});
+
+test('a smile does not come back between two words', async () => {
+  const lift = points => points.map((value, k) => k % 2 ? value - 6 * ((points[k - 1] - 90) / 36) ** 2 : value);
+  const rest = facedFrame(1.14, 50);
+  const binding = new CharacterBinding({ ...await loadCharacter(), frames: [{ ...rest, outer: lift(rest.outer), inner: lift(rest.inner) }] });
+  // Fully drawn in the pause too: faded out, the video's own smile showed through it.
+  assert.equal(binding.update(0, LATENT_REST).activity, 1);
+  assert.equal(binding.update(0, new Float32Array(12)).activity, 0);
+});
+
+test('teeth the video shows are used as they are and stay with the head while the lips move', async () => {
+  const open = new CharacterBinding({ ...await loadCharacter(), frames: [{ ...frame(), inner: loop(31, 5) }] });
+  assert.equal(new CharacterBinding(await rig()).update(0, SOUNDS.a).ownTeeth, null, 'a shut mouth has none to show');
+  const placed = controls => Array.from(open.update(0, controls).ownTeeth);
+  assert.deepEqual(placed(SOUNDS.a), placed(WIDE));
+  const { ownTeeth, ownTeethShown } = open.update(0, WIDE);
+  assert.equal(ownTeethShown, 1);
+  // Each point reads the video exactly where it is drawn.
+  for (let i = 0; i < ownTeeth.length; i += 7) {
+    assert.ok(Math.abs(ownTeeth[i] / 180 - ownTeeth[i + 5]) < 1e-6 && Math.abs(ownTeeth[i + 1] / 180 - ownTeeth[i + 6]) < 1e-6);
+  }
+  assert.equal(open.update(0, new Float32Array(12)).ownTeeth, null, 'at the stop the video is shown untouched');
+});
+
+test('the crop handed to the renderer is whole pixels around the tracked one, inside the frame', async () => {
+  const { FramePlayer } = await import('../frame-player.mjs');
+  const player = Object.create(FramePlayer.prototype);
+  player.canvas = { width: 720, height: 1280 };
+  for (const region of [[100.3, 200.7, 280.3, 380.7], [0, 0, 90.5, 90.5], [600.2, 1160.4, 719.8, 1280], [10, 20, 110, 120]]) {
+    const [left, top, side] = player.wholePixels(region);
+    assert.ok([left, top, side].every(Number.isInteger));
+    assert.ok(left <= region[0] && top <= region[1] && left + side >= region[2] && top + side >= region[3], `${region} in ${[left, top, side]}`);
+    assert.ok(left >= 0 && top >= 0 && left + side <= 720 && top + side <= 1280);
+  }
 });
 
 

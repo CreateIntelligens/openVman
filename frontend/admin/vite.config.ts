@@ -4,12 +4,16 @@ import path from "path";
 
 export default defineConfig({
   base: "/admin/",
+  build: {
+    // 保留 Vite 6 的瀏覽器支援下限。
+    target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
+  },
   plugins: [react()],
   resolve: {
     alias: {
-      "@contracts": path.resolve(__dirname, "../../contracts"),
-      "@shared": path.resolve(__dirname, "../shared"),
-      "@ricky0123/vad-web": path.resolve(__dirname, "node_modules/@ricky0123/vad-web"),
+      "@contracts": path.resolve(import.meta.dirname, "../../contracts"),
+      "@shared": path.resolve(import.meta.dirname, "../shared"),
+      "@ricky0123/vad-web": path.resolve(import.meta.dirname, "node_modules/@ricky0123/vad-web"),
     },
   },
   test: {
@@ -31,7 +35,7 @@ export default defineConfig({
     // HMR 固定使用 wss 以避免 HTTPS 頁面的 mixed content。不設
     // clientPort，讓 Vite 從瀏覽器實際載入的 origin 推導 443 或 8787。
     // nginx 的 /admin/ location 會將 WebSocket upgrade 代理到 Vite。
-    hmr: {
+    ws: {
       protocol: "wss",
     },
   },

@@ -1,30 +1,36 @@
-import { repairFrameSyncCorner } from "./frame-sync.mjs";
+import { coverFrameMarker, createMarkerReader, frameOnScreen } from "./frame-sync.mjs";
 import { CharacterBinding, MouthDynamics, decodeMouthPose } from "./character-adapter.mjs";
 import { SurfaceRenderer } from "./renderer.mjs";
+import { DEFAULT_TUNING, resolveTuning } from "./tuning.mjs";
+
+// No side of the drawn mouth goes past this, however large the person is in the picture.
+const MAX_SURFACE = 720;
 
 /** Video decoding and compositing use DOM coordinates, independently of GPU coordinates. */
 export class FramePlayer {
-  constructor(canvas, video, character) {
+  constructor(canvas, video, character, tuning) {
     this.canvas = canvas;
     this.video = video;
     this.character = character;
-    // Deliberately CPU-backed: with a GPU-backed canvas and a 4x CPU slowdown, speech
-    // fell to about 36 paints a second against 56 before.
-    this.context = canvas.getContext("2d", { willReadFrequently: true });
+    // Left on the GPU, and never read back: either would convert every video frame to
+    // pixels on the CPU.
+    this.context = canvas.getContext("2d");
+    this.readMarker = createMarkerReader();
     // Clean pixels of the mouth region of the current video frame, so a paint on the
     // same frame restores only that region instead of converting the whole video again.
     this.clean = document.createElement("canvas");
-    this.cleanContext = this.clean.getContext("2d", { willReadFrequently: true });
-    // The mesh lives in 180 units, but its pixels must outnumber the video's or the
-    // whole crop visibly softens the moment a large character starts speaking.
-    const side = Math.max(...character.frames.map(({ region }) => region[2] - region[0]));
-    this.surfaceSize = Math.max(180, Math.min(360, Math.ceil(side * 1.25)));
+    this.cleanContext = this.clean.getContext("2d");
+    // The video's pixels go in one for one and the mouth is drawn at twice their number, so
+    // coming back they are averaged in exact pairs. Scaled by odd amounts both ways, as before,
+    // the skin around a speaking mouth kept only some four fifths of its detail.
+    this.skinSize = Math.max(...character.frames.map(({ region }) => this.wholePixels(region)[2]));
+    this.surfaceScale = Math.min(2, MAX_SURFACE / this.skinSize);
     this.skin = document.createElement("canvas");
-    this.skin.width = this.skin.height = this.surfaceSize;
+    this.skin.width = this.skin.height = this.skinSize;
     this.skinContext = this.skin.getContext("2d");
     this.surface = document.createElement("canvas");
-    this.surface.width = this.surface.height = this.surfaceSize;
-    this.binding = new CharacterBinding(character);
+    this.surface.width = this.surface.height = Math.round(this.skinSize * this.surfaceScale);
+    this.binding = new CharacterBinding(character, resolveTuning(tuning));
     this.renderer = new SurfaceRenderer(this.surface, character);
     this.controls = new Float32Array(12);
     this.dynamics = new MouthDynamics();
@@ -50,13 +56,16 @@ export class FramePlayer {
     // Paint rate varies, so the pose eases by elapsed time rather than per paint.
     const elapsed = Math.min(0.1, (started - (this.lastDraw ?? started)) / 1000);
     this.lastDraw = started;
-    const pose = this.dynamics.step(decodeMouthPose(this.controls), elapsed);
+    const tuning = this.binding.tuning ?? DEFAULT_TUNING;
+    const pose = this.dynamics.step(decodeMouthPose(this.controls, tuning), elapsed * tuning.speed);
     ctx.save();
     ctx.globalAlpha = 1;
     if (fresh) {
       ctx.globalCompositeOperation = "copy";
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      this.readFrameMarker(video);
+      // After a seek the last reported time may still be the old frame's; the marker is not.
+      this.videoFrame = frameOnScreen(video, force ? undefined : this.mediaTime, this.readMarker);
+      coverFrameMarker(ctx, video, canvas.width, canvas.height);
       this.lastPresented = presented;
     }
     const geometry = this.binding.update(this.videoFrame, this.controls, pose);
@@ -73,13 +82,14 @@ export class FramePlayer {
     // A neutral control vector keeps the source frame byte-for-byte: sending
     // the crop through two resamplers would soften a resting mouth.
     if (overlay) {
-      const size = this.surfaceSize;
-      this.skinContext.clearRect(0, 0, size, size);
-      this.skinContext.drawImage(canvas, x, y, right - x, bottom - y, 0, 0, size, size);
-      this.renderer.render(geometry, this.skin);
+      const [left, top, side] = this.wholePixels([x, y, right, bottom]), all = this.skinSize;
+      this.skinContext.clearRect(0, 0, all, all);
+      this.skinContext.drawImage(canvas, left, top, side, side, 0, 0, side, side);
+      this.renderer.render(geometry, this.skin, [(right - x) / all, (x - left) / all, (y - top) / all]);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = geometry.activity;
-      ctx.drawImage(this.surface, x, y, right - x, bottom - y);
+      const drawn = side * this.surfaceScale;
+      ctx.drawImage(this.surface, 0, 0, drawn, drawn, left, top, side, side);
     }
     ctx.restore();
     this.paints.push({
@@ -91,39 +101,33 @@ export class FramePlayer {
     if (this.paints.length > 300) this.paints.shift();
   }
 
+  /** The square of whole video pixels around a crop, kept inside the frame: [left, top, side]. */
+  wholePixels([x, y, right, bottom]) {
+    const { width, height } = this.canvas;
+    let left = Math.floor(x), top = Math.floor(y);
+    const side = Math.min(width, height, Math.max(Math.ceil(right) - left, Math.ceil(bottom) - top));
+    left = Math.max(0, Math.min(left, width - side));
+    top = Math.max(0, Math.min(top, height - side));
+    return [left, top, side];
+  }
+
   /** The decoder's presented-frame counter, or undefined where the browser has none. */
   presentedFrame(video) {
     if (typeof video.requestVideoFrameCallback !== "function") return undefined;
     if (this.watchedVideo !== video) {
       if (this.watchedVideo) this.watchedVideo.cancelVideoFrameCallback?.(this.frameCallback);
       this.watchedVideo = video;
-      this.presented = undefined;
+      this.presented = this.mediaTime = undefined;
       const watch = (_, metadata) => {
         if (this.watchedVideo !== video) return;
         this.presented = metadata.presentedFrames;
+        this.mediaTime = metadata.mediaTime;
         this.frameCallback = video.requestVideoFrameCallback(watch);
       };
       this.frameCallback = video.requestVideoFrameCallback(watch);
     }
     // Until the first callback lands we cannot tell frames apart, so every paint is fresh.
     return this.presented;
-  }
-
-  /** Decode the modulo-seven frame marker, then repair the corner it occupies. */
-  readFrameMarker(video) {
-    const { context: ctx, canvas } = this;
-    const marker = ctx.getImageData(canvas.width - 2, 0, 2, 2).data;
-    let sum = 0;
-    for (let i = 0; i < marker.length; i += 4)
-      sum += marker[i] + marker[i + 1] + marker[i + 2];
-    const phase = Math.round(sum / 12 / 40);
-    const estimate = Math.floor(video.currentTime * 25);
-    const matches = Array.from(
-      { length: 7 },
-      (_, i) => estimate + i - 3,
-    ).filter((n) => n >= 0 && n % 7 === phase);
-    this.videoFrame = matches[0] ?? estimate;
-    repairFrameSyncCorner(ctx, canvas);
   }
 
   keepCleanRegion(left, top, right, bottom) {
@@ -156,6 +160,9 @@ export class FramePlayer {
     }
   }
 
+  /** Takes effect on the next paint, mid-sentence included. */
+  setTuning(values) { this.binding.tuning = resolveTuning(values); }
+
   /** Stop speaking: the mouth eases shut while painting, or at once when it is not. */
   releaseControls() {
     this.controls.fill(0);
@@ -165,7 +172,7 @@ export class FramePlayer {
   /** Pose a frozen frame directly; live playback eases through draw() instead. */
   holdControls(vector) {
     this.controls.set(vector);
-    this.dynamics.snap(decodeMouthPose(this.controls));
+    this.dynamics.snap(decodeMouthPose(this.controls, this.binding?.tuning));
   }
 
   start() {

@@ -261,7 +261,7 @@ test('a character load that fails mid-speech does not freeze an open mouth', asy
     globalThis.fetch = previous;
     globalThis.cancelAnimationFrame = previousCancel;
   }
-  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] });
+  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, expression: 0, latent: [0, 0, 0, 0, 0, 0] });
   assert.equal(player.restarted, true, 'the old character keeps playing after a failed switch');
 });
 
@@ -272,4 +272,13 @@ test('a video iOS will not load before a tap is reported at once, not after the 
   await assert.rejects(
     engine.loadCharacter('/person', { payload: encoded(payload()) }), { name: 'VideoNeedsGestureError' });
   assert.ok(performance.now() - started < 1000);
+});
+
+test('the tuning handed back is a copy, so editing it changes nothing until it is set', () => {
+  const engine = Object.create(AvatarEngine.prototype), seen = [];
+  engine.player = { setTuning: values => seen.push(values.opening) };
+  const back = engine.setTuning({ opening: 1.5 });
+  back.opening = 1.9;
+  assert.equal(engine.tuning.opening, 1.5);
+  assert.deepEqual(seen, [1.5]);
 });

@@ -1,5 +1,40 @@
 # Changelog
 
+## [2026-12-24]
+
+### Added
+
+- **[2026-12-24]** **實驗嘴型引擎可以即時調整畫法**：[`setTuning()`](frontend/shared/avatar-engine/README.md) 開放張嘴大小、嘴唇厚度、嘟嘴、放鬆笑容、牙齒與速度六項，各有上下限與建議範圍；不呼叫時畫面不變。前台與後台還沒有接上。
+- **[2026-12-24]** **照片人物引擎（尚未啟用）**：[`PhotoEngine`](frontend/shared/avatar-engine/photo/README.md) 讓一張正面照片做成的人物開口說話，沿用實驗嘴型引擎的聲音播放與嘴型模型，不需要影片。前台、SDK、後台與素材產製都還沒接上，現有人物不受影響。
+- **[2026-12-24]** **產生實驗嘴型資料時會提醒素材問題**：[`python -m pipeline.video_lips`](avatar-pipeline/README.md) 的輸出多了 `warnings`，指出嘴巴太小、臉側向一邊、整段露齒，或有時露齒有時閉嘴。只提醒，不擋下產生。
+- **[2026-12-24]** **實驗嘴型引擎已使用 [Rust 核心](native/mouth-core/README.md)**。網頁將聲音直接交給 WebAssembly 計算特徵與嘴型，超過一秒的音訊會自動分批。瀏覽器不支援 WebAssembly SIMD 時，前台與 SDK 會退回原版引擎。手機尚未實測。
+- **[2026-12-24]** **專案可以關掉「檢查回答是否查無資料」**：後台[回答功能](brain/README.md)多一個開關，關掉後每題少等約 0.2 秒，`no_answer` 只看知識庫有沒有命中。預設開啟，既有專案與新專案的行為都不變。
+
+### Changed
+
+- **[2026-12-24]** **前台、後台與 Avatar SDK 升級至 [Vite 8](docs/specs/02_FRONTEND_SPEC.md)**，打包核心改用 Rust 寫的 Rolldown，前台建置也省去重複的型別檢查。同機比較，前台建置從 14.8 秒縮至 8.6 秒、後台從 26.7 秒縮至 22.7 秒。支援的瀏覽器下限不變；SDK 仍是單一檔案，對外功能不變，大小相同。
+- **[2026-12-24]** **實驗嘴型張嘴時露出的是上排牙**：[牙齒](frontend/shared/avatar-engine/README.md)之前以一整排下排牙為主，看起來不自然。影片裡本來就露齒的人物，改用影片中本人的牙齒。
+- **[2026-12-24]** **實驗嘴型說話時，嘴周圍更清楚**：影片畫素不再縮放兩次，下巴一帶保留的細節由原影片的 79% 升到 89%。
+- **[2026-12-24]** **上傳不透明的人物圖片或影片時轉檔更快**。整格畫面都不透明時，[轉檔程式](avatar-pipeline/pipeline/frames.py)會在偵測人臉前跳過灰底混色，轉檔結果不變。
+- **[2026-12-24]** **實驗嘴型（v2）省一半主執行緒**：[引擎](frontend/shared/avatar-engine/README.md)改用瀏覽器回報的影格時間判斷目前是第幾格，不再每格讀回畫面右上角的標記。桌機 Chrome 說話時主執行緒用量 720p 由 30% 降到 16%、1080p 由 34% 降到 11%，格數也更準。不支援的瀏覽器照舊讀標記。
+- **[2026-12-24]** **實驗嘴型的張嘴幅度改看下臉長度**：之前看兩眼距離，嘴寬、下臉長的人物會被當成在笑而張得太小。既有人物不用重新產生資料。
+- **[2026-12-24]** **前台開頁下載量變小**：前台的 JS 與 CSS 在[建 image 時先壓好](frontend/app/Dockerfile)，[nginx](frontend/app/nginx/default.conf) 直接送壓縮檔；之前 `/assets/` 是原樣送出。不收 gzip 的用戶端照舊拿到原檔。
+- **[2026-12-24]** **前端 image 建置不再模擬 arm64**：[admin](frontend/admin/Dockerfile) 與[前台](frontend/app/Dockerfile)的 node 階段固定在原生架構跑，amd64 與 arm64 共用同一份產出；之前 arm64 那份在模擬器裡重建，admin 的 `pnpm build` 要 345 秒（原生 43 秒）。
+- **[2026-12-24]** **Python 測試跑得更快**：新增 [`scripts/run_python_tests.sh`](scripts/run_python_tests.sh)，在拋棄式容器裡平行跑 backend 或 Brain 的完整測試，暫存檔放記憶體；Brain 的[套件清單](brain/api/requirements.txt)補上 `pytest-xdist`。
+- **[2026-12-24]** **CI 與轉檔 image 改用 `uv` 裝 Python 套件**：[HTTP 契約檢查](.github/workflows/http-contracts.yml)與[轉檔 image](avatar-pipeline/Dockerfile) 之前用 `pip`，其他服務早已是 `uv`。
+
+### Security
+
+- **[2026-12-24]** **有漏洞的套件升級**：[向量服務](brain/embedding/requirements.txt)的 `transformers` 升到 5.25.0（內建 `serve` 可載入任意模型，我們沒有使用），連帶 `sentence-transformers` 6.2.0、`huggingface_hub` 2.8.0；admin 的 `postcss-selector-parser` 用 `pnpm.overrides` 固定到 6.1.6，只在建置時用到。同一批 240 段文字的新舊向量相似度都在 0.99999 以上，檢索前 5 名相同，既有索引不用重做。
+
+### Fixed
+
+- **[2026-12-24]** **實驗嘴型在安靜與說話之間切換不再突然**：笑容約半秒內[慢慢放鬆、慢慢回來](frontend/shared/avatar-engine/README.md)，停止時嘴唇約 0.3 秒閉回；之前分別是 0.15 秒和不到 0.1 秒，看起來像跳一下。
+- **[2026-12-24]** **帶著微笑的人物，說話停頓時不再閃回笑臉**：[實驗嘴型](frontend/shared/avatar-engine/character-adapter.mjs)閉嘴的瞬間會露出影片原本的笑容。
+- **[2026-12-24]** **照片人物引擎（尚未啟用）的眨眼、記憶體與通道對應**：閉眼時睫毛改成朝下、眼皮邊緣不再有階梯；[高倍螢幕最多每個 CSS 像素畫 2 個像素](frontend/shared/avatar-engine/photo/README.md)，手機要畫的像素約少七成；素材檔改為邊解壓邊檢查大小；換人物或載入失敗時，圖片與牙齒佔的記憶體會全部放掉；素材的通道順序不同也不會動錯地方。
+- **[2026-12-24]** **帶著微笑的人物，實驗嘴型說話時不再變成月牙形的開口**：說話時[嘴角先放鬆](frontend/shared/avatar-engine/README.md)，停下來再回到影片的笑容；之前只有露齒笑的人物會這樣。既有人物不用重新產生資料。
+- **[2026-12-24]** **影片有時露齒的人物，實驗嘴型說話時嘴唇不再變成鋸齒**：[嘴唇追蹤](avatar-pipeline/pipeline/video_lips.py)之前把暖光下的牙齒有一半當成閉嘴。這類人物要重新產生 `render_data.json.gz` 才會生效。
+
 ## [2026-12-23]
 
 ### Added

@@ -294,7 +294,7 @@ Backend 驗證廠商帳號後，以內部權杖和 `X-OpenVMan-Vendor` 標頭轉
 | `knowledge_searched` | 本輪有沒有呼叫 `search_knowledge`（不論結果） |
 | `no_answer` | `knowledge_searched` 為 true 且沒有任何知識庫引用 |
 
-有引用不代表模型真的照著回答，`qa`／`knowledge` 只表示知識庫有命中。對話可使用網路搜尋時，知識庫沒命中但網路有結果的回答也是 `no_answer: true`。檢索門檻刻意放寬（相似度 0.68，接住錯字與跨語言），沾邊卻沒有答案的問題也會帶回段落（2026-10-14 醫院專案問「火星上有幾座醫院？」最高相似度 0.70）；相似度切不乾淨（相關最低 0.711、無關最高 0.719），所以有引用時再以決策鏈問一題 noul「回覆是不是在說查不到」（purpose `no_answer`，`NO_ANSWER_JUDGE_TIMEOUT_SECONDS` 預設 0.8 秒，`NO_ANSWER_JUDGE_ENABLED` 可關），機率 ≥ 0.5 即 `no_answer: true`；逾時或失敗只看引用。10 句真實回覆實測全對、每句約 0.12 秒。
+有引用不代表模型真的照著回答，`qa`／`knowledge` 只表示知識庫有命中。對話可使用網路搜尋時，知識庫沒命中但網路有結果的回答也是 `no_answer: true`。檢索門檻刻意放寬（相似度 0.68，接住錯字與跨語言），沾邊卻沒有答案的問題也會帶回段落（2026-10-14 醫院專案問「火星上有幾座醫院？」最高相似度 0.70）；相似度切不乾淨（相關最低 0.711、無關最高 0.719），所以有引用時再以決策鏈問一題 noul「回覆是不是在說查不到」（purpose `no_answer`，`NO_ANSWER_JUDGE_TIMEOUT_SECONDS` 預設 0.8 秒，`NO_ANSWER_JUDGE_ENABLED` 可關全部，後台「回答功能 → 檢查回答是否查無資料」可關單一專案），機率 ≥ 0.5 即 `no_answer: true`；逾時或失敗只看引用。10 句真實回覆實測全對、每句約 0.12 秒。
 
 ## 工具
 
@@ -358,6 +358,7 @@ Backend 對一般及串流對話、Gemini Live 傳入可信 `X-OpenVMan-Web-Sear
 後台「專案管理 → 回答功能」使用工作區的 `.kb_settings.json`。新專案的 `memory_enabled`、`graph_enabled` 皆為 `false`；建立表單上勾選的項目會在專案建好後立刻以 `PATCH /knowledge/features` 打開，失敗時提示到「回答功能」重設。設定檔裡沒有某個開關欄位時視為開啟，所以升版前就存在的專案、從備份還原或回滾過的專案都維持原本行為，不需要遷移。設定檔損壞或欄位不是布林值時視為關閉；在損壞的設定檔上存語言分流時，兩個開關會明寫為關閉。只改語言分流不會補寫開關欄位。
 
 - **記憶**關閉時，HTTP chat 略過 auto recall 與其 Jev 過濾／LLM 摘要，不把 `MEMORY.md` 放進提示詞。HTTP chat 與 Gemini Live 都略過每輪的 `needs_memory` 分類、停用 `search_memory`／`save_memory` 和每日日誌。Live 依開關組裝 Gemini 的記憶上下文與工具宣告。調整開關後，既有連線會在當前回合結束、下次收到輸入時重連。每日摘要與索引維護跳過該專案。對話歷史、匯出與備份照常讀寫 SQLite。既有日誌與長期記憶保留，另有 Dreaming Light Phase 會讀每日日誌的摘要。
+- **檢查回答是否查無資料**（`no_answer_judge_enabled`）預設開，只有明確寫 `false` 才關。關閉時有引用就不再問決策鏈，每輪少等約 0.2 秒，`no_answer` 只看有沒有知識庫引用；外部系統用 `no_answer` 播拒答句的專案不要關。
 - **知識圖譜擴展**關閉時，`search_knowledge.related` 為空，引用僅來自直接命中的段落。模型的 `graph_query`、`graph_explain`、`graph_status` 和共用 `graphify:run` 不可用。後台仍可查看與重建知識圖譜。
 
 專案讀取權可用 `GET /api/v1/knowledge/settings?project_id=...` 讀取兩個開關。具「改其他設定」的內部帳號可用 `PATCH /api/v1/knowledge/features` 傳入 `project_id` 及至少一個布林開關，回應更新後的完整設定。語言分流與回答秒數沿用 `PUT /api/v1/knowledge/settings`。

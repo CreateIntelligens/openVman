@@ -23,6 +23,9 @@ KB_SETTINGS_FILENAME = ".kb_settings.json"
 DEFAULT_REPLY_SECONDS = 20
 MAX_REPLY_SECONDS = 120
 _FEATURE_FIELDS = ("memory_enabled", "graph_enabled")
+# 有引用時再問一次「回覆是不是在說查不到」。整合方靠它決定要不要播拒答句，所以跟上面兩項
+# 相反：只有明確寫 false 才關，缺欄位、檔案損壞或值不對都照舊判斷。
+_NO_ANSWER_JUDGE = "no_answer_judge_enabled"
 
 
 def _path(project_id: str) -> Path:
@@ -50,6 +53,7 @@ def _normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
         "reply_seconds": _normalize_seconds(values.get("reply_seconds")),
         # 舊專案缺欄位時沿用開啟，讀不到有效設定或明寫非布林值時關閉。
         **{field: raw is not None and values.get(field, True) is True for field in _FEATURE_FIELDS},
+        _NO_ANSWER_JUDGE: values.get(_NO_ANSWER_JUDGE) is not False,
     }
 
 
@@ -105,17 +109,25 @@ def save_kb_settings(
 
 
 def save_project_features(
-    project_id: str, *, memory_enabled: bool | None = None, graph_enabled: bool | None = None,
+    project_id: str,
+    *,
+    memory_enabled: bool | None = None,
+    graph_enabled: bool | None = None,
+    no_answer_judge_enabled: bool | None = None,
 ) -> dict[str, Any]:
+    fields = (*_FEATURE_FIELDS, _NO_ANSWER_JUDGE)
+    values = (memory_enabled, graph_enabled, no_answer_judge_enabled)
     return _update_settings(project_id, {
-        field: value
-        for field, value in zip(_FEATURE_FIELDS, (memory_enabled, graph_enabled))
-        if value is not None
+        field: value for field, value in zip(fields, values) if value is not None
     })
 
 
 def memory_enabled(project_id: str = "default") -> bool:
     return load_kb_settings(project_id)["memory_enabled"]
+
+
+def no_answer_judge_enabled(project_id: str = "default") -> bool:
+    return load_kb_settings(project_id)[_NO_ANSWER_JUDGE]
 
 
 def reply_seconds(project_id: str = "default") -> int:

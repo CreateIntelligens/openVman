@@ -1,0 +1,37 @@
+name: Rust mouth core
+
+on:
+  pull_request:
+    paths: &paths
+      - "native/mouth-core/**"
+      - "frontend/shared/avatar-engine/inference/streaming-fbank.mjs"
+      - ".github/workflows/mouth-core.yml"
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  mouth-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: native/mouth-core
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100 --profile minimal --component clippy --target aarch64-apple-ios,aarch64-linux-android
+          rustup default 1.100
+      # JS 版的特徵改了，這裡的標準答案就會不同；Rust 版要跟著改。
+      - name: Check the reference against the JS features
+        run: node tests/fixtures/make-fbank.mjs && git diff --exit-code -- tests/fixtures
+      - run: cargo test --release
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: Build for phones
+        run: |
+          cargo build --release --target aarch64-apple-ios
+          cargo build --release --target aarch64-linux-android

@@ -245,6 +245,25 @@ describe("Projects", () => {
     });
   });
 
+  it("shows the no-answer check on by default and saves only that switch", async () => {
+    projectsState.fetchProjects.mockResolvedValue({ projects: [{ ...project, can_edit_features: true }] });
+    const current = { language_routes: ["zh"], memory_enabled: false, graph_enabled: false };
+    const fetch = mockFeatureSettings(
+      Response.json(current),
+      Response.json({ ...current, no_answer_judge_enabled: false }),
+    );
+    render(<Projects />);
+    expect(screen.queryByRole("checkbox", { name: /查無資料/ })).toBeNull();
+
+    const dialog = await openFeatureSettings();
+    fireEvent.click(await dialog.findByRole("switch", { name: "檢查回答是否查無資料", checked: true }));
+    fireEvent.click(dialog.getByRole("button", { name: "儲存" }));
+    expect(await screen.findByText("已儲存回答功能設定。")).toBeTruthy();
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      project_id: "project-a", no_answer_judge_enabled: false,
+    });
+  });
+
   it("keeps saving disabled when the current switches could not be loaded", async () => {
     projectsState.fetchProjects.mockResolvedValue({ projects: [{ ...project, can_edit_features: true }] });
     const fetch = mockFeatureSettings(Response.json({ detail: "讀取失敗" }, { status: 503 }));
