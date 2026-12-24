@@ -25,6 +25,7 @@ EXPORT_COLUMNS: tuple[str, ...] = (
     "語言",
     "第一層",
     "第二層",
+    "第三層",
     "問題",
     "答案",
     "圖片",
@@ -49,20 +50,20 @@ def content_disposition_attachment(filename: str) -> str:
     return f"attachment; filename*=UTF-8''{quote(filename, safe='')}"
 
 
-def _split_category_path(path: list[str]) -> tuple[str, str, str]:
-    """Map a root-to-node label path into ``(語言, 第一層, 第二層)``.
+def _split_category_path(path: list[str]) -> tuple[str, str, str, str]:
+    """Map a root-to-node label path into ``(語言, 第一層, 第二層, 第三層)``.
 
-    分類樹最多兩層（語言分類不計）；若遇到更深的舊資料，第二層以下以「 / 」接起來放第二層。
+    分類樹最多三層（語言分類不計）；若遇到更深的舊資料，第三層以下以「 / 」接起來放第三層。
     """
     if not path:
-        return "", "", ""
+        return "", "", "", ""
     if is_language_label(path[0]):
         language, rest = path[0], path[1:]
     else:
         language, rest = "", path
     level1 = rest[0] if rest else ""
-    level2 = " / ".join(rest[1:]) if len(rest) > 1 else ""
-    return language, level1, level2
+    level2 = rest[1] if len(rest) > 1 else ""
+    return language, level1, level2, " / ".join(rest[2:])
 
 
 def _filter_node_entries(
@@ -89,20 +90,21 @@ def collect_export_rows(
     project_id: str = "default",
     *,
     visible: Callable[[str], bool] | None = None,
-) -> list[tuple[str, str, str, str, str, str, str, str, int | str]]:
+) -> list[tuple[str, str, str, str, str, str, str, str, str, int | str]]:
     """Collect every quick Q&A row in tree order, followed by uncategorized questions."""
-    rows: list[tuple[str, str, str, str, str, str, str, str, int | str]] = []
+    rows: list[tuple[str, str, str, str, str, str, str, str, str, int | str]] = []
 
     def walk(node: dict[str, Any], prefix: list[str]) -> None:
         label = node.get("label") or node["node_id"]
         path = [*prefix, label]
-        language, level1, level2 = _split_category_path(path)
+        language, level1, level2, level3 = _split_category_path(path)
         node_rows = _rows_of(_filter_node_entries(node, visible), project_id)
         for position, row in enumerate(node_rows, start=1):
             rows.append((
                 language,
                 level1,
                 level2,
+                level3,
                 row.get("q") or "",
                 row.get("a") or "",
                 row.get("img") or "",
@@ -121,6 +123,7 @@ def collect_export_rows(
         if item.get("category_ids"):
             continue
         rows.append((
+            "",
             "",
             "",
             "",

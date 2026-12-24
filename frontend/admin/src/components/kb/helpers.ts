@@ -495,8 +495,8 @@ export function getQaNodeParentId(nodes: QaNode[], targetId: string): string | n
   return ancestors && ancestors.length > 0 ? ancestors[ancestors.length - 1] : null;
 }
 
-export const QA_CATEGORY_DEPTH_LIMIT = 2;
-export const QA_CATEGORY_DEPTH_MESSAGE = "快速回覆最多兩層分類（語言分類不計），移到這裡會超過限制。";
+export const QA_CATEGORY_DEPTH_LIMIT = 3;
+export const QA_CATEGORY_DEPTH_MESSAGE = "快速回覆最多三層分類（語言分類不計），移到這裡會超過限制。";
 
 /** 同一分類可以掛在多處，取最深的位置，以免其中一條路徑超過限制。 */
 export function qaCategoryDepth(nodes: QaNode[], nodeId: string): number {

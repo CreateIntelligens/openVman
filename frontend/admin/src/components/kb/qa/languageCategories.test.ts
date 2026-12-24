@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { QaNode } from "../../../hooks/useQaNodes";
+import { QA_CATEGORY_DEPTH_LIMIT } from "../helpers";
 import {
   isLanguageCategory,
   isLanguageCategoryLabel,
@@ -32,6 +33,11 @@ describe("language category names", () => {
   it("match the names Brain files imported tables under", () => {
     const source = readFileSync(resolve(REPO_ROOT, "brain/api/knowledge/qa_category_depth.py"), "utf8");
     expect(LANGUAGE_CATEGORY_LABELS).toEqual(labelsIn(source, /LANGUAGE_LABELS[^=]*=\s*\{(.*?)\}/s));
+  });
+
+  it("allow as many levels below a language as Brain does", () => {
+    const source = readFileSync(resolve(REPO_ROOT, "brain/api/knowledge/qa_category_depth.py"), "utf8");
+    expect(source).toMatch(new RegExp(`^QA_CATEGORY_DEPTH_LIMIT = ${QA_CATEGORY_DEPTH_LIMIT}$`, "m"));
   });
 
   it("ignore case and surrounding spaces", () => {

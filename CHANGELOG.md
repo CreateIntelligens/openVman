@@ -12,6 +12,7 @@
 
 ### Changed
 
+- **[2026-12-24]** **快速問答的分類放寬到三層**：後台新增、拖曳與「移到…」，以及[問答表匯入](docs/guides/qa-table-format.md)都可以放到第三層（語言分類不計）。問答表多一個選填的「第三層」欄，舊表格照樣能用；匯出的 Excel 也多這一欄，超過三層的舊分類併進第三層。
 - **[2026-12-24]** **照片人物改名 gnm，並與實驗嘴型共用同一個引擎（尚未啟用）**：[`AvatarEngine.loadGnmCharacter()`](frontend/shared/avatar-engine/gnm/README.md) 取代 `PhotoEngine`，聲音與嘴型模型只有一份，兩種人物來回切換不必重新點擊畫面。素材檔改名 `gnm_face.vman.gz`；程式與 three.js 隨前台送出，載入照片人物時才下載。
 - **[2026-12-24]** **嵌入網站要自己開啟才會用 v2 嘴型**：[Avatar SDK](docs/guides/avatar-embed/README.md#啟用-v2-嘴型) 的 `init()` 新增 `engines`，寫 `engines: ["v2"]` 而且人物在後台也選了 v2 才會用；沒寫一律用原版，也不再查詢嘴型設定。之前只要後台切換人物，已嵌入的網站就會跟著變。原版的用法、端點與檔案都沒有變。
 - **[2026-12-24]** **「實驗」嘴型改名為 v2**：後台選單、[`PUT /api/v1/avatar/{char_id}/mouth-engine`](docs/guides/avatar-character-assets.md) 與兩支 `mouth-engines` 端點改用 `v2`。舊名稱 `experimental` 仍可送出，舊人物的設定不用改；還沒更新的前台與 SDK 遇到 `v2` 會播原版。

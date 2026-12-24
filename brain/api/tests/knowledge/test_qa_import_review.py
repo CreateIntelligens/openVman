@@ -451,7 +451,7 @@ def test_refuses_row_with_both_path_and_levels_without_writing(workspace: Path):
     assert summary["committed"] == []
     assert summary["skipped"] == ["faq.csv"]
     reason = summary["skip_reasons"]["faq.csv"]
-    assert "「題目一」、「題目二」同時填了「分類」和「第一層／第二層」，請只用一種" in reason
+    assert "「題目一」、「題目二」同時填了「分類」和「第一層／第二層／第三層」，請只用一種" in reason
     assert "題目三" not in reason
     assert not (workspace / "knowledge" / "qa").exists()
     assert nodes_file.read_bytes() == nodes_before
@@ -482,15 +482,24 @@ def test_refuses_row_with_level2_without_level1_without_writing(workspace: Path)
     assert (workspace / "raw" / "faq.csv").exists()
 
 
-def test_refuses_path_exceeding_two_levels_after_language_prefix_without_writing(workspace: Path):
+def test_level3_places_questions_and_refuses_a_gap_above_it(workspace: Path):
+    _languages()
+    _raw(workspace, "gap.csv", "第一層,第二層,第三層,問題,答案\n產品,,EUS,題目一,答案一\n")
+    assert "「題目一」有第三層但沒有第二層" in commit_raw_documents("default")["skip_reasons"]["gap.csv"]
+
+    _import(workspace, "faq.csv", "語言,第一層,第二層,第三層,問題,答案\n中文,產品,脫水泵,EUS,EUS 有哪些馬力？,0.5 到 2 HP。\n")
+    assert _tree_paths_of_questions() == {"EUS 有哪些馬力？": ["中文", "產品", "脫水泵", "EUS"]}
+
+
+def test_refuses_path_exceeding_three_levels_after_language_prefix_without_writing(workspace: Path):
     _languages()
     nodes_file = workspace / "knowledge" / ".qa_nodes.json"
     nodes_before = nodes_file.read_bytes()
     table = (
         "分類,問題,答案\n"
-        "中文/A/B/C,題目一,答案一\n"
-        "A/B/C,題目二,答案二\n"
-        "中文/A/B,題目三,答案三\n"
+        "中文/A/B/C/D,題目一,答案一\n"
+        "A/B/C/D,題目二,答案二\n"
+        "中文/A/B/C,題目三,答案三\n"
     )
     _raw(workspace, "faq.csv", table)
 
@@ -499,7 +508,7 @@ def test_refuses_path_exceeding_two_levels_after_language_prefix_without_writing
     assert summary["committed"] == []
     assert summary["skipped"] == ["faq.csv"]
     reason = summary["skip_reasons"]["faq.csv"]
-    assert "「題目一」、「題目二」的分類超過兩層" in reason
+    assert "「題目一」、「題目二」的分類超過三層" in reason
     assert "題目三" not in reason
     assert not (workspace / "knowledge" / "qa").exists()
     assert nodes_file.read_bytes() == nodes_before
