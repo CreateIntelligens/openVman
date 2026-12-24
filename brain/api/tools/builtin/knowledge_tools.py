@@ -5,6 +5,7 @@ from typing import Any
 from config import get_settings
 from core.turn_budget import number_setting
 from knowledge.kb_settings import load_kb_settings, memory_enabled, primary_language
+from knowledge.qa_tapped import tapped_record
 from memory.language_detect import detect_language, route_language
 from safety.observability import record_node_attempt
 from safety.vendor_access import vendor_workspace_path
@@ -228,6 +229,12 @@ def _search_tool(table_name: str, args: dict[str, Any]) -> dict[str, Any]:
                 break
 
     merged = merge_search_results(grouped, limit=fused_limit(top_k, mode_settings()))
+    # 使用者點的那一題一定要在，而且排最前面；檢索若也查到同一題就不重複放。
+    if table_name == "knowledge" and (tapped := tapped_record(user_msg, project_id)):
+        merged = [tapped, *(
+            row for row in merged
+            if row.get("path") != tapped["path"] or row.get("text") != tapped["text"]
+        )]
 
     # 3. Graph RAG: pull in chunks from files one hop away in the concept graph,
     #    so related concepts the query didn't lexically match still reach the LLM.

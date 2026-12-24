@@ -103,3 +103,28 @@ def test_lancedb_errors_are_not_mistaken_for_an_embedding_outage(monkeypatch):
         knowledge_tools._search_one_with_fallback(
             "knowledge", "DIVA", 3, "default", "p", None, lexical_only=False,
         )
+
+
+def test_the_tapped_question_comes_first_even_when_the_search_misses_it(monkeypatch):
+    from tools.builtin import knowledge_tools
+    from tools.context import active_user_message
+
+    own = {"text": "主題：quick\n問題：DPI\n回答：變頻驅動器。", "path": "quick.csv", "_distance": 0.0}
+    other = {"text": "主題：qa\n問題：DPC 的取樣頻率\n回答：…", "path": "qa.csv", "_distance": 0.2}
+    found = [other]
+    monkeypatch.setattr(knowledge_tools, "_search_one_with_fallback", lambda *a, **kw: (list(found), "v", [1.0]))
+    monkeypatch.setattr(knowledge_tools, "_expand_via_graph", lambda *a, **kw: [])
+    monkeypatch.setattr(knowledge_tools, "tapped_record", lambda text, project_id: own if text == "數位壓力控制 DPI" else None)
+
+    def rows(text: str) -> list[str]:
+        token = active_user_message.set(text)
+        try:
+            return [row["text"] for row in knowledge_tools._search_tool("knowledge", {"queries": [text]})["results"]]
+        finally:
+            active_user_message.reset(token)
+
+    assert rows("數位壓力控制 DPI") == [own["text"], other["text"]]
+    found.append(dict(own, _distance=0.1))
+    assert rows("數位壓力控制 DPI") == [own["text"], other["text"]]
+    found[1]["_distance"] = 0.3
+    assert rows("DPC 的取樣頻率") == [other["text"], own["text"]]
