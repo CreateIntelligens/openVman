@@ -23,7 +23,7 @@ def test_sdk_catalog_and_assets(embed_env, tmp_path, monkeypatch):
             char_id=char_id, label=char_id, video_bytes=b"webm",
             data_bytes=b"legacy", render_data_bytes=sidecar(),
         )
-        store.set_mouth_engine(char_id, "experimental")
+        store.set_mouth_engine(char_id, "v2")
     for char_id, project in (
         ("ours", "default"), ("theirs", "other"), ("incomplete", "default"),
     ):
@@ -56,7 +56,7 @@ def test_sdk_catalog_and_assets(embed_env, tmp_path, monkeypatch):
         }
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
     assert response.json()["engines"]["aria"]["mouth_engine"] == "original"
-    assert response.json()["engines"]["ours"]["mouth_engine"] == "experimental"
+    assert response.json()["engines"]["ours"]["mouth_engine"] == "v2"
     asset = "/static/characters/ours/render_data.json.gz"
     assert client.get(asset).status_code == 404
     payload = (root / "ours" / "render_data.json.gz").read_bytes()

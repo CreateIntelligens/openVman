@@ -168,7 +168,7 @@ export interface EngineAssets {
   saveToCache: () => Promise<void>;
 }
 
-type EngineChoice = "experimental" | "original" | "unknown";
+type EngineChoice = "v2" | "original" | "unknown";
 
 /** "unknown" means the server could not answer, as opposed to answering "original". */
 async function engineChoice(
@@ -185,8 +185,8 @@ async function engineChoice(
     });
     if (!response.ok) return response.status >= 500 ? "unknown" : "original";
     const info = (await response.json())?.engines?.[characterId];
-    return info?.mouth_engine === "experimental" && info.has_render_data === true
-      ? "experimental" : "original";
+    return info?.mouth_engine === "v2" && info.has_render_data === true
+      ? "v2" : "original";
   } catch {
     return "unknown";
   } finally {
@@ -204,7 +204,7 @@ export async function selectAvatarAssets(
   const key = assetKey(origin, assetsBaseUrl, embedKey);
   const load = async (): Promise<LoadedGroup | null> => {
     const choice = await engineChoice(origin, characterId, embedKey);
-    if (choice === "experimental") return (await loadCharacterGroup(group, useCache, key)).loaded;
+    if (choice === "v2") return (await loadCharacterGroup(group, useCache, key)).loaded;
     if (choice === "original" || !useCache) return null;
     // 伺服器暫時沒回答：這個瀏覽器上次存的是 v2，就照樣用它，跟原版斷線時一樣還能顯示。
     for (const candidate of key ? [group, keyedGroup(group, key)] : [group]) {

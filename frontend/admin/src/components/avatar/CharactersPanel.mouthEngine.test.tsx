@@ -42,13 +42,13 @@ describe("CharactersPanel mouth engine", () => {
     const select = screen.getByLabelText(/嘴型/) as HTMLSelectElement;
     expect(select.value).toBe("original");
     expect(select.disabled).toBe(true);
-    expect(screen.getByText("（還沒有實驗嘴型資料）")).toBeTruthy();
+    expect(screen.getByText("（還沒有 v2 嘴型資料）")).toBeTruthy();
   });
 
   it("switches a character that has render data", () => {
     const onChange = renderPanel([character({ has_render_data: true, mouth_engine: "original" })]);
-    fireEvent.change(screen.getByLabelText(/嘴型/), { target: { value: "experimental" } });
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ char_id: "hero" }), "experimental");
+    fireEvent.change(screen.getByLabelText(/嘴型/), { target: { value: "v2" } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ char_id: "hero" }), "v2");
   });
 
   it("is hidden from accounts that cannot manage characters", () => {

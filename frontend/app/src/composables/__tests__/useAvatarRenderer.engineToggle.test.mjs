@@ -7,7 +7,7 @@ import { build } from "esbuild";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// The experimental engine needs a browser; a fake stands in so the switching logic runs in node.
+// The v2 engine needs a browser; a fake stands in so the switching logic runs in node.
 const fakeModules = {
   name: "fake-engine",
   setup(builder) {
@@ -110,10 +110,10 @@ test("characters stay on the original runtime unless switched", async () => {
   assert.deepEqual(original.calls.at(-1), ["push", 4]);
 });
 
-test("an experimental character runs on the engine and the original pauses", async () => {
-  const { renderer, original, engine, originalVideo } = setup({ hero: "experimental" });
+test("a v2 character runs on the engine and the original pauses", async () => {
+  const { renderer, original, engine, originalVideo } = setup({ hero: "v2" });
   await renderer.loadCharacter("hero", undefined, "p1", {});
-  assert.equal(renderer.activeEngine.value, "experimental");
+  assert.equal(renderer.activeEngine.value, "v2");
   assert.deepEqual(engine.calls, [["load", "hero"]]);
   assert.ok(originalVideo.paused, "the hidden original video stops decoding");
   assert.equal(originalVideo.src, "", "an original video without a source idles the vendor loop");
@@ -128,7 +128,7 @@ test("an experimental character runs on the engine and the original pauses", asy
 });
 
 test("switching back hands the screen to the original video again", async () => {
-  const { renderer, original, engine, originalVideo } = setup({ hero: "experimental" });
+  const { renderer, original, engine, originalVideo } = setup({ hero: "v2" });
   await renderer.loadCharacter("hero", undefined, "p1", {});
   let videoAtLoad;
   original.loadCharacter = async (charId) => { videoAtLoad = globalThis.window.characterVideo; original.calls.push(["load", charId]); };
@@ -142,7 +142,7 @@ test("switching back hands the screen to the original video again", async () => 
 for (const reason of ["Refused to create a worker", "Init error: This browser does not support WebAssembly SIMD"]) {
   test(`the original runtime takes over after ${reason}`, async (t) => {
     t.mock.method(console, "warn", () => {});
-    const { renderer, original, engine, originalVideo } = setup({ hero: "experimental" });
+    const { renderer, original, engine, originalVideo } = setup({ hero: "v2" });
     engine.loadCharacter = async () => { throw new Error(reason); };
     await renderer.loadCharacter("hero", undefined, "p1", {});
     assert.equal(renderer.activeEngine.value, "original");
@@ -154,7 +154,7 @@ for (const reason of ["Refused to create a worker", "Init error: This browser do
 }
 
 test("motion-profile characters always use the original runtime", async () => {
-  const { renderer, engine } = setup({ "hciot-motion": "experimental" });
+  const { renderer, engine } = setup({ "hciot-motion": "v2" });
   await renderer.loadCharacter("hciot-motion", undefined, HCIOT_MOTION_PROJECT_IDS[0], {});
   assert.deepEqual(engine.calls, []);
 });

@@ -16,15 +16,15 @@
     <canvas
       id="canvas_video"
       class="avatar-display"
-      :class="{ 'avatar-display--off': mouthEngine === 'experimental' }"
+      :class="{ 'avatar-display--off': mouthEngine === 'v2' }"
       :width="width"
       :height="height"
     />
-    <!-- The experimental mouth engine draws here, only for characters switched to it -->
+    <!-- The v2 mouth engine draws here, only for characters switched to it -->
     <canvas
       id="canvas_engine"
       class="avatar-display avatar-engine-display"
-      :class="{ 'avatar-display--off': mouthEngine !== 'experimental' }"
+      :class="{ 'avatar-display--off': mouthEngine !== 'v2' }"
       :data-mouth-engine="mouthEngine"
     />
     <canvas id="avatar-motion-held" class="avatar-motion-held" aria-hidden="true" />
@@ -63,7 +63,7 @@ const props = withDefaults(defineProps<{
   motionState?: string | null
   motionTransitioning?: boolean
   motionPending?: number
-  mouthEngine?: "original" | "experimental"
+  mouthEngine?: "original" | "v2"
 }>(), {
   width: 800,
   height: 800,

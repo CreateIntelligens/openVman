@@ -303,7 +303,7 @@ export default function Avatar() {
       );
       setStatus({
         type: "success",
-        message: `${character.label} 改用${engine === "experimental" ? "實驗" : "原版"}嘴型`,
+        message: `${character.label} 改用${engine === "v2" ? " v2 " : "原版"}嘴型`,
       });
     } catch (err) {
       setStatus({ type: "error", message: errorMessage(err) });

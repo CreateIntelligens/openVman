@@ -5,8 +5,8 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../dist/openvman-avatar-sdk.js", import.meta.url), "utf8");
 const origin = "https://avatar.example";
-const setting = { mouth_engine: "experimental", has_render_data: true };
-const options = { characterId: "demo", embedKey: "test-key" };
+const setting = { mouth_engine: "v2", has_render_data: true };
+const options = { characterId: "demo", embedKey: "test-key", engines: ["v2"] };
 
 function page({ lookup = () => Response.json({ engines: { demo: setting } }), missing, storage, startError, loadError, serve } = {}) {
   const requests = [];
@@ -210,6 +210,49 @@ for (const [reason, config] of Object.entries({
     assert.deepEqual(calls, []);
   });
 }
+
+// The character is set to the new engine throughout: only the site decides whether it is used.
+for (const [site, engines] of [["says nothing", undefined], ["lists none", []], ["lists only an engine this SDK does not know", ["later"]]]) {
+  test(`a site that ${site} keeps the original engine and never asks for the setting`, async () => {
+    for (const mouth_engine of ["v2", "gnm"]) {
+      const { sdk, requests, calls } = page({ lookup: () => Response.json({ engines: { demo: { ...setting, mouth_engine, has_gnm_data: true } } }) });
+      const { engines: _, ...plain } = options;
+      // Deliberately stop at the legacy downloads. Its startup has separate tests.
+      await assert.rejects(sdk.init(engines ? { ...plain, engines } : plain), { code: "RESOURCE_LOAD_FAILED" });
+      assert.ok(requests.some(r => r.url.endsWith("/static/characters/demo/combined_data.json.gz")));
+      assert.ok(!requests.some(r => /mouth-engines|render_data|sdk\/engine/.test(r.url)));
+      assert.deepEqual(calls, []);
+    }
+  });
+}
+
+test("a site that turned v2 off does not fall back to its stored v2 copy", async () => {
+  const storage = cacheStorage();
+  const first = await page({ storage }).sdk.init(options);
+  await settle();
+  first.destroy();
+  const down = () => new Response(null, { status: 503 });
+  const { sdk, calls } = page({ storage, lookup: down, serve: down });
+  await assert.rejects(sdk.init({ ...options, engines: undefined }), { code: "RESOURCE_LOAD_FAILED" });
+  assert.deepEqual(calls, []);
+});
+
+test("an engine the site did not ask for is not used, whatever the character is set to", async () => {
+  const { sdk, calls } = page({ lookup: () => Response.json({ engines: { demo: { ...setting, mouth_engine: "gnm" } } }) });
+  await assert.rejects(sdk.init(options), { code: "RESOURCE_LOAD_FAILED" });
+  assert.deepEqual(calls, []);
+});
+
+test("engines must be a list of names, and belongs to the settings of a running avatar", async () => {
+  for (const engines of ["v2", [2], null]) {
+    await assert.rejects(page().sdk.init({ ...options, engines }), { code: "INVALID_OPTIONS" });
+  }
+  const { sdk } = page();
+  const avatar = await sdk.init(options);
+  assert.equal(await sdk.init({ ...options, engines: ["v2", "v2"] }), avatar);
+  await assert.rejects(sdk.init({ ...options, engines: [] }), { code: "INSTANCE_EXISTS" });
+  avatar.destroy();
+});
 
 test("a streamed greeting resolves only when engine playback finishes", async () => {
   const { sdk, engine, calls } = page();
