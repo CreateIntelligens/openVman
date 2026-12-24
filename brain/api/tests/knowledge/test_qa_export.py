@@ -150,6 +150,7 @@ def test_export_workbook_columns_order_display_shared_uncategorized_and_filename
             "中文",
             "服務",
             "營業時間",
+            None,
             "營業時間是幾點？",
             "週一到週五早上九點到下午六點。",
             "hours.png",
@@ -161,6 +162,7 @@ def test_export_workbook_columns_order_display_shared_uncategorized_and_filename
             "中文",
             "服務",
             "營業時間",
+            None,
             "假日有營業嗎？",
             "週六十點到五點，週日公休。",
             None,
@@ -172,6 +174,7 @@ def test_export_workbook_columns_order_display_shared_uncategorized_and_filename
             "中文",
             "服務",
             "營業時間",
+            None,
             "如何聯絡客服？",
             "請撥打 0800-000-000。",
             None,
@@ -182,6 +185,7 @@ def test_export_workbook_columns_order_display_shared_uncategorized_and_filename
         (
             "中文",
             "產品",
+            None,
             None,
             "內部測試產品規格？",
             "測試中，尚未公開。",
@@ -194,6 +198,7 @@ def test_export_workbook_columns_order_display_shared_uncategorized_and_filename
             "中文",
             "產品",
             None,
+            None,
             "如何聯絡客服？",
             "請撥打 0800-000-000。",
             None,
@@ -202,6 +207,7 @@ def test_export_workbook_columns_order_display_shared_uncategorized_and_filename
             2,
         ),
         (
+            None,
             None,
             None,
             None,
@@ -330,9 +336,9 @@ def test_vendor_export_hides_hidden_sources_but_keeps_visible_and_menu_only(
     _, vendor_rows = _read_workbook(vendor_resp.content)
     assert vendor_rows == [
         EXPORT_COLUMNS,
-        ("中文", "服務", None, "公開題？", "大家都能看。", None, None, "是", 1),
-        ("中文", "服務", None, "選單專用題？", None, None, None, "是", 2),
-        (None, None, None, "公開未分類題？", "公開但未分類。", None, None, "是", None),
+        ("中文", "服務", None, None, "公開題？", "大家都能看。", None, None, "是", 1),
+        ("中文", "服務", None, None, "選單專用題？", None, None, None, "是", 2),
+        (None, None, None, None, "公開未分類題？", "公開但未分類。", None, None, "是", None),
     ]
 
     internal_resp = client.get(
@@ -343,15 +349,15 @@ def test_vendor_export_hides_hidden_sources_but_keeps_visible_and_menu_only(
     _, internal_rows = _read_workbook(internal_resp.content)
     assert internal_rows == [
         EXPORT_COLUMNS,
-        ("中文", "服務", None, "內部限定題？", "只有內部看得到。", None, None, "是", 1),
-        ("中文", "服務", None, "公開題？", "大家都能看。", None, None, "是", 2),
-        ("中文", "服務", None, "選單專用題？", None, None, None, "是", 3),
-        (None, None, None, "內部未分類題？", "也不該出現在廠商匯出。", None, None, "是", None),
-        (None, None, None, "公開未分類題？", "公開但未分類。", None, None, "是", None),
+        ("中文", "服務", None, None, "內部限定題？", "只有內部看得到。", None, None, "是", 1),
+        ("中文", "服務", None, None, "公開題？", "大家都能看。", None, None, "是", 2),
+        ("中文", "服務", None, None, "選單專用題？", None, None, None, "是", 3),
+        (None, None, None, None, "內部未分類題？", "也不該出現在廠商匯出。", None, None, "是", None),
+        (None, None, None, None, "公開未分類題？", "公開但未分類。", None, None, "是", None),
     ]
 
 
-def test_export_flattens_legacy_categories_deeper_than_two_levels(
+def test_export_flattens_legacy_categories_deeper_than_three_levels(
     client: TestClient,
 ) -> None:
     project_id = "deep-legacy"
@@ -363,7 +369,7 @@ def test_export_flattens_legacy_categories_deeper_than_two_levels(
     root = knowledge.workspace.ensure_workspace_scaffold(project_id)
     nodes_file = root / "knowledge" / ".qa_nodes.json"
     nodes_file.parent.mkdir(parents=True, exist_ok=True)
-    # 舊資料可能超過兩層，直接寫入 .qa_nodes.json 模擬。
+    # 舊資料可能超過三層，直接寫入 .qa_nodes.json 模擬。
     nodes_file.write_text(
         json.dumps(
             {
@@ -395,6 +401,14 @@ def test_export_flattens_legacy_categories_deeper_than_two_levels(
                     "reg": {
                         "label": "掛號",
                         "parent_ids": ["clinic"],
+                        "child_ids": ["first"],
+                        "order": 1.0,
+                        "hidden": False,
+                        "qa_entries": [],
+                    },
+                    "first": {
+                        "label": "初診",
+                        "parent_ids": ["reg"],
                         "child_ids": [],
                         "order": 1.0,
                         "hidden": False,
@@ -419,7 +433,7 @@ def test_export_flattens_legacy_categories_deeper_than_two_levels(
     _, rows = _read_workbook(response.content)
     assert rows == [
         EXPORT_COLUMNS,
-        ("中文", "服務", "門診 / 掛號", "怎麼掛號？", "網路或現場皆可。", None, None, "是", 1),
+        ("中文", "服務", "門診", "掛號 / 初診", "怎麼掛號？", "網路或現場皆可。", None, None, "是", 1),
     ]
 
 
@@ -439,7 +453,7 @@ def test_export_non_language_root_leaves_language_column_blank(client: TestClien
     _, rows = _read_workbook(response.content)
     assert rows == [
         EXPORT_COLUMNS,
-        (None, "常見問題", "退換貨", "可以退貨嗎？", "七天內可辦理退貨。", None, None, "是", 1),
+        (None, "常見問題", "退換貨", None, "可以退貨嗎？", "七天內可辦理退貨。", None, None, "是", 1),
     ]
 
 
@@ -471,8 +485,8 @@ def test_export_preserves_leading_equals_as_literal_text(client: TestClient) -> 
     response = client.get("/brain/knowledge/qa/export", params={"project_id": project_id})
     assert response.status_code == 200
     _, rows = _read_workbook(response.content)
-    assert rows[1][3] == "=SUM(A1:A2) 是什麼？"
-    assert rows[1][4] == "=1+1 範例文字"
+    assert rows[1][4] == "=SUM(A1:A2) 是什麼？"
+    assert rows[1][5] == "=1+1 範例文字"
 
 
 def test_export_strips_control_characters_excel_cannot_store(client: TestClient) -> None:
@@ -486,4 +500,4 @@ def test_export_strips_control_characters_excel_cannot_store(client: TestClient)
 
     assert response.status_code == 200, response.text
     _title, rows = _read_workbook(response.content)
-    assert any(row[4] == "上午下午" for row in rows)
+    assert any(row[5] == "上午下午" for row in rows)

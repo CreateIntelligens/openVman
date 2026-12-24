@@ -45,6 +45,10 @@ def test_knowledge_queries_join_a_trimmed_previous_question():
     assert queries == ["那價格呢？", f"{'甲' * 200}\n那價格呢？"]
 
 
+def test_a_tapped_question_is_searched_in_its_own_words_first():
+    assert knowledge_queries("污水泵 EG", "上一題", "EG") == ["EG", "污水泵 EG"]
+
+
 def test_planned_reads_follow_the_decision_in_a_fixed_order():
     reads = planned_reads(
         current_text="今天匯率？", previous_text="", knowledge=True, web=True, memory=True,

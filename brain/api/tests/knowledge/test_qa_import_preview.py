@@ -204,7 +204,7 @@ def test_preview_format_error_table_leaves_workspace_untouched(
     preview = response.json()["files"]["bad.csv"]
     assert preview["kind"] == "qa"
     assert len(preview["errors"]) == 2
-    assert "同時填了「分類」和「第一層／第二層」" in preview["errors"][0]
+    assert "同時填了「分類」和「第一層／第二層／第三層」" in preview["errors"][0]
     assert "只有答案、沒有題目" in preview["errors"][1]
     commit = commit_raw_documents("default", paths=["bad.csv"])
     assert commit["skip_reasons"]["bad.csv"] == "\n".join(preview["errors"])
@@ -247,7 +247,7 @@ def test_preview_missing_images_table_lists_questions_and_leaves_workspace_untou
     [
         "問題,答案,分類,第一層\nQ1,A1,中文/服務,服務\n",
         "問題,答案,第二層\nQ1,A1,營業時間\n",
-        "問題,答案,分類\nQ1,A1,中文/甲/乙/丙\n",
+        "問題,答案,分類\nQ1,A1,中文/甲/乙/丙/丁\n",
         "問題,答案\n,只有答案的一列\n",
         "問題,答案\nQ1,答案一\nQ1,答案二\n",
         '問題,答案\nQ1,"第一段\n## 這行會拆壞"\n',

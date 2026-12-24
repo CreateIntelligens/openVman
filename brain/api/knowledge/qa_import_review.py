@@ -158,7 +158,7 @@ def question_paths(
 ) -> tuple[dict[str, list[str]], dict[str, int], bool]:
     """Where each question goes, languages with no category yet, and whether any went by language.
 
-    有填 path 的照填的放。有填 levels（第一層／第二層）或都沒填的，都掛在語言分類底下：
+    有填 path 的照填的放。有填 levels（第一層到第三層）或都沒填的，都掛在語言分類底下：
     ``languages`` 有值（混語言的表）時用每題自己的語言，否則用整份的分類；沒填 levels 時
     放進以檔名命名的分類。語言分類不自動建立，沒有就放最上層；專案有其他語言分類時，
     缺的那些回報給使用者。
@@ -191,33 +191,35 @@ def category_column_problems(qa_csv: bytes) -> list[str]:
     """Category format errors that refuse the whole QA table before any file is written.
 
     檢查三種錯誤：
-    1. 同一列同時填了「分類」（path）與「第一層」或「第二層」。
-    2. 只填第二層、沒填第一層。
-    3. ``path`` 去掉開頭的語言分類名稱後超過兩段。
+    1. 同一列同時填了「分類」（path）與「第一層」到「第三層」任一欄。
+    2. 填了下一層、沒填上一層。
+    3. ``path`` 去掉開頭的語言分類名稱後超過層數上限。
     """
     from knowledge.qa_category_depth import QA_CATEGORY_DEPTH_LIMIT, is_language_label
 
     mixed_columns: list[str] = []
-    missing_level1: list[str] = []
+    missing_parent: dict[str, list[str]] = {"第二層但沒有第一層": [], "第三層但沒有第二層": []}
     too_deep: list[str] = []
-    for question, path_parts, level1, level2 in qa_csv_row_categories(qa_csv):
+    for question, path_parts, levels in qa_csv_row_categories(qa_csv):
         has_path = bool(path_parts)
-        has_levels = bool(level1 or level2)
+        has_levels = any(levels)
         if has_path and has_levels and question not in mixed_columns:
             mixed_columns.append(question)
-        if level2 and not level1 and question not in missing_level1:
-            missing_level1.append(question)
+        for questions, upper, lower in zip(missing_parent.values(), levels, levels[1:]):
+            if lower and not upper and question not in questions:
+                questions.append(question)
         effective = path_parts[1:] if path_parts and is_language_label(path_parts[0]) else path_parts
         if len(effective) > QA_CATEGORY_DEPTH_LIMIT and question not in too_deep:
             too_deep.append(question)
 
     problems: list[str] = []
     if mixed_columns:
-        problems.append(f"{_listing(mixed_columns, None)}同時填了「分類」和「第一層／第二層」，請只用一種")
-    if missing_level1:
-        problems.append(f"{_listing(missing_level1, None)}有第二層但沒有第一層")
+        problems.append(f"{_listing(mixed_columns, None)}同時填了「分類」和「第一層／第二層／第三層」，請只用一種")
+    for reason, questions in missing_parent.items():
+        if questions:
+            problems.append(f"{_listing(questions, None)}有{reason}")
     if too_deep:
-        problems.append(f"{_listing(too_deep, None)}的分類超過兩層")
+        problems.append(f"{_listing(too_deep, None)}的分類超過三層")
     return problems
 
 

@@ -616,28 +616,32 @@ describe("KnowledgeBase merged tree", () => {
       expect(qaNodeMocks.reorderNode).not.toHaveBeenCalled();
     });
 
-    it.each(["into", "before", "after"])("refuses a third category level when dragging %s", (position) => {
-      const grandchild = qaCategory("e", "戊", ["c"]);
+    it.each(["into", "before", "after"])("refuses a fourth category level when dragging %s", (position) => {
+      const grandchild = qaCategory("e", "戊", ["c"], [qaCategory("f", "己", ["e"])]);
       qaNodeMocks.nodesTree = [qaCategory("a", "甲"), qaCategory("b", "乙", [], [
         qaCategory("c", "丙", ["b"], [grandchild]),
       ])];
       knowledgeBaseMocks.visibleExpandedDirs.add(qaTreeNodePath("c"));
+      knowledgeBaseMocks.visibleExpandedDirs.add(qaTreeNodePath("e"));
       render(<KnowledgeBase />);
       dragCategory("甲");
-      dropAt(row(position === "into" ? "丙" : "戊"), position === "into" ? MIDDLE : position === "before" ? UPPER_EDGE : LOWER_EDGE);
+      dropAt(row(position === "into" ? "戊" : "己"), position === "into" ? MIDDLE : position === "before" ? UPPER_EDGE : LOWER_EDGE);
       expect(qaNodeMocks.moveNode).not.toHaveBeenCalled();
       expect(qaNodeMocks.reorderNode).not.toHaveBeenCalled();
-      expect(knowledgeBaseMocks.setStatus).toHaveBeenCalledWith({ type: "error", message: expect.stringContaining("最多兩層") });
+      expect(knowledgeBaseMocks.setStatus).toHaveBeenCalledWith({ type: "error", message: expect.stringContaining("最多三層") });
     });
 
-    it("disables dialog destinations that would move a subtree to a third level", () => {
+    it("disables dialog destinations that would move a subtree to a fourth level", () => {
+      qaNodeMocks.nodesTree = [qaCategory("a", "甲"), qaCategory("b", "乙", [], [
+        qaCategory("c", "丙", ["b"], [qaCategory("e", "戊", ["c"])]),
+      ])];
       render(<KnowledgeBase />);
       fireEvent.click(screen.getByRole("button", { name: "更多動作：乙" }));
       fireEvent.click(screen.getByRole("menuitem", { name: "移到…" }));
       const dialog = screen.getByRole("dialog", { name: "把「乙」移到…" });
       const target = within(dialog).getByRole<HTMLInputElement>("radio", { name: /甲/ });
       expect(target.disabled).toBe(true);
-      expect(target.closest("label")?.textContent).toContain("最多兩層");
+      expect(target.closest("label")?.textContent).toContain("最多三層");
       expect(qaNodeMocks.moveNode).not.toHaveBeenCalled();
     });
 

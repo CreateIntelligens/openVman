@@ -205,7 +205,7 @@ describe("SourcePanel", () => {
     expect(screen.getByText(/只要有一題的答案和現有的不同，整份都不會匯入/)).toBeTruthy();
   });
 
-  it("guides users to use level1 and level2 columns under language categories in both vendor and internal modes", () => {
+  it("guides users to use the level columns under language categories in both vendor and internal modes", () => {
     const { rerender } = render(
       <SourcePanel
         vendor
@@ -224,7 +224,7 @@ describe("SourcePanel", () => {
       />,
     );
 
-    expect(screen.getByText(/可加「第一層」「第二層」兩欄指定分類，會放在該題語言的分類底下/)).toBeTruthy();
+    expect(screen.getByText(/可加「第一層」「第二層」「第三層」三欄指定分類，會放在該題語言的分類底下/)).toBeTruthy();
     expect(screen.queryByText(/中文\/產品\/保養/)).toBeNull();
 
     rerender(
@@ -245,7 +245,7 @@ describe("SourcePanel", () => {
       />,
     );
 
-    expect(screen.getByText(/可加「第一層」「第二層」兩欄，會放在該題語言的分類底下/)).toBeTruthy();
+    expect(screen.getByText(/可加「第一層」「第二層」「第三層」三欄，會放在該題語言的分類底下/)).toBeTruthy();
     expect(screen.queryByText(/中文\/產品\/保養/)).toBeNull();
   });
 });

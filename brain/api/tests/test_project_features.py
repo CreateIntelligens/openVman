@@ -71,6 +71,7 @@ async def test_admin_lifespan_accepts_readonly_legacy_workspace(startup_without_
             assert load_kb_settings("legacy") == {
                 "language_routes": ["en"], "reply_seconds": 0,
                 "memory_enabled": True, "graph_enabled": True, "no_answer_judge_enabled": True,
+                "links_only_when_specific": False,
             }
             assert load_kb_settings("damaged")["memory_enabled"] is False
             assert damaged.read_text() == "{broken json"
@@ -177,6 +178,18 @@ def test_no_answer_judge_stays_on_until_a_project_turns_it_off():
     assert load_kb_settings("other")["no_answer_judge_enabled"] is True
 
 
+def test_links_stay_on_every_answer_until_a_project_turns_the_switch_on():
+    from knowledge.kb_settings import save_kb_settings, save_project_features
+
+    write_settings("other")
+    write_settings("odd", links_only_when_specific="true")
+    for project_id in ("missing", "other", "odd"):
+        assert load_kb_settings(project_id)["links_only_when_specific"] is False
+    assert save_project_features("p", links_only_when_specific=True)["links_only_when_specific"] is True
+    assert json.loads(settings_path("p").read_text()) == {"links_only_when_specific": True}
+    assert save_kb_settings("p", language_routes=["en"])["links_only_when_specific"] is True
+
+
 def test_nonboolean_feature_is_disabled_without_affecting_missing_peer():
     from knowledge.kb_settings import save_kb_settings
 
@@ -225,6 +238,10 @@ async def test_brain_checks_feature_header_and_preserves_the_other_settings():
         assert response.status_code == 200, response.text
         assert response.json()["no_answer_judge_enabled"] is False
         assert response.json()["memory_enabled"] is True
+        response = await client.patch(
+            "/brain/knowledge/features", json={"project_id": "p", "links_only_when_specific": True}, headers=headers,
+        )
+        assert response.json()["links_only_when_specific"] is True
         response = await client.put("/brain/knowledge/settings", json={
             "project_id": "p", "language_routes": ["zh"],
             "memory_enabled": False, "graph_enabled": False,

@@ -7,6 +7,7 @@ SDK 有兩種使用方式。預設是**播放模式**：只做角色渲染、音
 ## 串接前準備
 
 - 使用者瀏覽器可連線的 openVman HTTPS 網址。
+- 宿主網頁的文字編碼不限，Big5、Shift_JIS 或沒有宣告編碼都可以。
 - 宿主網站的 CSP 允許載入 openVman 的 script、WASM、影片與角色資料。
 - 第一次播放由 click、tap 或檔案選擇等使用者操作觸發，避免 autoplay 被封鎖。
 - 完整音訊可使用瀏覽器支援解碼的格式；串流 PCM 固定為 16 kHz、mono、signed 16-bit little-endian samples。
