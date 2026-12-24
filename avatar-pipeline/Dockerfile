@@ -1,11 +1,13 @@
 # syntax=docker/dockerfile:1
 FROM python:3.12-slim AS builder
 
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
+
 WORKDIR /build
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir --prefix=/install -r requirements.txt \
-    && pip install --no-cache-dir --prefix=/install --no-deps mediapipe==0.10.15
+RUN --mount=type=cache,target=/root/.cache/uv \
+    UV_LINK_MODE=copy uv pip install --prefix=/install -r requirements.txt \
+    && UV_LINK_MODE=copy uv pip install --prefix=/install --no-deps mediapipe==0.10.15
 
 FROM python:3.12-slim AS runner
 
