@@ -70,6 +70,12 @@ def test_an_invalid_sidecar_is_dropped_without_failing_the_character(store, tmp_
     assert not (tmp_path / "008" / RENDER_FILENAME).exists()
 
 
+def test_a_region_that_is_not_square_is_refused():
+    frame = {"region": [200, 300, 500, 601], "outer": _ring(36, 12), "inner": _ring(31, 1)}
+    with pytest.raises(RenderDataError):
+        normalize_render_data(sidecar(frames=[frame]), limit=1_000_000)
+
+
 def test_original_files_are_stored_byte_for_byte_with_a_sidecar(store, tmp_path):
     _make(store, render_data=sidecar())
     assert (tmp_path / "008" / "01.webm").read_bytes() == b"video"

@@ -47,6 +47,7 @@ for (const [name, mutate] of [
   ['short lip ring', data => { data.frames[0].outer.pop(); }],
   ['nonfinite lip', data => { data.frames[0].inner[0] = Infinity; }],
   ['inverted region', data => { data.frames[0].region[2] = -1; }],
+  ['region that is not square', data => { data.frames[0].region = [0, 0, 100, 101]; }],
   ['region outside video', data => { data.frames[0].region[2] = 721; }],
   ['legacy template payload', data => { data.schema = 'openvman.render.v1'; }],
   ['zero width', data => { data.frameSize[0] = 0; }],
