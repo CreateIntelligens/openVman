@@ -406,7 +406,19 @@ sudo ./scripts/ensure-data-dirs.sh
 
 閒置的 worker 被系統換到 swap，而 swap 在機械硬碟上：下一個請求要等它搬回來。2026-12-23 量到 Brain 最輕的查詢從 3 毫秒變成 9.8～61.7 秒，搬回來之後又恢復正常，所以看起來像偶發。
 
-`api`、`api-chat`、`embedding`、`backend`、`gateway-worker` 因此不用 swap：`docker-compose.yml` 把 `mem_limit` 與 `memswap_limit` 設成同一個值（`SERVICE_MEMORY_LIMIT`，預設 `24g`）。上限只是 Docker 關閉 swap 的必要條件，給得比實際用量大很多；`api-chat` 每個 worker 約 0.3～0.5 GB，`BRAIN_WORKERS` 調到 40 以上時要一起調高。
+回答路徑上的五個服務因此不用 swap：`docker-compose.yml` 把 `mem_limit` 與 `memswap_limit` 設成同一個值。
+
+| 服務 | 上限 | 2026-12-23 實測尖峰 |
+|---|---|---|
+| `api-chat` | 12g（`BRAIN_CHAT_MEMORY_LIMIT`） | 4.7 GB（16 個 worker） |
+| `embedding` | 8g | 3.4 GB，其中約 2 GB 是可回收的快取 |
+| `api` | 6g | 0.5 GB |
+| `backend` | 6g | 0.6 GB |
+| `gateway-worker` | 4g | 0.1 GB |
+
+- 到上限時系統先回收檔案快取；還是不夠才結束該容器裡的一個 process，不影響其他服務。dev 實測 `api-chat` 少一個 worker 時 5 秒內自動補回，健康檢查沒有失敗；被結束的 worker 手上的回答會中斷。
+- 不需要定期重啟釋放記憶體：`api-chat` 連續跑 28 小時沒有越用越多。要看有沒有到過上限：容器內 `/sys/fs/cgroup/memory.events` 的 `oom_kill`。
+- `api-chat` 每個 worker 約 0.3 GB。`BRAIN_WORKERS` 調高時，`BRAIN_CHAT_MEMORY_LIMIT` 要一起調，並確認五個加起來仍留得下主機上其他服務要用的記憶體。
 
 檢查有沒有生效（要是 `0`）：
 
@@ -417,7 +429,10 @@ docker exec openvman-api-chat-1 cat /sys/fs/cgroup/memory.swap.max
 既有容器要重建才會套用 compose 的設定。`deploy-prod.sh` 只重建 image 有變的服務；不想中斷服務時可以直接改執行中的容器，已經在 swap 裡的部分要等用到或重建才會搬回來：
 
 ```bash
-docker update --memory 24g --memory-swap 24g openvman-api-1 openvman-api-chat-1 openvman-embedding-1 openvman-backend-1 openvman-gateway-worker-1
+docker update --memory 12g --memory-swap 12g openvman-api-chat-1
+docker update --memory 8g --memory-swap 8g openvman-embedding-1
+docker update --memory 6g --memory-swap 6g openvman-api-1 openvman-backend-1
+docker update --memory 4g --memory-swap 4g openvman-gateway-worker-1
 ```
 
 ### 線上行為與 repo 設定不符
