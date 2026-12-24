@@ -25,3 +25,13 @@ test("the web app manifest is served with its own content type", () => {
 test("other missing paths stay 404 so stale chunks can trigger a reload", () => {
   assert.match(block("/"), /try_files \$uri \$uri\/ =404;/);
 });
+
+test("hashed JS and CSS are precompressed in the image and served gzipped", () => {
+  assert.match(block("/assets/"), /gzip_static on;/);
+  assert.match(block("/assets/"), /gzip_vary on;/);
+  const dockerfile = readFileSync(resolve(here, "../../Dockerfile"), "utf8");
+  assert.match(
+    dockerfile,
+    /find \/usr\/share\/nginx\/html\/assets [^\n]*'\*\.js'[^\n]*'\*\.css'[^\n]*-exec gzip -9 -k/,
+  );
+});
