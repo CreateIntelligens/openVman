@@ -48,12 +48,7 @@ _SPECIFIC_MIN_PROBABILITY = 0.5
 _ITEM_NAME_CHARS = 80
 
 
-def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Retrieved knowledge rows that carry a picture or a link, closest first, one per question.
-
-    只有網址的 QA 也要經過選擇：不放進候選的話，回答會退回最近那筆引用的網址，
-    問天氣也可能附上產品型錄的連結（VH-468）。
-    """
+def _retrieved_rows(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for step in tool_steps:
         if not isinstance(step, dict) or step.get("name") != "search_knowledge":
@@ -63,11 +58,21 @@ def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
             data = (json.loads(result) if isinstance(result, str) else result or {}).get("data") or {}
         except (json.JSONDecodeError, AttributeError):
             continue
-        for row in data.get("results") or []:
-            if isinstance(row, dict) and (
-                str(row.get("image_id") or "").strip() or str(row.get("url") or "").strip()
-            ):
-                rows.append(row)
+        rows.extend(row for row in data.get("results") or [] if isinstance(row, dict))
+    return rows
+
+
+def _attachment(row: dict[str, Any]) -> dict[str, str]:
+    return {key: value for key in ("image_id", "url") if (value := str(row.get(key) or "").strip())}
+
+
+def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Retrieved knowledge rows that carry a picture or a link, closest first, one per question.
+
+    只有網址的 QA 也要經過選擇：不放進候選的話，回答會退回最近那筆引用的網址，
+    問天氣也可能附上產品型錄的連結（VH-468）。
+    """
+    rows = [row for row in _retrieved_rows(tool_steps) if _attachment(row)]
     rows.sort(key=lambda row: float(row.get("_distance", 999.0)))
     candidates: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -80,7 +85,6 @@ def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "image_id": str(row.get("image_id") or "").strip(),
             "url": str(row.get("url") or "").strip(),
             "text": str(row.get("text") or ""),
-            "path": str(row.get("path") or ""),
         })
         if len(candidates) == _MAX_CANDIDATES:
             break
@@ -130,17 +134,17 @@ def recent_conversation(prior_messages: list[dict[str, Any]]) -> str:
     return "\n".join(lines[-_MAX_CONVERSATION_MESSAGES:])
 
 
-def _tapped_candidate(user_text: str, candidates: list[dict[str, Any]], project_id: str) -> dict[str, Any] | None:
-    """The candidate the user asked for by tapping its quick question, if any."""
+def _tapped_attachment(user_text: str, tool_steps: list[dict[str, Any]], project_id: str) -> dict[str, str] | None:
+    """The tapped quick question's own picture and link (``{}`` when it has none), or None for any other turn."""
     from knowledge.qa_tapped import tapped_question
 
     tapped = tapped_question(user_text, project_id)
     if tapped is None:
         return None
     return next((
-        candidate for candidate in candidates
-        if candidate["path"] == tapped.source_path
-        and _item_name(candidate["text"], limit=None).partition("：")[2].strip() == tapped.question
+        _attachment(row) for row in _retrieved_rows(tool_steps)
+        if row.get("path") == tapped.source_path
+        and _item_name(str(row.get("text") or ""), limit=None).partition("：")[2].strip() == tapped.question
     ), None)
 
 
@@ -197,8 +201,8 @@ def choose_reference_media(
     candidates = [*(earlier or ()), *(c for c in retrieved if c["image_id"] not in earlier_ids)]
     if not candidates or not user_text.strip():
         return None
-    if tapped := _tapped_candidate(user_text, retrieved, project_id):
-        return {key: tapped[key] for key in ("image_id", "url") if tapped.get(key)}
+    if (tapped := _tapped_attachment(user_text, tool_steps, project_id)) is not None:
+        return tapped
 
     criteria = {
         f"c{index}": candidate["text"][:_CANDIDATE_CHARS].replace("\n", " ")

@@ -25,13 +25,18 @@ _cache: dict[str, tuple[tuple[int, int, int], _Index]] = {}
 
 def _build_index(nodes: dict[str, dict[str, Any]]) -> _Index:
     index: _Index = {}
+    ambiguous: set[str] = set()
     for node in nodes.values():
         label = str(node.get("label") or "").strip()
         for entry in node.get("qa_entries", []):
             question = str(entry.get("question") or "").strip()
-            if question:
-                index.setdefault(f"{label} {question}", TappedQuestion(question, str(entry.get("source_path") or "")))
-    return index
+            if not question:
+                continue
+            sent, tapped = f"{label} {question}", TappedQuestion(question, str(entry.get("source_path") or ""))
+            if index.setdefault(sent, tapped) != tapped:
+                ambiguous.add(sent)
+    # 兩個同名分類各有一題同名、來自不同文件時，光看文字分不出是哪一題，照一般問題處理。
+    return {sent: tapped for sent, tapped in index.items() if sent not in ambiguous}
 
 
 def tapped_question(text: str, project_id: str = "default") -> TappedQuestion | None:

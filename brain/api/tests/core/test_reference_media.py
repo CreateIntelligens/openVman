@@ -327,6 +327,15 @@ def test_a_tapped_question_shows_its_own_attachment_without_a_decision(monkeypat
     assert len(calls) == (0 if tapped else 1)
 
 
+def test_a_tapped_question_without_an_attachment_borrows_none(monkeypatch):
+    from knowledge import qa_tapped
+
+    monkeypatch.setattr(qa_tapped, "tapped_question", lambda text, project_id: qa_tapped.TappedQuestion("公司簡介", "c.csv"))
+    _answer_both(monkeypatch, 0.9)
+    own = {"text": "主題：quick\n問題：公司簡介\n回答：…", "path": "c.csv", "_distance": 0.0}
+    assert reference_media.choose_reference_media("公司介紹 公司簡介", [*_steps(own), *_linked()]) == {}
+
+
 def test_other_projects_attach_the_link_without_the_extra_question(monkeypatch):
     calls = []
     _answer_both(monkeypatch, 0.0, calls)
