@@ -55,6 +55,15 @@ function audioLeadMs(value: number | undefined): number {
   return value;
 }
 
+/** The new engines this site asked for. A name this SDK does not know is skipped, so the original shows instead. */
+function wantedEngines(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.some((name) => typeof name !== "string")) {
+    throw new OpenVmanAvatarError("INVALID_OPTIONS", 'engines must be an array of names, such as ["v2"].');
+  }
+  return [...new Set<string>(value)].sort();
+}
+
 function signature(options: OpenVmanAvatarOptions): string {
   return JSON.stringify({
     assetsBaseUrl: options.assetsBaseUrl,
@@ -64,6 +73,7 @@ function signature(options: OpenVmanAvatarOptions): string {
     characterId: options.characterId,
     container: containerId(options.container),
     embedKey: options.embedKey,
+    engines: wantedEngines(options.engines),
     height: options.height,
     language: options.language,
     personaId: options.personaId,
@@ -150,8 +160,10 @@ async function createInstance(
   const characterId = options.characterId ?? "000";
   const useCache = options.cacheAssets ?? true;
   const output = options.audioOutput ?? "speaker";
+  // 網站沒有開啟新引擎就不去問人物設定，跟只有原版的時候一樣。
   // v2 的時鐘是 AudioContext，沒有使用者手勢就不走；silent 正是給沒人點過的視窗用，維持原版。
-  let assets = await (output === "silent"
+  const originalOnly = output === "silent" || !wantedEngines(options.engines).includes("v2");
+  let assets = await (originalOnly
     ? loadAvatarAssets(
       resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
     )
@@ -193,7 +205,7 @@ async function createInstance(
     const engineAssets = "payload" in assets ? assets : null;
     // 宿主網站的 CSP 或舊瀏覽器可能跑不動 v2；切引擎不能讓原本能用的嵌入頁壞掉。
     const engineFailed = (error: unknown): null => {
-      console.warn("[openvman-avatar] The experimental engine could not start; using the original.", error);
+      console.warn("[openvman-avatar] The v2 engine could not start; using the original.", error);
       return null;
     };
     const engine = engineAssets && await EngineRuntime.create(

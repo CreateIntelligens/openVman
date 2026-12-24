@@ -3,7 +3,7 @@
 Layout (under base_dir):
     {char_id}/01.webm
     {char_id}/combined_data.json.gz
-    {char_id}/render_data.json.gz  -> optional, experimental mouth engine only
+    {char_id}/render_data.json.gz  -> optional, v2 mouth engine only
     {char_id}/meta.json   -> {"label", "created_at", "updated_at", "mouth_engine"?}
 """
 
@@ -32,8 +32,10 @@ VIDEO_FILENAME = "01.webm"
 DATA_FILENAME = "combined_data.json.gz"
 META_FILENAME = "meta.json"
 MOUTH_ENGINE_ORIGINAL = "original"
-MOUTH_ENGINE_EXPERIMENTAL = "experimental"
-MOUTH_ENGINES = (MOUTH_ENGINE_ORIGINAL, MOUTH_ENGINE_EXPERIMENTAL)
+MOUTH_ENGINE_V2 = "v2"
+MOUTH_ENGINES = (MOUTH_ENGINE_ORIGINAL, MOUTH_ENGINE_V2)
+# 2026-12-24 以前 v2 存成 experimental：舊的 meta.json 不改寫，讀到與收到時都當 v2。
+_RENAMED_MOUTH_ENGINES = {"experimental": MOUTH_ENGINE_V2}
 # 實際資料解壓後 800 格約 6 MB；JSON 解析成物件後記憶體會放大二十多倍，上限不能照影片檔的級數給。
 RENDER_DATA_LIMIT = 32 * 1024 * 1024
 
@@ -47,7 +49,12 @@ class CharacterNotFound(ValueError):
 
 
 class RenderDataMissing(ValueError):
-    """角色沒有可用的實驗嘴型資料，不能切到實驗引擎。"""
+    """角色沒有可用的 v2 嘴型資料，不能切到 v2 引擎。"""
+
+
+def current_mouth_engine(engine: Any) -> Any:
+    """The present name of an engine; anything unknown comes back unchanged."""
+    return _RENAMED_MOUTH_ENGINES.get(engine, engine) if isinstance(engine, str) else engine
 
 
 def _now() -> str:
@@ -159,16 +166,17 @@ class AvatarStore:
 
     def set_mouth_engine(self, char_id: str, engine: str) -> dict[str, Any]:
         cid = normalize_char_id(char_id)
+        engine = current_mouth_engine(engine)
         if engine not in MOUTH_ENGINES:
             raise ValueError(f"不支援的嘴型引擎：{engine}")
         path = self._dir(cid)
         if not path.is_dir():
             raise CharacterNotFound(f"角色不存在：{cid}")
-        if engine == MOUTH_ENGINE_EXPERIMENTAL:
+        if engine == MOUTH_ENGINE_V2:
             # 產製 CLI 可能直接寫進目錄，所以切換時才是第一次驗證的機會。
             sidecar = path / RENDER_FILENAME
             if not sidecar.is_file():
-                raise RenderDataMissing(f"角色沒有實驗嘴型資料：{cid}")
+                raise RenderDataMissing(f"角色沒有 v2 嘴型資料：{cid}")
             try:
                 normalize_render_data(sidecar.read_bytes(), limit=RENDER_DATA_LIMIT)
             except RenderDataError as exc:
@@ -227,8 +235,9 @@ class AvatarStore:
             "has_render_data": has_render_data,
             # 沒有附加檔時一律回原版，避免 meta 留著舊設定卻載不到資料。
             "mouth_engine": (
-                MOUTH_ENGINE_EXPERIMENTAL
-                if has_render_data and self._read_meta(path).get("mouth_engine") == MOUTH_ENGINE_EXPERIMENTAL
+                MOUTH_ENGINE_V2
+                if has_render_data
+                and current_mouth_engine(self._read_meta(path).get("mouth_engine")) == MOUTH_ENGINE_V2
                 else MOUTH_ENGINE_ORIGINAL
             ),
         }

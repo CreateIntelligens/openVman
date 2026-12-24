@@ -85,6 +85,7 @@ export class AvatarEngine {
     this.state = "ready";
     this.error = null;
     this.disposed = false;
+    this.suspended = false;
     this.speaking = false;
     this.handle = null;
     this.controller = new StreamingPlaybackController({
@@ -150,6 +151,59 @@ export class AvatarEngine {
       throw new Error("請點擊畫面以啟用語音播放");
   }
 
+  /**
+   * Shows a character made from one photo (gnm/README.md) in place of whatever is on screen. It speaks with the same
+   * sound clock and mouth model as a video character, so switching between them needs no new tap on a phone.
+   * Rejects like loadCharacter, and like there the character on screen then goes on.
+   */
+  async loadGnmCharacter(base, { signal, payload } = {}) {
+    if (this.disposed) throw new Error("人物引擎已關閉");
+    this.loadAbort?.abort();
+    for (const cancel of [...this.videoWaiters]) cancel();
+    const operation = this.loadAbort = new AbortController(), revision = ++this.loadGeneration;
+    const cancel = () => operation.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
+    const check = () => !operation.signal.aborted && revision === this.loadGeneration && !this.disposed;
+    this.stop();
+    try {
+      const { prepareGnmCharacter } = await import("./gnm/load.mjs");
+      const prepared = await prepareGnmCharacter(this, base, { signal: operation.signal, payload });
+      // No await from here on: a cancelled load must not touch the picture, and a wanted one changes it in one go.
+      if (!check()) {
+        prepared.close();
+        throw interrupted();
+      }
+      const before = this.player, player = this.player = prepared.open(before);
+      if (before?.scene === player.scene) before.pause();
+      else before?.dispose();
+      // A paused video still holds its decoder.
+      this.video.removeAttribute("src");
+      this.video.load();
+      this.suspended = false;
+      player.start();
+    } catch (error) {
+      if (revision === this.loadGeneration && !this.disposed && !this.suspended) this.player?.start();
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+      if (this.loadAbort === operation) this.loadAbort = null;
+    }
+  }
+
+  /** The video on screen, or null when the character on screen has none: then nothing may wait for one to play. */
+  get visibleVideo() {
+    return this.player?.scene ? null : this.video;
+  }
+
+  /** Stops speaking and painting while something else is on screen. The next character that loads paints again; one that fails does not wake this one. */
+  suspend() {
+    this.suspended = true;
+    this.stop();
+    this.player?.pause();
+    this.video.pause();
+  }
+
   async loadCharacter(base, { signal, payload, videoUrl } = {}) {
     if (this.disposed) throw new Error("人物引擎已關閉");
     this.loadAbort?.abort();
@@ -213,7 +267,7 @@ export class AvatarEngine {
       player.start();
     } catch (error) {
       // A failed switch keeps the character already on screen alive, not frozen.
-      if (revision === this.loadGeneration && !this.disposed) this.player?.start();
+      if (revision === this.loadGeneration && !this.disposed && !this.suspended) this.player?.start();
       throw error;
     } finally {
       signal?.removeEventListener("abort", cancel);
@@ -228,6 +282,7 @@ export class AvatarEngine {
     [this.canvas.width, this.canvas.height] = data.frameSize;
     this.player = new FramePlayer(this.canvas, this.video, character, this.tuning);
     this.player.videoSource = this.options.videoSource;
+    this.suspended = false;
     this.player.start();
   }
 

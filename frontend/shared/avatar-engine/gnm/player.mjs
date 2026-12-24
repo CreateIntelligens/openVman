@@ -9,12 +9,17 @@ const FADE_SECONDS = 0.07;
 const FIT_EVERY = 0.5;
 const BLINK_SECONDS = 0.09;
 
-export class PhotoPlayer {
+export class GnmPlayer {
   constructor(THREE, canvas, character, pictures, tuning, options = {}) {
     this.canvas = canvas;
     this.character = character;
     this.scene = options.scene ?? createScene(THREE, canvas, options);
-    this.scene.show(character, pictures);
+    try {
+      this.scene.show(character, pictures);
+    } catch (error) {
+      if (!options.scene) this.scene.dispose();
+      throw error;
+    }
     this.motion = createMotion();
     this.solver = new ChannelSolver();
     this.controls = new Float32Array(SPEAKING + 1);
@@ -98,6 +103,9 @@ export class PhotoPlayer {
     };
     this.raf = requestAnimationFrame(paint);
   }
+
+  /** The canvas whose WebGL context the page has to watch. */
+  get surface() { return this.canvas; }
 
   pause() { this.running = false; cancelAnimationFrame(this.raf); }
 

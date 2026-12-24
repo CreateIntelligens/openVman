@@ -80,22 +80,22 @@ test("only the newest overlapping catalog request may apply its result", () => {
   assert.equal(guard.isLatest(withProject), true);
 });
 
-test("applyMouthEngines marks only characters switched to experimental with render data", async () => {
+test("applyMouthEngines marks only characters switched to v2 with render data", async () => {
   const { applyMouthEngines } = await import("../useAvatarCatalogCore.ts");
   const list = parseAvatarCatalog({ characters: [{ char_id: "a" }, { char_id: "b" }, { char_id: "c" }] });
   const marked = applyMouthEngines(list, {
     engines: {
-      a: { mouth_engine: "experimental", has_render_data: true },
-      b: { mouth_engine: "experimental", has_render_data: false },
+      a: { mouth_engine: "v2", has_render_data: true },
+      b: { mouth_engine: "v2", has_render_data: false },
       c: { mouth_engine: "original", has_render_data: true },
     },
   });
-  assert.deepEqual(marked.map((c) => c.mouth_engine), ["experimental", undefined, undefined]);
+  assert.deepEqual(marked.map((c) => c.mouth_engine), ["v2", undefined, undefined]);
   assert.deepEqual(applyMouthEngines(list, null).map((c) => c.mouth_engine), [undefined, undefined, undefined]);
 });
 
-test("the catalog list body alone never switches a character to the experimental engine", () => {
-  const list = parseAvatarCatalog({ characters: [{ char_id: "a", mouth_engine: "experimental" }] });
+test("the catalog list body alone never switches a character to the v2 engine", () => {
+  const list = parseAvatarCatalog({ characters: [{ char_id: "a", mouth_engine: "v2" }] });
   assert.equal(list[0].mouth_engine, undefined);
 });
 

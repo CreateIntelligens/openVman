@@ -6,6 +6,12 @@ export interface RenderData {
 export interface EngineOptions {
   canvas: HTMLCanvasElement;
   video?: HTMLVideoElement;
+  /** Where loadGnmCharacter draws. Not the same element as canvas: that one is 2D, this one WebGL. */
+  gnmCanvas?: HTMLCanvasElement;
+  /** Imports three.js for a gnm character; by default the copy under runtimeBaseUrl. */
+  loadThree?: () => Promise<unknown>;
+  /** Keeps a gnm character's last picture readable (toDataURL) at some cost; for tests. */
+  keepPicture?: boolean;
   videoSource?: () => HTMLVideoElement;
   runtimeBaseUrl: string;
   audioOutput?: 'speaker' | 'silent';
@@ -26,6 +32,12 @@ export class AvatarEngine {
   readonly speaking: boolean;
   prepare(): Promise<void>;
   loadCharacter(base: string, options?: {signal?: AbortSignal; payload?: Uint8Array; videoUrl?: string}): Promise<void>;
+  /** A character made from one photo; needs gnmCanvas. */
+  loadGnmCharacter(base: string, options?: {signal?: AbortSignal; payload?: Uint8Array}): Promise<void>;
+  /** Null while the character on screen has no video. */
+  readonly visibleVideo: HTMLVideoElement | null;
+  /** Stops speaking and painting until the next character is loaded. */
+  suspend(): void;
   applyCharacterData(data: RenderData): void;
   setTuning(values?: Partial<MouthTuning>): MouthTuning;
   appendPcm(pcm: Int16Array): Promise<void>;

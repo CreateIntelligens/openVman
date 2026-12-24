@@ -74,7 +74,7 @@ _TRIAL_ROUTE_LIMITS = {
     ("POST", DOCUMENT_PATH): 6,
     ("POST", SPEECH_PATH): 10,
 }
-# SDK 每次開頁都會查一次，就算沒有人物用實驗引擎：不能算進對話的次數，改用自己的每分鐘上限。
+# 開啟新引擎的網站，SDK 每次開頁都會查一次：不能算進對話的次數，改用自己的每分鐘上限。
 _UNMETERED_ROUTE_LIMITS = {("GET", "/api/v1/public/avatar/mouth-engines"): 600}
 _ALLOWED_METHODS_HEADER = "GET, POST, OPTIONS"
 _ALLOWED_HEADERS_HEADER = "Content-Type, X-Embed-Key"

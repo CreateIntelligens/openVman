@@ -11,7 +11,7 @@ import type { EngineAudio } from './useAvatarEngineRuntime'
 
 interface AudioPlayerOptions {
        /**
-        * The experimental mouth engine's audio owner while it is on screen, else null.
+        * The v2 mouth engine's audio owner while it is on screen, else null.
         * It plays the PCM it animates, so the generic scheduler steps aside.
         */
        engineAudio?: () => EngineAudio | null
@@ -125,7 +125,7 @@ const ENGINE_FINISH_AFTER_MS = 180
 const ENGINE_FINISH_BELOW_SECONDS = 0.3
 const ENGINE_FINISH_POLL_MS = 50
 
-/** Map the experimental engine's playback states onto this player's callbacks. */
+/** Map the v2 engine's playback states onto this player's callbacks. */
 function createEnginePlayback(options: AudioPlayerOptions, isPlaying: { value: boolean }) {
        let subscribed: { engine: EngineAudio; unsubscribe: () => void } | null = null
        let started = false

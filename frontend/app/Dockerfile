@@ -32,6 +32,7 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 # 不必每個請求現場壓縮；-k 保留原檔給不收 gzip 的用戶端，壓縮檔沿用原檔的修改時間。
 RUN gzip -9 -k /usr/share/nginx/html/wasm/OpenVmanAvatarRuntime.wasm \
     /usr/share/nginx/html/js/OpenVmanAvatarRuntime.js \
+    /usr/share/nginx/html/avatar-engine/three/three.js \
     && find /usr/share/nginx/html/assets -type f \( -name '*.js' -o -name '*.css' \) -exec gzip -9 -k {} +
 
 EXPOSE 80

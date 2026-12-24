@@ -202,9 +202,9 @@ export default function CharactersPanel({
                       className="rounded border border-border bg-surface px-1 py-0.5 text-content disabled:opacity-60"
                     >
                       <option value="original">原版</option>
-                      <option value="experimental">實驗</option>
+                      <option value="v2">v2</option>
                     </select>
-                    {!character.has_render_data && <span>（還沒有實驗嘴型資料）</span>}
+                    {!character.has_render_data && <span>（還沒有 v2 嘴型資料）</span>}
                   </label>
                 )}
               </div>
