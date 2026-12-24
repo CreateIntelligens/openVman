@@ -1260,3 +1260,10 @@ test("the bundle customers embed stays small", async () => {
   // Importing from "pako" instead of its inflate entry adds a compressor nobody uses, about 25 KB.
   assert.ok(bundle.length < 80_000, `bundle is ${bundle.length} characters`);
 });
+
+// A plain <script> is read in the host page's encoding: any other byte breaks the SDK on a Big5 or undeclared page.
+test("the bundle and the runtime script load whatever encoding the host page uses", async () => {
+  const bytes = await readFile(bundleUrl);
+  assert.equal(bytes.findIndex((byte) => byte > 0x7f), -1, "the bundle must be plain ASCII");
+  assert.match(bytes.toString("latin1"), /\.charset=[`"']utf-8[`"']/);
+});

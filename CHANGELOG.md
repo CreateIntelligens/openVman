@@ -33,6 +33,7 @@
 
 ### Fixed
 
+- **[2026-12-24]** **網頁不是 UTF-8 編碼時，嵌入的虛擬人不再整個載不起來**：網頁是 Big5、Shift_JIS 或沒有宣告編碼時，瀏覽器會照網頁的編碼讀 [Avatar SDK](docs/guides/avatar-embed/README.md)，裡面的中文變成錯誤的程式。[打包](frontend/avatar-sdk/vite.config.ts)後的檔案改成只有 ASCII，播放程式也指定用 UTF-8 讀。
 - **[2026-12-24]** **實驗嘴型不再接受裁切框不是正方形的資料**：嘴型兩軸用同一個比例畫，這種資料會讓嘴偏離位置。[引擎](frontend/shared/avatar-engine/index.mjs)載入時與[後端](backend/app/avatar/render_sidecar.py)驗證時都會拒絕；現有人物的裁切框都是正方形，不受影響。
 - **[2026-12-24]** **實驗嘴型在安靜與說話之間切換不再突然**：笑容約半秒內[慢慢放鬆、慢慢回來](frontend/shared/avatar-engine/README.md)，停止時嘴唇約 0.3 秒閉回；之前分別是 0.15 秒和不到 0.1 秒，看起來像跳一下。
 - **[2026-12-24]** **帶著微笑的人物，說話停頓時不再閃回笑臉**：[實驗嘴型](frontend/shared/avatar-engine/character-adapter.mjs)閉嘴的瞬間會露出影片原本的笑容。
