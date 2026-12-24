@@ -49,3 +49,14 @@ def test_sdk_stage_copies_every_shared_import():
         if not _covered(target, copies)
     })
     assert not missing, "add a COPY to the SDK stage of frontend/admin/Dockerfile: " + ", ".join(missing)
+
+
+def test_frontend_build_stages_run_natively():
+    """JS output is the same on every CPU; under QEMU the arm64 build took 8x longer."""
+    emulated = [
+        f"{path.relative_to(ROOT)}: {line}"
+        for path in sorted((ROOT / "frontend").glob("*/Dockerfile"))
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if re.match(r"FROM\s.*\bnode:", line) and "--platform=$BUILDPLATFORM" not in line
+    ]
+    assert not emulated, "add --platform=$BUILDPLATFORM: " + ", ".join(emulated)
