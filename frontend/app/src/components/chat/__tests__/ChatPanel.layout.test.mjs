@@ -5,9 +5,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(__dirname, "../ChatPanel.vue"), "utf8");
+const panel = readFileSync(resolve(__dirname, "../ChatPanel.vue"), "utf8");
+const source = panel;
+const messageList = readFileSync(resolve(__dirname, "../ChatMessageList.vue"), "utf8");
 
-function cssBlock(selector) {
+function cssBlock(selector, source = panel) {
   const start = source.indexOf(`${selector} {`);
   assert.notEqual(start, -1, `missing CSS block for ${selector}`);
   const bodyStart = source.indexOf("{", start);
@@ -16,7 +18,7 @@ function cssBlock(selector) {
   return source.slice(bodyStart + 1, bodyEnd);
 }
 
-function cssBlockAfter(marker, selector) {
+function cssBlockAfter(marker, selector, source = panel) {
   const markerStart = source.indexOf(marker);
   assert.notEqual(markerStart, -1, `missing marker ${marker}`);
   const start = source.indexOf(`${selector} {`, markerStart);
@@ -29,7 +31,7 @@ function cssBlockAfter(marker, selector) {
 
 test("chat panel fills the console column while messages scroll internally", () => {
   assert.match(cssBlock(".chat-panel"), /flex:\s*1;/);
-  assert.match(cssBlock(".chat-messages"), /overflow-y:\s*auto;/);
+  assert.match(cssBlock(".chat-messages", messageList), /overflow-y:\s*auto;/);
 });
 
 test("chat chrome does not shrink when messages grow", () => {
@@ -44,20 +46,20 @@ test("stacked RWD chat caps the message viewport instead of growing the page", (
 
   assert.match(cssBlockAfter(mobileMarker, ".chat-panel"), /flex:\s*none;/);
   assert.match(cssBlockAfter(mobileMarker, ".chat-panel"), /height:\s*auto;/);
-  assert.match(cssBlockAfter(mobileMarker, ".chat-messages"), /flex:\s*none;/);
-  assert.match(cssBlockAfter(mobileMarker, ".chat-messages"), /max-height:\s*40svh;/);
+  assert.match(cssBlockAfter(mobileMarker, ".chat-messages", messageList), /flex:\s*none;/);
+  assert.match(cssBlockAfter(mobileMarker, ".chat-messages", messageList), /max-height:\s*40svh;/);
   assert.match(
-    cssBlockAfter(mobileMarker, ".chat-messages:has(.chat-messages__content:empty)"),
+    cssBlockAfter(mobileMarker, ".chat-messages:has(.chat-messages__content:empty)", messageList),
     /padding-block:\s*0;/,
   );
 });
 
 test("assistant media is responsive and served from the active project", () => {
-  assert.match(source, /msg\.imageId/);
-  assert.match(source, /project_id: message\.projectId \|\| "default"/);
-  assert.match(source, /開啟相關連結/);
-  assert.match(cssBlock(".chat-msg__media img"), /max-width:\s*100%;/);
-  assert.match(cssBlock(".chat-msg__media img"), /object-fit:\s*contain;/);
+  assert.match(messageList, /msg\.imageId/);
+  assert.match(messageList, /project_id: message\.projectId \|\| "default"/);
+  assert.match(messageList, /開啟相關連結/);
+  assert.match(cssBlock(".chat-msg__media img", messageList), /max-width:\s*100%;/);
+  assert.match(cssBlock(".chat-msg__media img", messageList), /object-fit:\s*contain;/);
 });
 
 test("send button styles do not leak into the microphone child component", () => {
@@ -119,8 +121,8 @@ test("phones and the immersive card show only the quick questions icon", () => {
 });
 
 test("assistant media shows the QA image and source link independently", () => {
-  assert.match(source, /v-if="msg\.imageId && !failedImages\[mediaKey\(i, msg\)\]"\s+:src="qaImageUrl\(msg\)"/);
-  assert.match(source, /v-if="safeHttpUrl\(msg\.url\)"/);
+  assert.match(messageList, /v-if="msg\.imageId && !failedImages\[mediaKey\(i, msg\)\]"\s+:src="qaImageUrl\(msg\)"/);
+  assert.match(messageList, /v-if="safeHttpUrl\(msg\.url\)"/);
 });
 
 test("the single phone button is mic, send or stop depending on the state", () => {
@@ -145,4 +147,9 @@ test("pressing an input bar button keeps focus until the tap lands", () => {
   const fn = source.slice(source.indexOf("function keepFocusOnPress"), source.indexOf('const inputText = ref("")'));
   assert.match(fn, /preventDefault\(\)/);
   assert.match(fn, /inputRef\.value\?\.blur\(\)/);
+});
+
+test("the immersive message list outranks the phone rules", () => {
+  // 只寫一個 class 會被後面手機寬度的 .chat-messages 蓋掉，全螢幕的對話卡就被限高。
+  assert.match(cssBlock(".chat-messages.chat-messages--compact", messageList), /max-height:\s*none;/);
 });

@@ -354,7 +354,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 * 快速問題的開關在對話輸入列，「按我說話」之後、輸入框之前（`ChatPanel` 的 `quick-qa-btn`，手機與沉浸模式只顯示圖示），面板經 `ChatPanel` 的 `quick-qa` slot 放進對話區。平板以上在對話區、輸入列上方展開並暫時收起訊息列表與推薦題；窄視窗（寬度不超過 48rem）或矮視窗（高度不超過 36rem）移到 `.app-shell`，依視窗與 safe-area 配置四邊距離；沉浸模式（`overlay`）也移到 `.app-shell`，置中停在對話卡輸入列上方。題目區皆可獨立捲動。
 * 快速問題的瀏覽器回歸檢查：啟動此工作目錄的前台 Vite 後，執行 `BASE_URL=https://localhost:<edge-port> node frontend/app/scripts/e2e/quick-qa-panel.mjs`（需已安裝 `agent-browser`）。測試以原始元件與合成題目驗證一般／沉浸版面、開關及尺寸切換，不寫入專案資料；這不取代登入後的完整服務驗收。
 * 文字輸入的 Enter 送出會略過輸入法組字事件（`isComposing` 或 `keyCode === 229`），確認候選字不會清空或送出草稿。
-版面以 CSS（flex、grid、media queries）完成，沒有固定的基準解析度，也不以 JS 計算尺寸。主要斷點在 `styles/app-shell.css` 與 `components/chat/ChatPanel.vue`：
+版面以 CSS（flex、grid、media queries）完成，沒有固定的基準解析度，也不以 JS 計算尺寸。主要斷點在 `styles/app-shell.css`、`components/chat/ChatPanel.vue`（輸入列）與 `ChatMessageList.vue`（訊息）：
 
 * `68.75rem` 以下與 `48rem` 以下逐步改為上下堆疊；矮螢幕另有高度斷點。
 * 寬度 `48rem` 以下推薦題只顯示 2 題；高度 `36rem` 以下只留 1 題，`30rem` 以下整排隱藏。

@@ -28,9 +28,7 @@ for (const event of [
   { isComposing: false, keyCode: 229 },
 ]) {
   test(`composition confirmation preserves the draft (isComposing=${event.isComposing}, keyCode=${event.keyCode})`, (t) => {
-    const panel = componentSetup(resolve(__dirname, "../ChatPanel.vue"), { messages: [] }, {
-      useStickToBottom() {},
-    });
+    const panel = componentSetup(resolve(__dirname, "../ChatPanel.vue"), { messages: [] });
     t.after(panel.dispose);
     panel.read('inputText.value = "中文問題"');
     const keyboardEvent = { ...event, preventDefault: () => assert.fail("IME confirmation must keep its default action") };
@@ -41,9 +39,7 @@ for (const event of [
 }
 
 test("a regular Enter submits once and only clears an accepted draft", (t) => {
-  const panel = componentSetup(resolve(__dirname, "../ChatPanel.vue"), { messages: [] }, {
-    useStickToBottom() {},
-  });
+  const panel = componentSetup(resolve(__dirname, "../ChatPanel.vue"), { messages: [] });
   t.after(panel.dispose);
   assert.match(source, /@keydown\.enter="handleComposerEnter"/);
   panel.read('inputText.value = "  中文問題  "');
