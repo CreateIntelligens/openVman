@@ -29,7 +29,6 @@ export interface ChatMessage {
 }
 
 export interface ChatResponse {
-       decision_debug?: unknown
        reply?: string
        session_id?: string
        citations?: unknown

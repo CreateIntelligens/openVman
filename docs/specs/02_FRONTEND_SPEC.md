@@ -21,7 +21,7 @@
 |------------|------|
 | `useAvatarStage` | 渲染引擎啟動、角色載入與切換、背景、載入失敗的重試 |
 | `useAvatarConversation` | 回答、字幕打字機、TTS 與播放、停止、錯誤協調 |
-| `useAvatarChat` | 訊息、回合狀態、決策除錯；底下分成 `useAvatarTransport`（WebSocket）、`useAvatarTextTurn`（HTTP 回合）、`useAvatarVisualInput`（鏡頭畫面） |
+| `useAvatarChat` | 訊息、回合狀態；底下分成 `useAvatarTransport`（WebSocket）、`useAvatarTextTurn`（HTTP 回合）、`useAvatarVisualInput`（鏡頭畫面） |
 | `useAvatarVoiceInput` | 四種辨識方式的選擇、降級、閒置計時、回答時暫停與回答後恢復 |
 | `useAsrPreferences` | 帳號可用的辨識引擎選單與偏好儲存 |
 | `useAvatarCamera`、`useImmersiveView`、`useAvatarSettings` | 鏡頭、全螢幕（沉浸模式）、設定切換 |
@@ -142,7 +142,7 @@
 
 #### 5.2 文字模式逐句串流
 
-文字模式由 `useAvatarTextTurn.ts` 送 `POST /api/v1/chat/stream`（SSE；request body 與 `/api/v1/chat` 相同；事件定義見 [整合指南](../guides/integration-quickstart.md) 的「逐句串流（SSE）」）。request body 帶 `message`、`persona_id`、`project_id`、`session_id`、`turn_id`、`turn_revision`、`mode`（回覆深度，見 5.5）、`decision_debug`，ASR 判斷出語言時另帶 `metadata.speech_language`。
+文字模式由 `useAvatarTextTurn.ts` 送 `POST /api/v1/chat/stream`（SSE；request body 與 `/api/v1/chat` 相同；事件定義見 [整合指南](../guides/integration-quickstart.md) 的「逐句串流（SSE）」）。request body 帶 `message`、`persona_id`、`project_id`、`session_id`、`turn_id`、`turn_revision`、`mode`（回覆深度，見 5.5），ASR 判斷出語言時另帶 `metadata.speech_language`。
 
 | 階段 | 前台行為 |
 |---|---|
@@ -150,7 +150,7 @@
 | 第一個 `sentence` | 關閉合併視窗、`state` 改 `SPEAKING`，`onReplyStart` 重設播放排程，延遲量測記 `first_sentence` |
 | 每個 `sentence` | 交給 `replySpeech.collect`（第 7.3 節）累積，還不合成；`ttsPending` 為 true，麥克風維持關閉 |
 | 字幕 | 整段回答的第一個聲音出來時才交給打字機（`useTypewriter`），字幕跟著聲音出現 |
-| `done` | 與 `/chat` 回應相同：版本檢查與 `accept`、`session_id`、決策除錯、附圖與連結（補到已出現的氣泡上），`state` 回 `IDLE`。`onReplyEnd` 以 `done.reply` 呼叫 `replySpeech.finish` 合成一次（確認完才開口）；串流句子與它不一致時字幕直接換成 `done.reply`，念的也是 `done.reply` |
+| `done` | 與 `/chat` 回應相同：版本檢查與 `accept`、`session_id`、附圖與連結（補到已出現的氣泡上），`state` 回 `IDLE`。`onReplyEnd` 以 `done.reply` 呼叫 `replySpeech.finish` 合成一次（確認完才開口）；串流句子與它不一致時字幕直接換成 `done.reply`，念的也是 `done.reply` |
 | `error` | 依 `detail.error_code`（沒有就 `BRAIN_ERROR`）與 `retry_after_ms` 走錯誤處理，這輪不確認。串流沒有 `done` 就結束、`accept` 被拒也視為錯誤；已收到的句子不會念出 |
 | 停止、插話或新的一句 | `stopActiveResponse()` 中止這個 fetch（Brain 停止生成、不寫這輪）、丟棄已收到的句子並停止 TTS 與播放；晚到的事件以 request ID 丟棄 |
 
@@ -298,10 +298,10 @@ VAD 模型與 worklet 由 `/admin/vad/` 提供，ONNX Runtime WASM 由 `vad-reco
 
 Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 
-* 連線 `ws(s)://<host>/api/v1/ws/<client_id>`，開啟後送 `client_init`（`capabilities` 含 `mode: "gemini_live"`、`project_id`、`persona_id`、`surface`，指定回答語言時另帶 `language`：`zh|en|es|ja|ko`）。收到 `server_init_ack` 才算連上，接著送 `set_lip_sync_mode` 與 `set_decision_debug`。`set_lip_sync_mode` 固定為 `webgl`，不影響前台渲染。
+* 連線 `ws(s)://<host>/api/v1/ws/<client_id>`，開啟後送 `client_init`（`capabilities` 含 `mode: "gemini_live"`、`project_id`、`persona_id`、`surface`，指定回答語言時另帶 `language`：`zh|en|es|ja|ko`）。收到 `server_init_ack` 才算連上，接著送 `set_lip_sync_mode`。`set_lip_sync_mode` 固定為 `webgl`，不影響前台渲染。
 * 連線逾時 10 秒。非主動斷線時以指數退避重連：基準 `1000 × 2^n` 毫秒、上限 30 秒，乘上 0.75–1.25 的隨機係數，最多 6 次；用完進入 `ERROR` 並顯示常駐提示。成功連上後重設次數。
 * 使用者訊息送 `user_speak`（含 `turn_id`，必要時 `speech_language`）；回答為 `server_stream_chunk`（`audio_base64` 或二進位 PCM frame，文字累積到 `is_final`）；`server_stop_audio` 停止播放並回 `IDLE`；停止回答送 `client_interrupt`。
-* 其他事件：`ping`（回 `pong`）、`user_transcription`、`server_search_results`、`server_decision_debug`、`server_camera_frame_status`、`gateway_status`、`server_error`。
+* 其他事件：`ping`（回 `pong`）、`user_transcription`、`server_search_results`、`server_camera_frame_status`、`gateway_status`、`server_error`。
 * 「思考中補一句」的合併不適用於 Live 模式。
 
 ### 9. 鏡頭與視覺輸入
@@ -357,8 +357,10 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 版面以 CSS（flex、grid、media queries）完成，沒有固定的基準解析度，也不以 JS 計算尺寸。主要斷點在 `styles/app-shell.css` 與 `components/chat/ChatPanel.vue`：
 
 * `68.75rem` 以下與 `48rem` 以下逐步改為上下堆疊；矮螢幕另有高度斷點。
-* 寬度 `48rem` 以下推薦題只顯示 2 題；高度 `36rem` 以下只留 1 題，`30rem` 以下整排隱藏。寬度 `30rem` 以下麥克風按鈕獨立一排。
-* 麥克風按鈕直接寫出操作（按我說話、說完按這裡或按這裡停止）；上方按鈕在窄畫面保留文字。
+* 寬度 `48rem` 以下推薦題只顯示 2 題；高度 `36rem` 以下只留 1 題，`30rem` 以下整排隱藏。
+* 寬度 `30rem` 以下（手機直放）整頁剛好一個螢幕：工具列一行，只留標題、狀態與右上角三點「更多功能」，鏡頭、設定、全螢幕、展示模式、登出與帳號都收進它的下拉選單（選一項、點外面或 Esc 會收起；全螢幕時另有一顆「結束全螢幕」）。人物填滿舞台寬度、從頭部往下裁。輸入列固定在最下面一排：左邊快速問題、中間輸入框、右邊一顆圓鈕，由 `ChatPanel` 的 `phoneAction` 決定是麥克風、送出（有草稿或不支援語音）或停止回答。
+* 按輸入列的按鈕時，按下當下不讓輸入框失焦，放開後才失焦；否則離開打字版面時按鈕會從手指底下移走，那一下就按不到。
+* 麥克風按鈕直接寫出操作（按我說話、說完按這裡或按這裡停止），手機直放只留圖示，操作寫在輸入框的提示裡；三點選單裡的按鈕保留文字。
 * 手機寬度下輸入框聚焦時，`ChatPanel` 送出 `composing`，`app-shell` 加上 `composing` class，舞台縮到 `clamp(6rem, 20svh, 9rem)`，避免鍵盤把輸入框擠出畫面。viewport 設定 `interactive-widget=resizes-content`。
 * 標題顯示角色名稱（預設角色時用專案名稱）與狀態標籤（在線、聆聽中、思考中、說話中、連線中、暫停服務）。收音時 `useMicLevel` 另開一條麥克風串流量音量，`MicLevel` 疊在輸入框右側。
 * 帳號列排在版面內；全螢幕模式沒有版面可排，才改為浮動。

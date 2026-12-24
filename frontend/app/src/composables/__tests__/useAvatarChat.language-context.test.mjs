@@ -1,4 +1,3 @@
-import { decisionDebugModuleUrl } from './helpers/decisionDebugModule.mjs';
 import { loadAvatarChat } from './helpers/avatarChatModule.mjs';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,7 +8,7 @@ async function loadComposable(file, replacements) {
   let compiled = ts.transpileModule(
     readFileSync(new URL(file, import.meta.url), "utf8"),
     { compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 } },
-  ).outputText.replace(/from ['"]\.\.\/components\/debug\/decisionDebug['"]/, `from "${decisionDebugModuleUrl}"`);
+  ).outputText;
   for (const [pattern, replacement] of replacements) {
     compiled = compiled.replace(pattern, replacement);
   }

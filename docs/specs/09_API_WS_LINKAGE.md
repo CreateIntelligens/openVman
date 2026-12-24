@@ -98,7 +98,7 @@ sequenceDiagram
 | `client_audio_chunk` / `client_audio_end` | C -> S | 麥克風音訊，轉送至 Brain live session |
 | `client_video_frame` / `client_camera_reset` | C -> S | 攝影機畫面與重置，交給 Backend 攝影機外掛 |
 | `client_interrupt` | C -> S | 插話／停止；`partial_asr` 為空時直接停止 |
-| `set_decision_debug` | C -> S | 開關前台決策 Debug，轉送至 Brain |
+| `set_decision_debug` | C -> S | 開關當輪決策診斷，轉送至 Brain（API 除錯用，前台不送） |
 | `set_lip_sync_mode` | C -> S | 舊對嘴模式切換（`dinet`／`wav2lip`／`webgl`）；Vue 前台在 `server_init_ack` 後仍送 `webgl`，Backend 只記在 session，沒有程式讀取 |
 | `user_transcription` | S -> C | 使用者語音轉寫 |
 | `server_stream_chunk` | S -> C | 回覆文字（與 `gemini` 來源的音訊），`is_final` 標記結尾 |

@@ -6,7 +6,7 @@
     <div class="chat-messages" ref="messagesRef">
       <div ref="contentRef" class="chat-messages__content">
         <p v-if="!compact && messages.length === 0 && !isThinking" class="chat-empty">
-          打字或按「按我說話」，都可以問我問題。
+          打字或按麥克風，都可以問我問題。
         </p>
         <div
           v-for="(msg, i) in visibleMessages"
@@ -110,7 +110,7 @@
       </button>
     </div>
 
-    <div class="chat-input-bar">
+    <div class="chat-input-bar" :data-action="phoneAction" @mousedown="keepFocusOnPress" @click="releaseFocusOnPress">
       <AsrButton
         :is-listening="asrListening"
         :is-paused="asrPaused"
@@ -132,8 +132,8 @@
       >
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="9"/>
-          <line x1="12" y1="16" x2="12" y2="11"/>
-          <line x1="12" y1="7.5" x2="12.01" y2="7.5"/>
+          <path d="M9.4 9.3a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.3-2.6 3.8"/>
+          <line x1="12" y1="17" x2="12.01" y2="17"/>
         </svg>
         <span class="quick-qa-btn__label">快速問題</span>
       </button>
@@ -162,15 +162,18 @@
         aria-label="停止回答"
         @click="emit('stop')"
       >
-        停止
+        <svg class="chat-send-btn__icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+        <span class="chat-send-btn__label">停止</span>
       </button>
       <button
         v-else
         class="chat-send-btn"
         :disabled="!canSend || !inputText.trim()"
+        aria-label="送出"
         @click="handleSend"
       >
-        送出
+        <svg class="chat-send-btn__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        <span class="chat-send-btn__label">送出</span>
       </button>
       <p
         v-if="feedbackMessage"
@@ -253,6 +256,20 @@ function handleComposerFocus(): void {
   window.setTimeout(() => inputRef.value?.scrollIntoView({ block: "nearest" }), 320)
 }
 
+// 打字時手機版面不同。按下按鈕那一刻輸入框就失焦的話，版面先跳回去、按鈕從手指底下移走，這一下就沒按到；
+// 所以按下時先留住焦點，按完才放掉（鍵盤跟著收起）。
+function pressedButton(event: MouseEvent): boolean {
+  return Boolean((event.target as Element).closest("button"))
+}
+
+function keepFocusOnPress(event: MouseEvent): void {
+  if (pressedButton(event)) event.preventDefault()
+}
+
+function releaseFocusOnPress(event: MouseEvent): void {
+  if (pressedButton(event)) inputRef.value?.blur()
+}
+
 const inputText = ref("")
 const localFeedback = ref("")
 const feedbackMessage = computed({
@@ -270,7 +287,7 @@ const asrStatusText = computed(() => {
   // 收音中上一句還在辨識時不叫人等：使用者可以接著講。
   if (!props.asrListening) return props.asrTranscribing ? "辨識中，請稍候…" : ""
   if (props.asrInterim) return `辨識中：${props.asrInterim}`
-  if (props.asrInputMode === "push-to-talk") return "請說話，說完按麥克風"
+  if (props.asrInputMode === "push-to-talk") return "說完再按麥克風"
   return props.asrSpeaking ? "聽到了，說完會自動送出" : "請直接說話"
 })
 const asrButtonLabel = computed(() => {
@@ -278,6 +295,12 @@ const asrButtonLabel = computed(() => {
   if (props.asrStarting) return "請稍候…"
   if (!props.asrListening) return props.asrTranscribing ? "辨識中…" : "按我說話"
   return props.asrInputMode === "push-to-talk" ? "說完按這裡" : "按這裡停止"
+})
+// 手機右下角只有一個位置：平常是麥克風，打了字換成送出，虛擬人在回答時換成打斷。
+const phoneAction = computed(() => {
+  if (inputText.value.trim()) return "send"
+  if (props.responding) return "stop"
+  return props.asrSupported === false ? "send" : "mic"
 })
 const composerPlaceholder = computed(() => props.asrInterim || asrStatusText.value || props.placeholder)
 const messagesRef = ref<HTMLDivElement>()
@@ -691,9 +714,6 @@ useStickToBottom(messagesRef, contentRef)
   pointer-events: none;
 }
 
-.composer-shell--listening input {
-  padding-right: 2.75rem;
-}
 
 .chat-empty {
   margin: 0;
@@ -772,6 +792,12 @@ useStickToBottom(messagesRef, contentRef)
   transition:
     background-color var(--ov-dur-micro) var(--ov-ease-out),
     transform var(--ov-dur-micro) var(--ov-ease-out);
+}
+
+.chat-send-btn__icon {
+  display: none;
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .quick-qa-btn {
@@ -919,15 +945,58 @@ useStickToBottom(messagesRef, contentRef)
   }
 }
 
-/* 窄畫面把麥克風獨立成一整排：按鈕夠大也看得到字，輸入框不會被擠到打不下。 */
+/* 手機一排：左邊快速問題、中間輸入框、右邊一個位置（麥克風／送出／打斷，見 phoneAction）。 */
 @media (max-width: 30rem) {
-  .asr-btn {
-    flex-basis: 100%;
+  .chat-input-bar,
+  .chat-panel--compact .chat-input-bar {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.625rem;
   }
 
-  .chat-input-bar {
-    gap: 0.5rem;
-    padding: 0.75rem;
+  .quick-qa-btn,
+  .asr-btn,
+  .chat-send-btn,
+  .chat-panel--compact .chat-send-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .asr-btn {
+    order: 1;
+  }
+
+  .asr-btn:not(.asr-btn--active, .asr-btn--transcribing) {
+    border-color: var(--primary);
+    background: var(--primary);
+    color: rgb(var(--ov-color-content-inverse));
+  }
+
+  .asr-btn :deep(.asr-btn__label),
+  .chat-send-btn__label,
+  .chat-input-bar:not([data-action="mic"]) .asr-btn,
+  .chat-input-bar[data-action="mic"] .chat-send-btn {
+    display: none;
+  }
+
+  .chat-send-btn__icon {
+    display: block;
+  }
+
+  /* 小於 1rem 時 iOS Safari 一點輸入框就會放大整頁。 */
+  .chat-input-bar input {
+    border-radius: 1.375rem;
+    padding-inline: 1rem;
+    font-size: 1rem;
+  }
+
+  .chat-input-feedback {
+    order: 2;
   }
 }
 
@@ -964,6 +1033,20 @@ useStickToBottom(messagesRef, contentRef)
 
   .chat-msg {
     max-width: 95%;
+  }
+}
+
+/* 留位置給右側的音量條；放在最後，才不會被各尺寸的 input 內距蓋掉。 */
+.chat-input-bar .composer-shell--listening input {
+  padding-right: 2.75rem;
+  text-overflow: ellipsis;
+}
+
+/* 手機的對話卡高度由版面決定（見 app-shell.css），訊息區撐滿剩下的空間，輸入列才會貼在最下面。 */
+@media (max-width: 30rem) {
+  .chat-panel:not(.chat-panel--compact) .chat-messages {
+    flex: 1 1 auto;
+    min-height: 0;
   }
 }
 </style>

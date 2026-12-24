@@ -1,6 +1,6 @@
 /**
  * useAvatarChat — Vue 3 composable for chat with the openVman backend
- * gateway: messages, turn state, decision debug and live protocol events.
+ * gateway: messages, turn state and live protocol events.
  * Transport and side channels live in sibling modules:
  *   useAvatarTransport   — live-mode WebSocket connect / reconnect
  *   useAvatarTextTurn    — text-mode HTTP turns (/api/v1/chat/stream or /api/v1/chat)
@@ -15,7 +15,6 @@
  * reach TTS as they are written), otherwise /api/v1/chat.
  */
 import { ref, readonly, onUnmounted } from 'vue'
-import { parseDecisionDebug, type DecisionDebug } from '../components/debug/decisionDebug'
 import {
        createClientId,
        isRecord,
@@ -53,10 +52,6 @@ interface Citation {
 export function useAvatarChat(options: ChatOptions = {}) {
        const state = ref<AvatarState>('DISCONNECTED')
        const messages = ref<ChatMessage[]>([])
-       const decisionDebugEnabled = ref(false)
-       const decisionDebug = ref<DecisionDebug | null>(null)
-       let pendingDecisionClientTurn: string | null = null
-       let pendingDecisionServerTurn: string | null = null
        const sessionId = ref<string | null>(null)
        // 重新載入後要接回的對話 id（只用在下一次連線）；即時模式下 Brain 的對話 id
        // 會是這個，而不是新的 WebSocket session id。
@@ -96,7 +91,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
                      sendEvent(_buildClientInit())
               },
               onJsonMessage: handleJsonMessage,
-              onClose: clearDecisionDebug,
        })
        const { sendEvent } = transport
 
@@ -129,8 +123,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
               state,
               messages,
               sessionId,
-              decisionDebugEnabled,
-              decisionDebug,
               projectId: () => currentProjectId,
               personaId: () => currentPersonaId,
               applyResponseMedia,
@@ -245,32 +237,17 @@ export function useAvatarChat(options: ChatOptions = {}) {
 
        // ── Reinitialize with a new persona (safe when IDLE/DISCONNECTED) ──
        function reinit(personaId: string): void {
-              clearDecisionDebug()
               currentPersonaId = personaId
               sendEvent(_buildClientInit())
        }
 
-       function clearDecisionDebug(): void {
-              decisionDebug.value = null
-              pendingDecisionClientTurn = null
-              pendingDecisionServerTurn = null
-       }
-
-       function setDecisionDebug(enabled: boolean): void {
-              decisionDebugEnabled.value = enabled
-              clearDecisionDebug()
-              sendEvent({ event: 'set_decision_debug', enabled })
-       }
-
        function setProject(projectId: string): void {
               pendingResume = null
-              clearDecisionDebug()
               currentProjectId = projectId
        }
 
        function setPersona(personaId: string): void {
               pendingResume = null
-              clearDecisionDebug()
               currentPersonaId = personaId
        }
 
@@ -296,7 +273,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
                             transport.resolvePendingConnect()
                             console.log(`[AvatarChat] Session: ${sessionId.value}`)
                             sendEvent({ event: 'set_lip_sync_mode', mode: currentLipSyncMode })
-                            sendEvent({ event: 'set_decision_debug', enabled: decisionDebugEnabled.value })
                             break
 
                      case 'server_stream_chunk': {
@@ -323,25 +299,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
                             }
                             break
                      }
-
-                     case 'server_decision_debug':
-                            if (decisionDebugEnabled.value && data.session_id === sessionId.value) {
-                                   const report = parseDecisionDebug({ ...(data.diagnostics as object), scope: data.scope })
-                                   const matchesTurn = report && (
-                                          report.scope === 'text'
-                                                 ? pendingDecisionClientTurn !== null && data.client_turn_id === pendingDecisionClientTurn
-                                                 : pendingDecisionServerTurn !== null && report.turn_id === pendingDecisionServerTurn
-                                   )
-                                   if (matchesTurn) decisionDebug.value = report
-                            }
-                            break
-
-                     case 'user_transcription':
-                            clearDecisionDebug()
-                            if (currentMode === 'live' && typeof data.decision_turn_id === 'string') {
-                                   pendingDecisionServerTurn = data.decision_turn_id
-                            }
-                            break
 
                      case 'server_search_results':
                             applyResponseMedia({ citations: data.citations })
@@ -408,7 +365,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
                      return { accepted: false, reason: 'not_ready' }
               }
 
-              clearDecisionDebug()
               const merge = mergeTarget(sourcePath)
               stopActiveResponse()
               activeSourcePath = sourcePath
@@ -428,10 +384,9 @@ export function useAvatarChat(options: ChatOptions = {}) {
               liveSpeechLanguage = speechLanguage ?? null
               messages.value.push({ role: 'user', text: displayText ?? trimmed, timestamp: Date.now() })
               state.value = 'THINKING'
-              pendingDecisionClientTurn = createClientId()
               sendEvent({
                      event: 'user_speak',
-                     turn_id: pendingDecisionClientTurn,
+                     turn_id: createClientId(),
                      text: trimmed,
                      timestamp: Date.now(),
                      ...(speechLanguage ? { speech_language: speechLanguage } : {}),
@@ -449,7 +404,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
 
        // ── Interrupt ──────────────────────────────────────────
        function interrupt(): void {
-              clearDecisionDebug()
               stopActiveResponse()
               state.value = 'IDLE'
        }
@@ -485,7 +439,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
        // ── Disconnect ─────────────────────────────────────────
        function disconnect(): void {
               pendingResume = null
-              clearDecisionDebug()
               // 斷線會靜默丟掉進行中的文字回合；先讓呼叫端停掉這一輪的聲音與收到一半的句子，
               // 否則等整段回答的狀態（ttsPending）沒有人收尾，麥克風會一直關著。
               if (responsePlaybackActive || textTurn.hasActiveRequest()) options.onStopAudio?.()
@@ -499,7 +452,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
        }
 
        function setMode(mode: 'live' | 'text'): void {
-              clearDecisionDebug()
               currentMode = mode
        }
 
@@ -554,10 +506,6 @@ export function useAvatarChat(options: ChatOptions = {}) {
               messages,
               sessionId: readonly(sessionId),
               visualState: readonly(visualState),
-              decisionDebug: readonly(decisionDebug),
-              decisionDebugEnabled: readonly(decisionDebugEnabled),
-              setDecisionDebug,
-              clearDecisionDebug,
               connect,
               disconnect,
               resumeConversation,

@@ -70,7 +70,7 @@ test("the composer says whether the microphone is live, and how to send", () => 
   // 使用者回報過「點了看不到反饋，不知道有沒有收音」。提示寫在輸入框裡，
   // 那是按下麥克風後眼睛會看的地方。
   assert.match(source, /:placeholder="composerPlaceholder"/);
-  assert.match(source, /請說話，說完按麥克風/);
+  assert.match(source, /說完再按麥克風/);
   assert.match(source, /請直接說話/);
   assert.match(source, /辨識中，請稍候…/);
   // 操作方式不同，提示要跟著走：push-to-talk 要提醒再按一次才會送。
@@ -95,7 +95,7 @@ test("the composer does not claim to be listening while the VAD is still startin
 });
 
 test("quick questions sit left of the input and toggle from there (VH-455)", () => {
-  const bar = source.slice(source.indexOf('<div class="chat-input-bar">'), source.indexOf("</template>"));
+  const bar = source.slice(source.indexOf('class="chat-input-bar"'), source.indexOf("</template>"));
   const button = bar.indexOf('class="quick-qa-btn"');
   assert.ok(button !== -1, "the quick questions button belongs in the input bar");
   assert.ok(button < bar.indexOf('class="composer-shell"'), "it comes before the input");
@@ -121,4 +121,28 @@ test("phones and the immersive card show only the quick questions icon", () => {
 test("assistant media shows the QA image and source link independently", () => {
   assert.match(source, /v-if="msg\.imageId && !failedImages\[mediaKey\(i, msg\)\]"\s+:src="qaImageUrl\(msg\)"/);
   assert.match(source, /v-if="safeHttpUrl\(msg\.url\)"/);
+});
+
+test("the single phone button is mic, send or stop depending on the state", () => {
+  const body = source.match(/const phoneAction = computed\((\(\) => \{[\s\S]*?\n\})\)/)?.[1];
+  assert.ok(body, "phoneAction is defined");
+  const action = (draft, props) => new Function("inputText", "props", `return (${body})()`)({ value: draft }, props);
+  const idle = { responding: false, asrSupported: true };
+  assert.equal(action("", idle), "mic");
+  assert.equal(action("  ", idle), "mic");
+  assert.equal(action("你好", idle), "send");
+  assert.equal(action("", { ...idle, responding: true }), "stop");
+  assert.equal(action("你好", { ...idle, responding: true }), "send");
+  assert.equal(action("", { ...idle, asrSupported: false }), "send");
+  assert.match(source, /class="chat-input-bar" :data-action="phoneAction"/);
+});
+
+test("pressing an input bar button keeps focus until the tap lands", () => {
+  // 失焦會讓手機版面跳動，按鈕從手指底下移走就按不到。
+  const bar = source.match(/<div class="chat-input-bar"[^>]*>/)[0];
+  assert.match(bar, /@mousedown="keepFocusOnPress"/);
+  assert.match(bar, /@click="releaseFocusOnPress"/);
+  const fn = source.slice(source.indexOf("function keepFocusOnPress"), source.indexOf('const inputText = ref("")'));
+  assert.match(fn, /preventDefault\(\)/);
+  assert.match(fn, /inputRef\.value\?\.blur\(\)/);
 });
