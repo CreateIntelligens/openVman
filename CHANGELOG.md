@@ -4,6 +4,7 @@
 
 ### Added
 
+- **[2026-12-24]** **照片人物引擎（尚未啟用）**：[`PhotoEngine`](frontend/shared/avatar-engine/photo/README.md) 讓一張正面照片做成的人物開口說話，沿用實驗嘴型引擎的聲音播放與嘴型模型，不需要影片。前台、SDK、後台與素材產製都還沒接上，現有人物不受影響。
 - **[2026-12-24]** **產生實驗嘴型資料時會提醒素材問題**：[`python -m pipeline.video_lips`](avatar-pipeline/README.md) 的輸出多了 `warnings`，指出嘴巴太小、臉側向一邊、整段露齒，或有時露齒有時閉嘴。只提醒，不擋下產生。
 
 ### Changed
