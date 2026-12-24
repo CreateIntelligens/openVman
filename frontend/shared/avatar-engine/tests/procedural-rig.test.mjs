@@ -101,8 +101,8 @@ test('the model silence vector is a sealed mouth and the zero sentinel stays the
   assert.ok(parting > 1 && shut < 0.31, `silence leaves the lips ${shut} apart`);
   for (let i = 0; i < binding.innerShift.length; i++)
     assert.ok(Math.abs(binding.innerShift[i]) <= parting, 'silence must not move the lips past the seal');
-  assert.deepEqual(decodeMouthPose(LATENT_REST), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 1, latent: [0, 0, 0, 0, 0, 0] });
-  assert.deepEqual(decodeMouthPose([0, 0, 0, 0, 0, 0]), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] });
+  assert.deepEqual(decodeMouthPose(LATENT_REST), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 1, expression: 1, latent: [0, 0, 0, 0, 0, 0] });
+  assert.deepEqual(decodeMouthPose([0, 0, 0, 0, 0, 0]), { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, expression: 0, latent: [0, 0, 0, 0, 0, 0] });
 });
 
 test('a smile resting open is shut in pauses without a slit and comes back at the stop', async () => {
@@ -664,7 +664,26 @@ test('FramePlayer blends between coefficient steps and eases shut after a stop',
   player.holdControls(SOUNDS.a);
   player.running = false;
   player.releaseControls();
-  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: [0, 0, 0, 0, 0, 0] }, 'nothing will paint the easing');
+  assert.deepEqual(player.dynamics.pose, { gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, expression: 0, latent: [0, 0, 0, 0, 0, 0] }, 'nothing will paint the easing');
+});
+
+test('the expression changes gently at both ends while the lips keep up with the sound', () => {
+  const talking = decodeMouthPose(SOUNDS.a), silent = decodeMouthPose(new Float32Array(12));
+  const run = (dynamics, target) => Array.from({ length: 60 }, () => ({ ...dynamics.step(target, 1 / 60) }));
+  const dynamics = new MouthDynamics();
+  for (const [poses, from, to] of [[run(dynamics, talking), 0, 1], [run(dynamics, silent), 1, 0]]) {
+    const path = [from, ...poses.map(({ expression }) => expression)], steps = path.slice(1).map((v, i) => Math.abs(v - path[i]));
+    assert.ok(steps[0] < 0.02, `sets off at ${steps[0]}`);
+    assert.ok(Math.max(...steps) < 0.06, `quickest paint moves it ${Math.max(...steps)}`);
+    assert.ok(steps.indexOf(Math.max(...steps)) > 3, 'it picks up speed rather than starting at its quickest');
+    assert.ok(Math.abs(path.at(-1) - to) < 0.02, `after a second it is at ${path.at(-1)}`);
+  }
+  const closing = new MouthDynamics();
+  closing.snap(talking);
+  assert.ok(closing.step(silent, 0.04).gap > talking.gap * 0.5, 'a stop does not snap the mouth shut');
+  assert.ok(closing.step(silent, 0.3).gap < talking.gap * 0.05, 'but it is shut within a third of a second');
+  const opened = new MouthDynamics().step(talking, 0.1);
+  assert.ok(opened.gap > talking.gap * 0.95, 'the lips are open long before the smile has gone');
 });
 
 test('mouth easing depends on elapsed time, not on how many paints it took', () => {

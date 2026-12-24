@@ -142,7 +142,7 @@ export function decodeMouthPose(coefficients, { opening } = DEFAULT_TUNING) {
   const gain = 1 + (opening - 1) * smooth((channel(DECODE.open, raw) - from) / (to - from));
   const latent = raw.map(value => value * gain);
   const gap = GAP_SHARE * channel(DECODE.open, latent), jaw = channel(DECODE.jaw, latent);
-  return { gap, jaw, round: channel(DECODE.round, latent), dentalGap: gap, dentalJaw: jaw, speaking, latent };
+  return { gap, jaw, round: channel(DECODE.round, latent), dentalGap: gap, dentalJaw: jaw, speaking, expression: speaking, latent };
 }
 
 // The jaw and rounding carry more mass than the lips. Closing is deliberately no
@@ -150,8 +150,16 @@ export function decodeMouthPose(coefficients, { opening } = DEFAULT_TUNING) {
 // are fixed to the skull, so they answer only to the phrase-level opening and stay
 // put while the lips move over them syllable by syllable.
 const FOLLOW_SECONDS = { open: 0.026, close: 0.03, jaw: 0.034, round: 0.04, dental: 0.14, speaking: 0.1, lips: 0.03 };
+// Going from the video's own expression to a speaking face and back: a smile let go, lips made
+// thicker. Eased twice over, so it sets off gently and settles in about half a second. With the
+// speaking flag's own easing a smile dropped in 0.15 s, quickest at its first instant, and read
+// as a jump. The lips themselves still open and shut with the sound.
+const EXPRESSION_SECONDS = 0.14;
+// Once the speech has stopped there is no sound left to keep up with, so the lips close this
+// many times slower than they do between syllables; at that speed a stop snapped shut.
+const RELEASE_SLOWER = 2.5;
 const REST_POSE = Object.freeze({
-  gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, latent: Object.freeze([0, 0, 0, 0, 0, 0]),
+  gap: 0, jaw: 0, round: 0, dentalGap: 0, dentalJaw: 0, speaking: 0, expression: 0, latent: Object.freeze([0, 0, 0, 0, 0, 0]),
 });
 
 /** Time-based easing of the pose, independent of how often frames are painted. */
@@ -160,20 +168,27 @@ export class MouthDynamics {
 
   snap(pose = REST_POSE) {
     this.pose = { ...pose, latent: [...(pose.latent ?? REST_POSE.latent)] };
+    this.towards = this.pose.expression ?? 0;
     return this.pose;
   }
 
   step(target, seconds) {
-    const follow = (key, tau) => {
-      this.pose[key] += (target[key] - this.pose[key]) * (1 - Math.exp(-seconds / tau));
+    const lips = target.speaking > 0 ? seconds : seconds / RELEASE_SLOWER;
+    const follow = (key, tau, elapsed = lips) => {
+      this.pose[key] += (target[key] - this.pose[key]) * (1 - Math.exp(-elapsed / tau));
     };
     follow('gap', target.gap > this.pose.gap ? FOLLOW_SECONDS.open : FOLLOW_SECONDS.close);
     follow('jaw', FOLLOW_SECONDS.jaw);
     follow('round', FOLLOW_SECONDS.round);
-    follow('dentalGap', FOLLOW_SECONDS.dental);
-    follow('dentalJaw', FOLLOW_SECONDS.dental);
-    follow('speaking', FOLLOW_SECONDS.speaking);
-    const ease = 1 - Math.exp(-seconds / FOLLOW_SECONDS.lips);
+    follow('dentalGap', FOLLOW_SECONDS.dental, seconds);
+    follow('dentalJaw', FOLLOW_SECONDS.dental, seconds);
+    follow('speaking', FOLLOW_SECONDS.speaking, seconds);
+    // Both stages solved over the whole step, so a slow page eases as a fast one does.
+    const goalNow = target.expression ?? 0, stage = seconds / EXPRESSION_SECONDS, kept = Math.exp(-stage);
+    const behind = goalNow - (this.towards ?? 0);
+    this.pose.expression = goalNow - ((goalNow - (this.pose.expression ?? 0)) + behind * stage) * kept;
+    this.towards = goalNow - behind * kept;
+    const ease = 1 - Math.exp(-lips / FOLLOW_SECONDS.lips);
     const latent = this.pose.latent ??= [0, 0, 0, 0, 0, 0];
     const goal = target.latent ?? REST_POSE.latent;
     for (let k = 0; k < 6; k++) latent[k] += (goal[k] - latent[k]) * ease;
@@ -532,7 +547,7 @@ export class CharacterBinding {
     const zero = Array.from(coefficients).every(value => value === 0);
     // Easing approaches zero but never reaches it; stop once the motion is invisible.
     const settled = Math.abs(controls.gap) + Math.abs(controls.jaw) + Math.abs(controls.round)
-      + Math.abs(controls.speaking ?? 0) < 2e-3;
+      + Math.abs(controls.speaking ?? 0) + Math.abs(controls.expression ?? 0) < 2e-3;
     const neutral = zero && settled;
 
     const jaw = soft(controls.jaw, MAX_JAW);
@@ -548,9 +563,10 @@ export class CharacterBinding {
     // video resting slightly parted otherwise showed its own teeth through each pause.
     const talking = controls.speaking ?? 1;
     const speaking = restOpen * talking;
+    const expression = controls.expression ?? talking;
     // A grin speaking from its neutral mouth lets its corners work as the original's do:
     // held still and pinched to a slit they looked glued shut while the middle opened.
-    const relaxed = this.clipGrin().weight * talking * tuning.relax;
+    const relaxed = this.clipGrin().weight * expression * tuning.relax;
     const loosen = relaxed;
     const cornerHold = CORNER_HOLD * (1 - GRIN_CORNER_LOOSEN * loosen);
     const cornerTaper = CORNER_TAPER * (1 - GRIN_CORNER_LOOSEN * loosen);
@@ -722,7 +738,7 @@ export class CharacterBinding {
         const thickness = rest.thickness[i] + Math.max(0, rounded - rest.thickness[i]) * GRIN_ROUNDING * speaking
           + Math.abs(sealShift[i]) * (1 - SEAL_OUTER_FOLLOW) * SEAL_STRETCH_KEPT;
         const kept = clamp(upper ? innerY - outerY : outerY - innerY,
-          thickness * LIP_THICKNESS_KEPT[0], thickness * LIP_THICKNESS_KEPT[1]) * (1 + (tuning.lips - 1) * talking);
+          thickness * LIP_THICKNESS_KEPT[0], thickness * LIP_THICKNESS_KEPT[1]) * (1 + (tuning.lips - 1) * expression);
         outerShift[i * 2 + 1] = (upper ? innerY - kept : innerY + kept) - rest.outerLocal[i][1];
       }
       // That limit follows each lip's own outer edge; when both outer edges close in hard
