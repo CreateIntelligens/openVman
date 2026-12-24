@@ -13,6 +13,7 @@
 
 ### Changed
 
+- **[2026-12-24]** **點快速問題時，查的和附的都是那一題**：前台送出的是「分類 題目」，分類名稱常把檢索帶去同分類的別題，附圖也偶爾挑錯或不附。現在[照原文認出是哪一題](brain/api/knowledge/qa_tapped.py)，直接用它的內容、圖片與連結。
 - **[2026-12-24]** **快速問答的分類放寬到三層**：後台新增、拖曳與「移到…」，以及[問答表匯入](docs/guides/qa-table-format.md)都可以放到第三層（語言分類不計）。問答表多一個選填的「第三層」欄，舊表格照樣能用；匯出的 Excel 也多這一欄，超過三層的舊分類併進第三層。
 - **[2026-12-24]** **照片人物改名 gnm，並與實驗嘴型共用同一個引擎（尚未啟用）**：[`AvatarEngine.loadGnmCharacter()`](frontend/shared/avatar-engine/gnm/README.md) 取代 `PhotoEngine`，聲音與嘴型模型只有一份，兩種人物來回切換不必重新點擊畫面。素材檔改名 `gnm_face.vman.gz`；程式與 three.js 隨前台送出，載入照片人物時才下載。
 - **[2026-12-24]** **嵌入網站要自己開啟才會用 v2 嘴型**：[Avatar SDK](docs/guides/avatar-embed/README.md#啟用-v2-嘴型) 的 `init()` 新增 `engines`，寫 `engines: ["v2"]` 而且人物在後台也選了 v2 才會用；沒寫一律用原版，也不再查詢嘴型設定。之前只要後台切換人物，已嵌入的網站就會跟著變。原版的用法、端點與檔案都沒有變。
@@ -34,6 +35,7 @@
 
 ### Fixed
 
+- **[2026-12-24]** **只問產品名稱時，附圖不再時有時無**：同一系列的幾題圖片與連結相同，[挑附圖](brain/api/core/reference_media.py)時信心會分散到各題而全部不附，現在合在一起算。
 - **[2026-12-24]** **網頁不是 UTF-8 編碼時，嵌入的虛擬人不再整個載不起來**：網頁是 Big5、Shift_JIS 或沒有宣告編碼時，瀏覽器會照網頁的編碼讀 [Avatar SDK](docs/guides/avatar-embed/README.md)，裡面的中文變成錯誤的程式。[打包](frontend/avatar-sdk/vite.config.ts)後的檔案改成只有 ASCII，播放程式也指定用 UTF-8 讀。
 - **[2026-12-24]** **實驗嘴型不再接受裁切框不是正方形的資料**：嘴型兩軸用同一個比例畫，這種資料會讓嘴偏離位置。[引擎](frontend/shared/avatar-engine/index.mjs)載入時與[後端](backend/app/avatar/render_sidecar.py)驗證時都會拒絕；現有人物的裁切框都是正方形，不受影響。
 - **[2026-12-24]** **實驗嘴型在安靜與說話之間切換不再突然**：笑容約半秒內[慢慢放鬆、慢慢回來](frontend/shared/avatar-engine/README.md)，停止時嘴唇約 0.3 秒閉回；之前分別是 0.15 秒和不到 0.1 秒，看起來像跳一下。

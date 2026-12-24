@@ -610,3 +610,27 @@ def test_taiwanese_category_does_not_count_as_a_level_like_the_admin_ui(
 
     assert qa_nodes.category_depth(qa_nodes.list_nodes(), "b") == 2
     assert qa_nodes.find_language_category("nan") is None
+
+
+def test_a_tapped_question_is_told_from_its_category_and_wording(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    _configure_workspace(monkeypatch, tmp_path)
+    qa_nodes = _import("knowledge.qa_nodes")
+    tapped_question = _import("knowledge.qa_tapped").tapped_question
+    assert tapped_question("污水泵 EG") is None
+
+    qa_nodes.create_node("sew", "污水泵")
+    qa_nodes.add_qa_entry_to_node("sew", {"question": "EG", "source_path": "knowledge/qa/zh.csv"})
+    tapped = tapped_question(" 污水泵 EG ")
+    assert (tapped.question, tapped.source_path) == ("EG", "knowledge/qa/zh.csv")
+    assert tapped_question("脫水泵 EG") is None and tapped_question("我想看 EG") is None
+
+    # 同名分類、同名題目來自不同文件時分不出來，不猜。
+    qa_nodes.create_node("sew_en", "污水泵")
+    qa_nodes.add_qa_entry_to_node("sew_en", {"question": "EG", "source_path": "knowledge/qa/en.csv"})
+    assert tapped_question("污水泵 EG") is None
+    qa_nodes.delete_node("sew_en")
+
+    # 改過分類就要用新的。
+    qa_nodes.update_node("sew", {"label": "排污泵"})
+    assert tapped_question("污水泵 EG") is None
+    assert tapped_question("排污泵 EG").question == "EG"
