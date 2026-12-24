@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { LATENT_REST } from '../character-adapter.mjs';
-import { COST, GRAM, TO_CHANNELS } from '../photo/channel-table.mjs';
-import { CHANNELS, ChannelSolver, lipField } from '../photo/channels.mjs';
+import { COST, GRAM, TO_CHANNELS } from '../gnm/channel-table.mjs';
+import { CHANNELS, ChannelSolver, lipField } from '../gnm/channels.mjs';
 
-const fixture = JSON.parse(await readFile(new URL('./fixtures/photo-channels.json', import.meta.url)));
+const fixture = JSON.parse(await readFile(new URL('./fixtures/gnm-channels.json', import.meta.url)));
 const correlation = (a, b) => {
   const mean = x => x.reduce((p, q) => p + q, 0) / x.length, A = mean(a), B = mean(b);
   let both = 0, one = 0, two = 0;

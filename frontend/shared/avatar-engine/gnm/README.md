@@ -1,21 +1,24 @@
-# 照片人物引擎
+# 照片人物（gnm）
 
-`PhotoEngine` 讓一張照片做成的人物開口說話。聲音播放、串流與嘴型模型都沿用[實驗嘴型引擎](../README.md)，只換掉畫面：臉是貼著照片的 3D 網格，頭髮、衣服與身體是照片本身，跟著小幅移動。不需要影片。
+讓一張照片做成的人物開口說話。`AvatarEngine.loadGnmCharacter()` 把它放上畫面，聲音播放、串流與嘴型模型都是[實驗嘴型引擎](../README.md)的同一份，只換掉畫面：臉是貼著照片的 3D 網格，頭髮、衣服與身體是照片本身，跟著小幅移動。不需要影片。
 
-**目前沒有任何地方會選用它。** 前台、SDK、後台與素材產製都還沒接上，`prepare-avatar-engine.mjs` 也不會把這個資料夾打包出去。
+**目前沒有任何地方會選用它。** 程式會隨前台一起送出，但前台、SDK、後台與素材產製都還沒接上。
 
 ## 使用
 
 ```js
-const engine = await PhotoEngine.create({
-  canvas, runtimeBaseUrl, loadThree: () => import("three"),
-});
-await engine.loadCharacter("/static/characters/<人物>");
+const engine = await AvatarEngine.create({ canvas, gnmCanvas, runtimeBaseUrl });
+await engine.loadGnmCharacter("/static/characters/<人物>");   // 照片人物
+await engine.loadCharacter("/static/characters/<人物>");      // 換回影片人物
 ```
 
-`loadThree` 必填，載入第一個人物時才呼叫，沒有照片人物的頁面不必下載 three.js（以 r170 測試）。`appendPcm()`、`finishAudio()`、`stop()`、`prepare()`、`dispose()` 與 `AvatarEngine` 相同。`setTuning({ opening, rounding, teeth, speed })` 調整張嘴、嘟嘴、牙齒露出與快慢；`opening` 預設 1.3，其餘 1；超出範圍會收到上下限，不是數字就用預設。v2 的 `lips`、`relax` 收下但沒有作用，因為會改到照片本人的樣子。
+`gnmCanvas` 必須是另一張 `<canvas>`：這裡用 WebGL，影片人物用 2D，瀏覽器不讓同一張畫布換種類。頁面要自己決定顯示哪一張。換人物之前會先試畫一次：檔案不符、著色器無法編譯、手機不支援需要的畫布格式或 WebGL 中斷時都會丟出錯誤，畫面上原本的人物照常運作。
 
-畫布只能給 WebGL 用，不能和用 2D 畫的引擎共用同一個 `<canvas>`。畫布像素依頁面上的顯示大小調整，每 0.5 秒檢查一次。每個 CSS 像素最多畫 2 個像素，避免手機的高倍螢幕用掉太多記憶體。
+這個資料夾與 three.js（r170，壓縮後約 170 KB）在第一個照片人物載入時才下載，路徑是 `<runtimeBaseUrl>three/three.js`，由 `frontend/app/scripts/prepare-avatar-engine.mjs` 從套件複製；要用別的來源就傳 `loadThree`。
+
+`setTuning({ opening, rounding, teeth, speed })` 調整張嘴、嘟嘴、牙齒露出與快慢，範圍同 v2。`lips`、`relax` 收下但沒有作用，因為會改到照片本人的樣子。
+
+畫布像素依頁面上的顯示大小調整，每 0.5 秒檢查一次。每個 CSS 像素最多畫 2 個像素，避免手機的高倍螢幕用掉太多記憶體。
 
 ## 嘴型
 
@@ -23,9 +26,9 @@ await engine.loadCharacter("/static/characters/<人物>");
 
 說話中的停頓由模型的「說話中」旗標分辨；停止時嘴型在約 0.25 秒內淡出。
 
-## 素材：`photo_face.vman.gz`
+## 素材：`gnm_face.vman.gz`
 
-每個人物一個 gzip 檔，schema 為 `openvman.photo.v1`，約 1～1.3 MB。解開後依序是：
+每個人物一個 gzip 檔，schema 為 `openvman.gnm.v1`，約 1～1.3 MB。解開後依序是：
 
 | 內容 | 型別 |
 |---|---|

@@ -16,6 +16,7 @@
   "dependencies": {
     "@ricky0123/vad-web": "0.0.30",
     "pako": "^2.2.0",
+    "three": "0.170.0",
     "vue": "^3.5.44"
   },
   "devDependencies": {
