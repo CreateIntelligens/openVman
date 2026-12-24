@@ -32,6 +32,8 @@ export async function decodeRenderPayload(bytes) {
         row.region[0] >= 0 && row.region[1] >= 0 &&
         row.region[2] > row.region[0] && row.region[3] > row.region[1] &&
         row.region[2] <= data.frameSize[0] && row.region[3] <= data.frameSize[1] &&
+        // The mouth is drawn with one scale for both axes, so any other shape would misplace it.
+        Math.abs(row.region[2] - row.region[0] - (row.region[3] - row.region[1])) < 0.5 &&
         [row.outer, row.inner].every(ring =>
           Array.isArray(ring) && ring.length === 40 &&
           ring.every(value => Number.isFinite(value) && value >= 0 && value <= 180)),
