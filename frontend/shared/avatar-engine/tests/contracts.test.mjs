@@ -273,3 +273,12 @@ test('a video iOS will not load before a tap is reported at once, not after the 
     engine.loadCharacter('/person', { payload: encoded(payload()) }), { name: 'VideoNeedsGestureError' });
   assert.ok(performance.now() - started < 1000);
 });
+
+test('the tuning handed back is a copy, so editing it changes nothing until it is set', () => {
+  const engine = Object.create(AvatarEngine.prototype), seen = [];
+  engine.player = { setTuning: values => seen.push(values.opening) };
+  const back = engine.setTuning({ opening: 1.5 });
+  back.opening = 1.9;
+  assert.equal(engine.tuning.opening, 1.5);
+  assert.deepEqual(seen, [1.5]);
+});

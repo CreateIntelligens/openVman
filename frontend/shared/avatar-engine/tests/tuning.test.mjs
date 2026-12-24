@@ -51,6 +51,14 @@ test('each control changes what it is named for', async () => {
   assert.ok(reach(1.5) > reach(1) * 1.1, 'speed');
 });
 
+test('with the teeth turned right down neither row reaches into the opening', async () => {
+  const wide = A.map((value, k) => (k < 6 ? value * 2 : value)), { g } = await draw(wide, { teeth: 0 }), { dental } = g;
+  const lowerLip = dental.upperLip + g.gap / g.width;
+  // Each edge is drawn over about a hundredth of the mouth's width, half of it on either side.
+  assert.ok(dental.upperEdge < dental.upperLip - 0.015, `upper ${dental.upperEdge - dental.upperLip}`);
+  assert.ok(dental.lowerEdge > lowerLip + 0.015, `lower ${dental.lowerEdge - lowerLip}`);
+});
+
 test('no opening setting parts the lips on m, b or p, and none moves a mouth that is at rest', async () => {
   const rest = await draw(new Float32Array(12));
   for (const [name, { min, max }] of Object.entries(MOUTH_TUNING)) for (const value of [min, max]) {

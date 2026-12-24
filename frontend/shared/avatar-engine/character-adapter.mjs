@@ -892,7 +892,9 @@ export class CharacterBinding {
     // slid with every syllable.
     const upperShowing = tuning.teeth * UPPER_TEETH_SHOWING
       * smooth(((controls.dentalGap ?? controls.gap) - UPPER_TEETH_FROM[0]) / (UPPER_TEETH_FROM[1] - UPPER_TEETH_FROM[0]));
-    const upperEdge = Math.min(skullEdge, upperLipEdge) + upperShowing;
+    // Turned right down, both rows go well behind the lips: an edge level with a lip is soft, and half of it showed.
+    const tucked = 0.03 * (1 - Math.min(1, tuning.teeth * 5));
+    const upperEdge = Math.min(skullEdge, upperLipEdge) + upperShowing - tucked;
     // A narrow opening is nearly all lower teeth; a wide one shows the mouth above them.
     const teethShare = LOWER_TEETH_SHARE[0] + (LOWER_TEETH_SHARE[1] - LOWER_TEETH_SHARE[0])
       * smooth((lowerLipEdge - upperLipEdge) / 0.12);
@@ -911,9 +913,9 @@ export class CharacterBinding {
         // lower row starts that far above the lower lip and keeps it as the jaw opens.
         // A wide opening shows a full row; a narrow one keeps interior above it.
         // Rows meet where the skull holds the upper row, so a lifted edge leaves them apart.
-        lowerEdge: Math.max(skullEdge + 0.01, lowerLipEdge - Math.max(
+        lowerEdge: Math.max(skullEdge + 0.01, lowerLipEdge + tucked - Math.max(
           tuning.teeth * clamp(teethShare * (lowerLipEdge - upperLipEdge), LOWER_TEETH_SHOWING[0], LOWER_TEETH_SHOWING[1]),
-          (rest.innerLocal[3 * SEGMENTS / 4][1] - rest.seam) / width * (1 - speaking))),
+          (rest.innerLocal[3 * SEGMENTS / 4][1] - rest.seam) / width * (1 - speaking) * Math.min(1, tuning.teeth * 5))),
         bend: rest.bend, tilt: rest.tilt,
         // How far a mouth resting open is held shut, for the crease where its lips meet.
         sealed: speaking,

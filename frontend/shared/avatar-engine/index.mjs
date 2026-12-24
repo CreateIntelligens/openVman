@@ -235,7 +235,8 @@ export class AvatarEngine {
   setTuning(values) {
     this.tuning = resolveTuning(values);
     this.player?.setTuning(this.tuning);
-    return this.tuning;
+    // A copy: editing what comes back must not reach the next character unasked.
+    return { ...this.tuning };
   }
 
   waitForVideo(signal) {
