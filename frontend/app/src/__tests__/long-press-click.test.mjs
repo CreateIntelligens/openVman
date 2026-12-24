@@ -28,7 +28,7 @@ function setup(t) {
   t.after(installLongPressClick(root));
   const fire = (name, init = {}) => {
     const event = new Event(name, { cancelable: true });
-    const values = { target: button, pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 10, clientY: 10, ...init };
+    const values = { target: button, pointerId: 1, pointerType: "touch", isPrimary: true, detail: 1, clientX: 10, clientY: 10, ...init };
     for (const [key, value] of Object.entries(values)) Object.defineProperty(event, key, { value });
     root.dispatchEvent(event);
     return event;
@@ -65,6 +65,26 @@ test("scrolling, sliding off, another button and the mouse do not press", (t) =>
   root.elementFromPoint = () => new Button();
   fire("pointerdown"); fire("pointerup"); wait(200);
   assert.equal(button.clicks, 0);
+});
+
+test("the next press right after a replacement goes through (PR #163 review)", (t) => {
+  const { fire, wait } = setup(t);
+  fire("pointerdown"); fire("pointerup"); wait(200);
+  // 鍵盤：沒有 pointerdown，也不屬於那次觸控。
+  assert.equal(fire("click", { isTrusted: true, pointerId: -1, detail: 0 }).defaultPrevented, false);
+  // 馬上再點一次同一顆。
+  fire("pointerdown", { pointerId: 2 }); fire("pointerup", { pointerId: 2 });
+  assert.equal(fire("click", { isTrusted: true, pointerId: 2 }).defaultPrevented, false);
+});
+
+test("touching something else does not lose the first press (PR #163 review)", (t) => {
+  const { button, fire, wait } = setup(t);
+  fire("pointerdown"); fire("pointerup"); wait(30);
+  const other = new Button();
+  fire("click", { isTrusted: true, target: other, pointerId: 7 });
+  fire("pointerdown", { target: other, pointerId: 8 });
+  wait(200);
+  assert.equal(button.clicks, 1);
 });
 
 test("the app installs it at startup", () => {
