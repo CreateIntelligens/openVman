@@ -3,11 +3,12 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const at = (path) => new URL(path, import.meta.url);
 let files;
 before(async () => {
-  execFileSync(process.execPath, [at('prepare-avatar-engine.mjs').pathname]);
+  execFileSync(process.execPath, [fileURLToPath(at('prepare-avatar-engine.mjs'))]);
   files = Object.keys(JSON.parse(await readFile(at('../public/avatar-engine/manifest.json'), 'utf8')).files);
 });
 

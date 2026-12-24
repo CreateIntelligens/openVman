@@ -12,7 +12,7 @@ await engine.loadGnmCharacter("/static/characters/<人物>");   // 照片人物
 await engine.loadCharacter("/static/characters/<人物>");      // 換回影片人物
 ```
 
-`gnmCanvas` 必須是另一張 `<canvas>`：這裡用 WebGL，影片人物用 2D，瀏覽器不讓同一張畫布換種類。頁面要自己決定顯示哪一張。載入失敗時，畫面上原本的人物照常運作。
+`gnmCanvas` 必須是另一張 `<canvas>`：這裡用 WebGL，影片人物用 2D，瀏覽器不讓同一張畫布換種類。頁面要自己決定顯示哪一張。換人物之前會先試畫一次：檔案不符、著色器無法編譯、手機不支援需要的畫布格式或 WebGL 中斷時都會丟出錯誤，畫面上原本的人物照常運作。
 
 這個資料夾與 three.js（r170，壓縮後約 170 KB）在第一個照片人物載入時才下載，路徑是 `<runtimeBaseUrl>three/three.js`，由 `frontend/app/scripts/prepare-avatar-engine.mjs` 從套件複製；要用別的來源就傳 `loadThree`。
 

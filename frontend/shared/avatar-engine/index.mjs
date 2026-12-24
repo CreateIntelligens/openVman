@@ -166,16 +166,19 @@ export class AvatarEngine {
     const check = () => !operation.signal.aborted && revision === this.loadGeneration && !this.disposed;
     this.stop();
     try {
-      const { showGnmCharacter } = await import("./gnm/load.mjs");
-      const player = await showGnmCharacter(this, base, { signal: operation.signal, payload, check });
-      const before = this.player;
-      this.player = player;
+      const { prepareGnmCharacter } = await import("./gnm/load.mjs");
+      const prepared = await prepareGnmCharacter(this, base, { signal: operation.signal, payload });
+      // No await from here on: a cancelled load must not touch the picture, and a wanted one changes it in one go.
+      if (!check()) {
+        prepared.close();
+        throw interrupted();
+      }
+      const before = this.player, player = this.player = prepared.open(before);
       if (before?.scene === player.scene) before.pause();
       else before?.dispose();
       // A paused video still holds its decoder.
       this.video.removeAttribute("src");
       this.video.load();
-      player.draw();
       player.start();
     } catch (error) {
       if (revision === this.loadGeneration && !this.disposed) this.player?.start();

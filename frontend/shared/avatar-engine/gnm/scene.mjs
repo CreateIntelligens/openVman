@@ -279,6 +279,8 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
     return scene;
   }
 
+  const STILL = { turn: 0, nod: 0, tilt: 0, lean: 0, breath: 0, drift: 0 };
+
   // Pixels drawn per CSS pixel at most. The layers take 16 bytes for each: at a phone's 3 x 1.25 they alone came to
   // some 160 MB, for detail a photo of this size does not have.
   const SHARPEST = 2;
@@ -299,7 +301,12 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
     screen.frustumCulled = false;
     const scenes = { inside: lights(), skin: new THREE.Scene(), around: new THREE.Scene(), screen: new THREE.Scene().add(screen) };
     const camera = new THREE.Camera();
-    let photo = [1, 1], scale = 1;
+    let photo = [1, 1], scale = 1, fault = null;
+    // three.js only writes to the console when a shader does not compile, and goes on with nothing in the picture.
+    renderer.debug.onShaderError = (gl, program) => {
+      fault = `著色器無法使用：${gl.getProgramInfoLog(program) ?? ''}`.trim();
+      console.error(`[avatar] ${fault}`);
+    };
     return {
       renderer, camera, scenes, uniforms,
       /** As many pixels as the page shows, and a quarter more for a smooth edge; never past what the photo is worth. */
@@ -326,72 +333,92 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
           renderer.render(scene, camera);
         }
       },
+      /** Runs a drawing and throws when nothing came of it; WebGL itself never does. */
+      prove(paint) {
+        const gl = renderer.getContext();
+        fault = null;
+        paint();
+        for (const target of [inside, skin, around]) {
+          renderer.setRenderTarget(target);
+          if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) fault ??= '不支援需要的畫布格式';
+        }
+        renderer.setRenderTarget(null);
+        if (gl.isContextLost()) fault = 'WebGL 已中斷';
+        if (fault) throw new Error(`照片人物無法在這個瀏覽器顯示（${fault}）`);
+      },
       dispose() { inside.dispose(); skin.dispose(); around.dispose(); renderer.dispose(); },
     };
   }
 
   const view = stage();
-  let head = null, textures = [];
+  // Who is on screen: the character, its meshes and its textures.
+  let on = null;
   const drop = texture => { texture.dispose(); texture.image?.close?.(); };
-  const clear = () => {
-    if (!head) return;
-    view.scenes.inside.remove(head.inside);
-    view.scenes.skin.remove(head.skin);
+  const free = ({ head, textures }) => {
     head.skin.geometry.dispose();
     head.sheet?.geometry.dispose();
     head.sheet?.material.dispose();
     for (const mesh of [head.inside, head.skin]) for (const material of mesh.material) if (material !== HIDDEN) material.dispose();
-    if (head.around) {
-      view.scenes.around.remove(head.around);
-      head.around.geometry.dispose();
-      head.around.material.dispose();
-    }
+    head.around?.geometry.dispose();
+    head.around?.material.dispose();
     textures.forEach(drop);
-    head = null;
-    textures = [];
+  };
+  /** Puts one character in the picture and takes the one before out, without freeing it. */
+  const put = next => {
+    const { uniforms, camera, scenes } = view, layers = ['inside', 'skin', 'around'];
+    for (const name of layers) if (on?.head[name]) scenes[name].remove(on.head[name]);
+    on = next;
+    if (!on) return;
+    const { character, head, person, matte, ground } = on;
+    for (const name of layers) if (head[name]) scenes[name].add(head[name]);
+    view.resize(...character.size);
+    camera.projectionMatrix.fromArray(projection(character.intrinsics, character.size)).transpose();
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    uniforms.photo.value = person;
+    uniforms.matte.value = matte;
+    uniforms.ground.value = ground;
+    uniforms.solid.value = ground ? 1 : 0;
+    uniforms.box.value.set(...head.box);
+    for (const eye of uniforms.eyes.value) eye.set(0, 0, 0, 0);
+    (character.eyes ?? []).forEach(({ x, upper, lower, lash, lid }, e) => {
+      uniforms.eyes.value[e].set(...x, lash, lid);
+      uniforms.upper.value[e].fromArray(upper);
+      uniforms.lower.value[e].fromArray(lower);
+      uniforms.fourth.value.setComponent(e * 2, upper[4]).setComponent(e * 2 + 1, lower[4]);
+    });
+    const [x, y, across, up] = character.head;
+    uniforms.head.value.set(x, 1 - y, across, up);
   };
   return {
-    /** pictures: decoded person, matte, teeth and, for a photo with its own room, ground. */
+    /**
+     * pictures: decoded person, matte, teeth and, for a photo with its own room, ground.
+     * Drawn once before the character already there is let go: if this browser cannot, that one is put back.
+     */
     show(character, pictures) {
-      const mine = [], texture = (picture, colour = true) => {
+      const textures = [], texture = (picture, colour = true) => {
         const made = Object.assign(new THREE.Texture(picture), { flipY: false, needsUpdate: true });
         if (colour) made.colorSpace = THREE.SRGBColorSpace;
-        mine.push(made);
+        textures.push(made);
         return made;
       };
       const person = texture(pictures.person), matte = texture(pictures.matte, false), teeth = texture(pictures.teeth);
-      const ground = pictures.ground ? texture(pictures.ground) : null, [w, h] = character.size, { uniforms, camera, scenes } = view;
+      const ground = pictures.ground ? texture(pictures.ground) : null, before = on;
       let next;
-      try { next = buildHead(character, person, teeth); } catch (error) { mine.forEach(drop); throw error; }
-      // Nothing can fail from here on: only now does the character before leave the picture.
-      clear();
-      textures = mine;
-      head = next;
-      view.resize(w, h);
-      camera.projectionMatrix.fromArray(projection(character.intrinsics, character.size)).transpose();
-      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-      scenes.inside.add(head.inside);
-      scenes.skin.add(head.skin);
-      if (head.around) scenes.around.add(head.around);
-      uniforms.photo.value = person;
-      uniforms.matte.value = matte;
-      uniforms.ground.value = ground;
-      uniforms.solid.value = ground ? 1 : 0;
-      uniforms.box.value.set(...head.box);
-      for (const eye of uniforms.eyes.value) eye.set(0, 0, 0, 0);
-      (character.eyes ?? []).forEach(({ x, upper, lower, lash, lid }, e) => {
-        uniforms.eyes.value[e].set(...x, lash, lid);
-        uniforms.upper.value[e].fromArray(upper);
-        uniforms.lower.value[e].fromArray(lower);
-        uniforms.fourth.value.setComponent(e * 2, upper[4]).setComponent(e * 2 + 1, lower[4]);
-      });
-      const [x, y, across, up] = character.head;
-      uniforms.head.value.set(x, 1 - y, across, up);
+      try { next = { character, person, matte, ground, textures, head: buildHead(character, person, teeth) }; } catch (error) { textures.forEach(drop); throw error; }
+      try {
+        put(next);
+        view.prove(() => this.draw({}, STILL));
+      } catch (error) {
+        put(before);
+        free(next);
+        throw error;
+      }
+      if (before) free(before);
     },
     /** weights: one per channel of the character; motion: what createMotion returns. */
     draw(weights, motion, { teeth = 1 } = {}) {
-      if (!head) return;
-      const { uniforms } = view, tall = uniforms.head.value.w, blink = weights.blink ?? 0;
+      if (!on) return;
+      const { uniforms } = view, { head } = on, tall = uniforms.head.value.w, blink = weights.blink ?? 0;
       // With the shoulders in the picture a head swaying by itself looks loose on its neck: the smaller the head in
       // the photo, the more the body carries the movement and the less the head adds to it.
       const k = Math.min(1, Math.max(0, (0.30 - tall) / 0.15)), whole = k * k * (3 - 2 * k), far = Math.min(1, tall / 0.4) * (1 - whole);
@@ -406,6 +433,11 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       view.draw();
     },
     fit: () => view.fit(),
-    dispose() { clear(); view.dispose(); },
+    dispose() {
+      const last = on;
+      put(null);
+      if (last) free(last);
+      view.dispose();
+    },
   };
 }

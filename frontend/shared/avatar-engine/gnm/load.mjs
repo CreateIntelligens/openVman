@@ -6,9 +6,12 @@
 import { GNM_FILENAME, decodeGnm } from "./data.mjs";
 import { GnmPlayer } from "./player.mjs";
 
-const cancelled = () => new DOMException("播放已取消", "AbortError");
-
-export async function showGnmCharacter(engine, base, { signal, payload, check }) {
+/**
+ * Everything that takes time: the file, its pictures and three.js. What comes back does the rest in one go, so
+ * that nobody can cancel or choose another character halfway: open(before) returns the player, drawn once, or throws
+ * and leaves `before` as it was; close() is for when it is no longer wanted.
+ */
+export async function prepareGnmCharacter(engine, base, { signal, payload }) {
   const { options } = engine, canvas = options.gnmCanvas;
   // The other canvas already has a 2D context, and a canvas never changes kind.
   if (!canvas) throw new Error("照片人物需要自己的畫布（gnmCanvas）");
@@ -25,15 +28,29 @@ export async function showGnmCharacter(engine, base, { signal, payload, check })
   // Every picture is waited for, also after one has failed: what was decoded is held until it is closed.
   const names = Object.keys(character.pictures);
   const decoded = await Promise.allSettled(names.map(name => createImageBitmap(character.pictures[name], { imageOrientation: "flipY", premultiplyAlpha: "none" })));
+  const close = () => decoded.forEach(({ value }) => value?.close());
   try {
     for (const { status, reason } of decoded) if (status === "rejected") throw reason;
     const pictures = Object.fromEntries(names.map((name, i) => [name, decoded[i].value])), THREE = await three;
-    if (!check()) throw cancelled();
-    // One photo character after another is shown on the scene already there. If that fails, the one on screen goes on.
-    const scene = engine.player instanceof GnmPlayer ? engine.player.scene : undefined;
-    return new GnmPlayer(THREE, canvas, character, pictures, engine.tuning, { keepPicture: options.keepPicture, scene });
+    return {
+      close,
+      open(before) {
+        let player;
+        // One photo character after another is shown on the scene already there.
+        const scene = before instanceof GnmPlayer ? before.scene : undefined;
+        try {
+          player = new GnmPlayer(THREE, canvas, character, pictures, engine.tuning, { keepPicture: options.keepPicture, scene });
+          player.draw();
+          return player;
+        } catch (error) {
+          if (player && !scene) player.dispose();
+          close();
+          throw error;
+        }
+      },
+    };
   } catch (error) {
-    decoded.forEach(({ value }) => value?.close());
+    close();
     throw error;
   }
 }

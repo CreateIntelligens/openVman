@@ -196,6 +196,7 @@ test('pictures already decoded are let go when the character cannot be shown', a
 /** Just enough of three.js to build a head, keeping count of what still holds memory on the GPU. */
 function countingThree() {
   const held = new Set();
+  const gl = { FRAMEBUFFER_COMPLETE: 1, checkFramebufferStatus: () => 1, isContextLost: () => false, getProgramInfoLog: () => 'no such precision' };
   const loose = () => new Proxy(function () {}, { get: (own, key) => (key === Symbol.toPrimitive ? () => 1 : own[key] ??= loose()), apply: () => loose(), set: (own, key, value) => { own[key] = value; return true; } });
   const kinds = new Map();
   const THREE = new Proxy({}, { get: (_, kind) => {
@@ -206,16 +207,19 @@ function countingThree() {
         if (kind === 'Mesh') Object.assign(own, { geometry: first, material: second, morphTargetInfluences: [] });
         if (kind === 'Texture') own.image = first;
         if (/Geometry$|Material$|^Texture$/.test(kind)) held.add(own);
+        if (kind === 'WebGLRenderer') Object.assign(own, { debug: {}, getContext: () => gl, render: scene => gl.render?.(own, scene) });
+        own.self = own;
         return new Proxy(own, { get: (_, key) => {
           if (key in own) return own[key];
           if (key === 'add') return (...parts) => { own.children.push(...parts); return own; };
+          if (key === 'remove') return part => { own.children = own.children.filter(one => one.self !== part.self); };
           return own[key] = loose();
         } });
       }
     });
     return kinds.get(kind);
   } });
-  return { THREE, held };
+  return { THREE, held, gl };
 }
 
 test('changing the character frees everything the one before it held', async () => {
@@ -251,25 +255,76 @@ test('a host without a canvas of its own for photos is told so', async () => {
   await assert.rejects(bareEngine({ gnmCanvas: undefined }).loadGnmCharacter('/x', { payload: new Uint8Array(pack()) }), /gnmCanvas/);
 });
 
-test('a photo takes over from a video, and a newer choice wins', async () => {
-  const { THREE } = countingThree(), saved = { document: globalThis.document, raf: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame, bitmap: globalThis.createImageBitmap, style: globalThis.getComputedStyle, ratio: globalThis.devicePixelRatio };
+/** Runs a test with just enough of a page to paint on. */
+async function onPage(run) {
+  const saved = { document: globalThis.document, raf: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame, bitmap: globalThis.createImageBitmap, style: globalThis.getComputedStyle, ratio: globalThis.devicePixelRatio };
   const pixels = { data: new Uint8ClampedArray(80) };
   Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => pixels }) }) }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, createImageBitmap: async () => ({ close() {} }), getComputedStyle: () => ({}), devicePixelRatio: 1 });
   try {
-    const engine = bareEngine({ loadThree: async () => THREE }), video = engine.player = onScreen(), payload = () => ({ payload: new Uint8Array(pack()) });
-    await engine.loadGnmCharacter('', payload());
-    assert.equal(video.calls.at(-1), 'dispose');
-    assert.equal(engine.video.src, undefined);
-    assert.equal(engine.visibleVideo, null);
-    assert.ok(engine.player.running);
-    const first = engine.player, late = engine.loadGnmCharacter('', payload()), newest = engine.loadGnmCharacter('', payload());
-    await assert.rejects(late, { name: 'AbortError' });
-    await newest;
-    assert.ok(!first.running && engine.player.running);
-    assert.equal(engine.player.scene, first.scene);          // one WebGL scene for all photo characters
-    engine.suspend();
-    assert.ok(!engine.player.running && engine.video.paused);
+    await run();
   } finally {
     Object.assign(globalThis, { document: saved.document, requestAnimationFrame: saved.raf, cancelAnimationFrame: saved.cancel, createImageBitmap: saved.bitmap, getComputedStyle: saved.style, devicePixelRatio: saved.ratio });
   }
-});
+}
+
+test('a photo takes over from a video, and a newer choice wins', () => onPage(async () => {
+  const { THREE } = countingThree();
+  const engine = bareEngine({ loadThree: async () => THREE }), video = engine.player = onScreen(), payload = () => ({ payload: new Uint8Array(pack()) });
+  await engine.loadGnmCharacter('', payload());
+  assert.equal(video.calls.at(-1), 'dispose');
+  assert.equal(engine.video.src, undefined);
+  assert.equal(engine.visibleVideo, null);
+  assert.ok(engine.player.running);
+  const first = engine.player, late = engine.loadGnmCharacter('', payload()), newest = engine.loadGnmCharacter('', payload());
+  await assert.rejects(late, { name: 'AbortError' });
+  await newest;
+  assert.ok(!first.running && engine.player.running);
+  assert.equal(engine.player.scene, first.scene);          // one WebGL scene for all photo characters
+  engine.suspend();
+  assert.ok(!engine.player.running && engine.video.paused);
+}));
+
+for (const [why, spoil] of [
+  ['a drawing that throws', gl => { gl.render = () => { throw new Error('out of memory'); }; }],
+  ['a shader that does not compile, which three.js only logs', gl => { gl.render = renderer => renderer.debug.onShaderError(gl, {}); }],
+  ['layers in a format the phone cannot draw on', gl => { gl.checkFramebufferStatus = () => 0; }],
+  ['a lost WebGL context', gl => { gl.isContextLost = () => true; }],
+]) {
+  test(`${why} leaves the character before it on screen`, () => onPage(async () => {
+    const log = console.error, payload = () => ({ payload: new Uint8Array(pack()) });
+    console.error = () => {};
+    try {
+      // After a video character: everything made for the photo is let go again.
+      const bad = countingThree(), engine = bareEngine({ loadThree: async () => bad.THREE }), video = engine.player = onScreen();
+      spoil(bad.gl);
+      await assert.rejects(engine.loadGnmCharacter('', payload()));
+      assert.equal(engine.player, video);
+      assert.ok(!video.calls.includes('dispose') && video.calls.at(-1) === 'start');
+      assert.equal(engine.video.src, 'blob:1');
+      assert.ok(![...bad.held].some(({ kind }) => kind === 'Texture'));
+      // After another photo: the scene they share shows that one again.
+      const good = countingThree(), second = bareEngine({ loadThree: async () => good.THREE });
+      await second.loadGnmCharacter('', payload());
+      const photo = second.player, held = [...good.held], { render, checkFramebufferStatus, isContextLost } = good.gl;
+      spoil(good.gl);
+      await assert.rejects(second.loadGnmCharacter('', payload()));
+      Object.assign(good.gl, { render, checkFramebufferStatus, isContextLost });
+      assert.equal(second.player, photo);
+      assert.ok(photo.running);
+      assert.deepEqual([...good.held], held);
+      // What is painted now is the first photo's mesh, not the one that was let go.
+      const painted = [];
+      good.gl.render = (_, scene) => painted.push(...scene.children.filter(({ kind }) => kind === 'Mesh'));
+      photo.draw();
+      assert.ok(painted.length > 3 && painted.every(({ geometry }) => good.held.has(geometry.self) || geometry.kind === 'PlaneGeometry'), String(painted.length));
+    } finally { console.error = log; }
+  }));
+}
+
+test('a load cancelled at the last moment changes nothing', () => onPage(async () => {
+  const { THREE, held } = countingThree(), stop = new AbortController();
+  const engine = bareEngine({ loadThree: async () => { queueMicrotask(() => queueMicrotask(() => stop.abort())); return THREE; } }), video = engine.player = onScreen();
+  await assert.rejects(engine.loadGnmCharacter('', { payload: new Uint8Array(pack()), signal: stop.signal }), { name: 'AbortError' });
+  assert.equal(engine.player, video);
+  assert.equal(held.size, 0);
+}));

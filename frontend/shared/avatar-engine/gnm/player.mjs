@@ -14,7 +14,12 @@ export class GnmPlayer {
     this.canvas = canvas;
     this.character = character;
     this.scene = options.scene ?? createScene(THREE, canvas, options);
-    this.scene.show(character, pictures);
+    try {
+      this.scene.show(character, pictures);
+    } catch (error) {
+      if (!options.scene) this.scene.dispose();
+      throw error;
+    }
     this.motion = createMotion();
     this.solver = new ChannelSolver();
     this.controls = new Float32Array(SPEAKING + 1);
