@@ -406,6 +406,8 @@ class TestGracefulDegradation:
         ctx = MagicMock()
         ctx.route = fake_route
         ctx.prompt_messages = [{"role": "user", "content": "hi"}]
+        ctx.project_id = "default"
+        ctx.prior_messages = []
         ctx.persona_id = "default"
 
         result = chat_service.execute_generation(ctx)

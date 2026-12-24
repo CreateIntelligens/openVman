@@ -252,3 +252,86 @@ def test_link_only_rows_without_an_image_key_do_not_crash(monkeypatch):
 
     assert [(c["image_id"], c["url"]) for c in candidates] == [("", "https://evak.test/eus")]
     assert reference_media.choose_reference_media("EUS", _steps(linked)) == {"url": "https://evak.test/eus"}
+
+
+def _answer_both(monkeypatch, specific: float | None, calls: list | None = None):
+    def fake_decide(state, questions, **kwargs):
+        if calls is not None:
+            calls.append((state, questions))
+        answers = {"pick": {"type": "choice", "choice": "c0", "confidence": 0.9}}
+        if specific is not None:
+            answers["specific"] = {"type": "noul", "noul": specific}
+        return DecisionResult(answers, "clef", "clef-primary", "clef-flash")
+
+    monkeypatch.setattr(decision_router, "decide", fake_decide)
+
+
+def _linked(image: str = "eg.png") -> list[dict]:
+    return _steps({**_row("EG 有幾馬力？", image, 0.2), "url": "https://example.com/eg"})
+
+
+@pytest.mark.parametrize(("specific", "media"), [
+    (0.95, {"image_id": "eg.png", "url": "https://example.com/eg"}),
+    (0.1, {"image_id": "eg.png"}),
+    (None, {"image_id": "eg.png"}),
+])
+def test_a_project_can_keep_links_for_questions_about_one_item(monkeypatch, specific, media):
+    calls = []
+    _answer_both(monkeypatch, specific, calls)
+
+    assert reference_media.choose_reference_media("污水泵有哪些？", _linked(), conversation="") == media
+    state, questions = calls[0]
+    assert state == {"user_question": "污水泵有哪些？", "knowledge_base_items": ["問題：EG 有幾馬力？"]}
+    assert set(questions) == {"pick", "specific"}
+
+
+def test_other_projects_attach_the_link_without_the_extra_question(monkeypatch):
+    calls = []
+    _answer_both(monkeypatch, 0.0, calls)
+
+    assert reference_media.choose_reference_media("污水泵有哪些？", _linked())["url"] == "https://example.com/eg"
+    assert set(calls[0][1]) == {"pick"}
+
+
+def test_a_general_question_hides_a_link_that_has_no_picture(monkeypatch):
+    _answer_both(monkeypatch, 0.1)
+    assert reference_media.choose_reference_media("你們賣什麼？", _linked(image=""), conversation="") == {}
+
+
+def test_without_a_decision_the_picture_stays_and_the_link_does_not(monkeypatch, _settings):
+    def broken(*args, **kwargs):
+        raise decision_router.DecisionProviderError("down")
+
+    monkeypatch.setattr(decision_router, "decide", broken)
+    assert reference_media.choose_reference_media("問題", _linked(), conversation="") == {"image_id": "eg.png"}
+    assert reference_media.choose_reference_media("問題", [], conversation="") is None
+    choice = reference_media.ReplyMediaChoice("問題", conversation="")
+    choice.on_tool_round(_linked())
+    assert choice.result(_linked()) == {"image_id": "eg.png"}
+    _settings.chat_reference_media_decision_enabled = False
+    assert reference_media.choose_reference_media("問題", _linked(), conversation="") == {"image_id": "eg.png"}
+
+
+def test_the_follow_up_is_judged_with_the_last_few_messages(monkeypatch):
+    calls = []
+    _answer_both(monkeypatch, 0.9, calls)
+    prior = [{"role": "user", "content": f"第 {i} 句"} for i in range(5)]
+    prior += [{"role": "tool", "content": "內部"}, {"role": "assistant", "content": "SHAARK 是絞碎泵。"}]
+    conversation = reference_media.recent_conversation(prior)
+
+    assert conversation == "user: 第 2 句\nuser: 第 3 句\nuser: 第 4 句\nassistant: SHAARK 是絞碎泵。"
+    reference_media.choose_reference_media("有幾馬力的？", _linked(), conversation=conversation)
+    assert calls[0][0] == {
+        "user_question": "有幾馬力的？",
+        "knowledge_base_items": ["問題：EG 有幾馬力？"],
+        "earlier_conversation": conversation,
+    }
+
+
+@pytest.mark.parametrize(("enabled", "expected"), [(True, "user: SHAARK 是什麼"), (False, None)])
+def test_the_project_switch_decides_whether_links_need_a_reason(monkeypatch, enabled, expected):
+    from core import chat_service
+
+    monkeypatch.setattr(chat_service, "links_only_when_specific", lambda project_id: enabled)
+    context = SimpleNamespace(project_id="p", prior_messages=[{"role": "user", "content": "SHAARK 是什麼"}])
+    assert chat_service._link_conversation(context) == expected

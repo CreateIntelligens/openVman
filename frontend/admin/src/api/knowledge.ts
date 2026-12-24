@@ -488,6 +488,7 @@ export interface ProjectFeatures {
   memory_enabled: boolean;
   graph_enabled: boolean;
   no_answer_judge_enabled: boolean;
+  links_only_when_specific: boolean;
 }
 
 export interface KnowledgeSettings extends Partial<ProjectFeatures> {

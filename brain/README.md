@@ -359,6 +359,7 @@ Backend 對一般及串流對話、Gemini Live 傳入可信 `X-OpenVMan-Web-Sear
 
 - **記憶**關閉時，HTTP chat 略過 auto recall 與其 Jev 過濾／LLM 摘要，不把 `MEMORY.md` 放進提示詞。HTTP chat 與 Gemini Live 都略過每輪的 `needs_memory` 分類、停用 `search_memory`／`save_memory` 和每日日誌。Live 依開關組裝 Gemini 的記憶上下文與工具宣告。調整開關後，既有連線會在當前回合結束、下次收到輸入時重連。每日摘要與索引維護跳過該專案。對話歷史、匯出與備份照常讀寫 SQLite。既有日誌與長期記憶保留，另有 Dreaming Light Phase 會讀每日日誌的摘要。
 - **檢查回答是否查無資料**（`no_answer_judge_enabled`）預設開，只有明確寫 `false` 才關。關閉時有引用就不再問決策鏈，每輪少等約 0.2 秒，`no_answer` 只看有沒有知識庫引用；外部系統用 `no_answer` 播拒答句的專案不要關。
+- **只在問到特定項目時附連結**（`links_only_when_specific`）預設關，只有明確寫 `true` 才開。開啟後，挑附圖的同一次決策多問一題：使用者是不是在問某個型號，或要聯絡、報價。是才附該題的連結；「污水泵有哪些」這類籠統的問題只留圖片。決策失敗或逾時時也只留圖片。
 - **知識圖譜擴展**關閉時，`search_knowledge.related` 為空，引用僅來自直接命中的段落。模型的 `graph_query`、`graph_explain`、`graph_status` 和共用 `graphify:run` 不可用。後台仍可查看與重建知識圖譜。
 
 專案讀取權可用 `GET /api/v1/knowledge/settings?project_id=...` 讀取兩個開關。具「改其他設定」的內部帳號可用 `PATCH /api/v1/knowledge/features` 傳入 `project_id` 及至少一個布林開關，回應更新後的完整設定。語言分流與回答秒數沿用 `PUT /api/v1/knowledge/settings`。

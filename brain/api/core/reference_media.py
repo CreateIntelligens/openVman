@@ -5,6 +5,9 @@
 請它選出最能回答問題的一筆，都沒有就不顯示。決策關閉、失敗或沒有候選時回 None，
 呼叫端照原本的方式顯示。
 
+專案可以只在使用者問到特定項目時附連結（kb_settings.links_only_when_specific）：同一次決策
+多問一題，判定是籠統的問題（「污水泵有哪些」）就只留圖片。
+
 使用者要求「再看剛剛那張圖」時（每輪決策的 wants_previous_picture），這段對話最近顯示過的
 幾張圖連同當時的問題也放進候選；這類問句通常不查知識庫，只看這一輪的檢索結果會選不到。
 """
@@ -26,6 +29,23 @@ _MAX_CANDIDATES = 5
 _MAX_EARLIER_PICTURES = 3
 _CANDIDATE_CHARS = 300
 _NONE = "none"
+_MAX_CONVERSATION_MESSAGES = 4
+_CONVERSATION_CHARS = 300
+
+# 使用者說「那它幾馬力」時要看前文才知道是哪一項；只打「EG」時要看到查到的題目，模型才知道那是型號，
+# 所以這題另外帶最近幾則對話與候選題目。79 句標註（2026-12-24，Clef，中英西，27 句沒用來調整）：
+# 門檻 0.5 全對；不帶候選題目時「EG」「BUFFALO」這類只有型號的會漏。
+_SPECIFIC_QUESTION: dict[str, Any] = {
+    "type": "noul",
+    "instructions": (
+        "Is the user asking about one particular item: a named product, series or model (a bare code or name "
+        "counts), or about reaching the company's staff or getting a quote? A follow-up about the item just "
+        "discussed counts. Answer no for a whole category or whether it is sold, which item to choose, "
+        "a comparison, general knowledge, company background or small talk."
+    ),
+}
+_SPECIFIC_MIN_PROBABILITY = 0.5
+_ITEM_NAME_CHARS = 80
 
 
 def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -99,15 +119,40 @@ def earlier_pictures(prior_messages: list[dict[str, Any]]) -> list[dict[str, Any
     return pictures
 
 
+def recent_conversation(prior_messages: list[dict[str, Any]]) -> str:
+    """The last few user and assistant messages, for telling what "it" refers to."""
+    lines = [
+        f"{message['role']}: {str(message.get('content') or '')[:_CONVERSATION_CHARS]}"
+        for message in prior_messages
+        if isinstance(message, dict) and message.get("role") in ("user", "assistant")
+    ]
+    return "\n".join(lines[-_MAX_CONVERSATION_MESSAGES:])
+
+
+def _without_decision(tool_steps: list[dict[str, Any]], conversation: str | None) -> dict[str, str] | None:
+    """What to show when nothing was decided: the closest row, without its link where links need a reason."""
+    if conversation is None:
+        return None
+    closest = next(iter(media_candidates(tool_steps)), None)
+    if closest is None:
+        return None
+    return {"image_id": closest["image_id"]} if closest["image_id"] else {}
+
+
 def choose_reference_media(
     user_text: str,
     tool_steps: list[dict[str, Any]],
     earlier: list[dict[str, Any]] | None = None,
+    conversation: str | None = None,
 ) -> dict[str, str] | None:
-    """The picture to show (``{}`` for none), or None to fall back to the closest citation."""
+    """The picture and link to show (``{}`` for none), or None to fall back to the closest citation.
+
+    ``conversation`` is set, possibly to an empty string, where the project shows links only for a
+    question about one particular item; None attaches the chosen row's link every time.
+    """
     settings = get_settings()
     if not getattr(settings, "chat_reference_media_decision_enabled", True):
-        return None
+        return _without_decision(tool_steps, conversation)
     # 剛剛顯示過的圖排前面：使用者要的就是那幾張，檢索到的新圖只是備選。
     retrieved = media_candidates(tool_steps)
     earlier_ids = {picture["image_id"] for picture in earlier or ()}
@@ -125,19 +170,28 @@ def choose_reference_media(
         "instructions": "Which reference item best answers the user's question?",
         "criteria": criteria,
     }}
+    evidence: dict[str, Any] = {"user_question": user_text[:500]}
+    if conversation is not None:
+        questions["specific"] = _SPECIFIC_QUESTION
+        evidence["knowledge_base_items"] = [
+            candidate["text"].strip().split("\n", 1)[0][:_ITEM_NAME_CHARS] for candidate in candidates
+        ]
+        if conversation:
+            evidence["earlier_conversation"] = conversation
     try:
         from core.decision_router import decide
 
-        answer = decide(
-            {"user_question": user_text[:500]},
+        answers = decide(
+            evidence,
             questions,
             timeout=float(getattr(settings, "chat_reference_media_timeout_seconds", 1.0)),
             per_hop_timeout=float(getattr(settings, "turn_decisions_hop_timeout_seconds", 0.8)),
             purpose="reference_media",
-        ).answers["pick"]
+        ).answers
+        answer = answers["pick"]
     except Exception as exc:  # 決策掛掉不影響回答，照原本顯示最近那筆
         logger.warning("reference media decision unavailable error_type=%s", type(exc).__name__)
-        return None
+        return _without_decision(tool_steps, conversation)
 
     choice = answer.get("choice")
     # Clef 沒把握時仍會硬選一筆（信心 0.08～0.5），選對的多在 0.6 以上。
@@ -148,7 +202,10 @@ def choose_reference_media(
     media: dict[str, str] = {}
     if picked.get("image_id"):
         media["image_id"] = picked["image_id"]
-    if picked.get("url"):
+    if picked.get("url") and (
+        conversation is None
+        or float((answers.get("specific") or {}).get("noul") or 0) >= _SPECIFIC_MIN_PROBABILITY
+    ):
         media["url"] = picked["url"]
     return media
 
@@ -160,8 +217,14 @@ class ReplyMediaChoice:
     之後的工具輪若帶來不同的附圖候選就重選一次，收尾時拿最後一次的結果。
     """
 
-    def __init__(self, user_text: str, earlier: list[dict[str, Any]] | None = None) -> None:
+    def __init__(
+        self,
+        user_text: str,
+        earlier: list[dict[str, Any]] | None = None,
+        conversation: str | None = None,
+    ) -> None:
         self._user_text = user_text
+        self._conversation = conversation
         self._earlier = list(earlier or ())
         self._key: tuple[str, ...] | None = None
         self._future: Future[dict[str, str] | None] | None = None
@@ -182,18 +245,19 @@ class ReplyMediaChoice:
             context = contextvars.copy_context()
             self._future = _executor.submit(
                 context.run, choose_reference_media, self._user_text, list(tool_steps), self._earlier,
+                self._conversation,
             )
 
     def result(self, tool_steps: list[dict[str, Any]]) -> dict[str, str] | None:
         with self._lock:
             future = self._future if self._key == self._candidate_key(tool_steps) else None
         if future is None:
-            return choose_reference_media(self._user_text, tool_steps, self._earlier)
+            return choose_reference_media(self._user_text, tool_steps, self._earlier, self._conversation)
         timeout = float(getattr(get_settings(), "chat_reference_media_timeout_seconds", 1.0))
         try:
             return future.result(timeout=timeout)
         except Exception:  # 等不到就照原本顯示最近那筆
-            return None
+            return _without_decision(tool_steps, self._conversation)
 
     def _candidate_key(self, tool_steps: list[dict[str, Any]]) -> tuple[str, ...]:
         candidates = [*self._earlier, *media_candidates(tool_steps)]
