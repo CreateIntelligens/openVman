@@ -52,11 +52,15 @@ def previous_user_text(messages: list[dict[str, Any]], current_text: str) -> str
     return next((text for text in reversed(texts) if text), "")
 
 
-def knowledge_queries(current_text: str, previous_text: str) -> list[str]:
+def knowledge_queries(current_text: str, previous_text: str, tapped: str = "") -> list[str]:
     """This turn's words, plus the previous question joined in front of them.
 
     換話題時兩條查詢都會命中新主題（鶴記dev 換題對照答案不受上一句影響）。
+    點快速問題送來的是「分類 題目」，*tapped* 是題目原文：先用它查，才不會被分類名稱帶去別題；
+    它也不是追問，不必接上一句。
     """
+    if tapped:
+        return [tapped, current_text]
     queries = [current_text]
     if previous_text and current_text:
         queries.append(f"{previous_text[:_PREVIOUS_CONTEXT_CHARS]}\n{current_text}")
@@ -70,13 +74,14 @@ def planned_reads(
     knowledge: bool,
     web: bool,
     memory: bool,
+    tapped: str = "",
 ) -> list[tuple[str, dict[str, Any]]]:
     """The read-only tool calls a decided turn needs, in a fixed order; empty without text."""
     if not current_text:
         return []
     reads: list[tuple[str, dict[str, Any]]] = []
     if knowledge:
-        reads.append((KNOWLEDGE_SEARCH, {"queries": knowledge_queries(current_text, previous_text)}))
+        reads.append((KNOWLEDGE_SEARCH, {"queries": knowledge_queries(current_text, previous_text, tapped)}))
     if web:
         reads.append((WEB_SEARCH, {"query": current_text}))
     if memory:

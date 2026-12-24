@@ -285,6 +285,48 @@ def test_a_project_can_keep_links_for_questions_about_one_item(monkeypatch, spec
     assert set(questions) == {"pick", "specific"}
 
 
+def test_the_model_sees_each_retrieved_question_not_its_file_name(monkeypatch):
+    from knowledge.chunking import _format_qa_chunk
+
+    calls = []
+    _answer_both(monkeypatch, 0.9, calls)
+    row = {**_row("", "eg.png", 0.2, chunk="eg"), "text": _format_qa_chunk("evak_quick_zh", "EG", ["EG 是沉水絞碎泵。"])}
+    reference_media.choose_reference_media("EG 規格", _steps(row), conversation="")
+    assert calls[0][0]["knowledge_base_items"] == ["問題：EG"]
+
+
+@pytest.mark.parametrize(("second_image", "media"), [("edw.png", {"image_id": "edw.png"}), ("eg.png", {})])
+def test_questions_sharing_one_picture_count_together(monkeypatch, second_image, media):
+    def fake_decide(state, questions, **kwargs):
+        pick = {"type": "choice", "choice": "c0", "confidence": 0.3, "probabilities": {"c0": 0.45, "c1": 0.4, "none": 0.15}}
+        return DecisionResult({"pick": pick}, "clef", "clef-primary", "clef-flash")
+
+    monkeypatch.setattr(decision_router, "decide", fake_decide)
+    steps = _steps(_row("EDW", "edw.png", 0.1), _row("EDW 的揚程", second_image, 0.2))
+    assert reference_media.choose_reference_media("EDW 規格", steps) == media
+
+
+@pytest.mark.parametrize(("sent", "tapped"), [
+    ("污水泵 EG", True), ("我想看 EG", False),
+])
+def test_a_tapped_question_shows_its_own_attachment_without_a_decision(monkeypatch, sent, tapped):
+    from knowledge import qa_tapped
+
+    calls = []
+    _answer_both(monkeypatch, 0.0, calls)
+    known = {"污水泵 EG": qa_tapped.TappedQuestion("EG", "knowledge/qa/zh.csv")}
+    monkeypatch.setattr(qa_tapped, "tapped_question", lambda text, project_id: known.get(text))
+    steps = _steps(
+        {**_row("", "eus.png", 0.1), "text": "主題：quick\n問題：EUS\n回答：…"},
+        {**_row("", "en.png", 0.1, chunk="en"), "text": "主題：quick\n問題：EG\n回答：…", "path": "knowledge/qa/en.csv"},
+        {**_row("", "eg.png", 0.2, chunk="eg"), "text": "主題：quick\n問題：EG\n回答：…", "url": "https://example.com/eg",
+         "path": "knowledge/qa/zh.csv"},
+    )
+    media = reference_media.choose_reference_media(sent, steps, conversation="")
+    assert media == ({"image_id": "eg.png", "url": "https://example.com/eg"} if tapped else {"image_id": "eus.png"})
+    assert len(calls) == (0 if tapped else 1)
+
+
 def test_other_projects_attach_the_link_without_the_extra_question(monkeypatch):
     calls = []
     _answer_both(monkeypatch, 0.0, calls)

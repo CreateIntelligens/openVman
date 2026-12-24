@@ -80,6 +80,7 @@ def media_candidates(tool_steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "image_id": str(row.get("image_id") or "").strip(),
             "url": str(row.get("url") or "").strip(),
             "text": str(row.get("text") or ""),
+            "path": str(row.get("path") or ""),
         })
         if len(candidates) == _MAX_CANDIDATES:
             break
@@ -129,6 +130,42 @@ def recent_conversation(prior_messages: list[dict[str, Any]]) -> str:
     return "\n".join(lines[-_MAX_CONVERSATION_MESSAGES:])
 
 
+def _tapped_candidate(user_text: str, candidates: list[dict[str, Any]], project_id: str) -> dict[str, Any] | None:
+    """The candidate the user asked for by tapping its quick question, if any."""
+    from knowledge.qa_tapped import tapped_question
+
+    tapped = tapped_question(user_text, project_id)
+    if tapped is None:
+        return None
+    return next((
+        candidate for candidate in candidates
+        if candidate["path"] == tapped.source_path
+        and _item_name(candidate["text"], limit=None).partition("：")[2].strip() == tapped.question
+    ), None)
+
+
+def _item_name(text: str, limit: int | None = _ITEM_NAME_CHARS) -> str:
+    """The question or heading line of a retrieved chunk; its first line only names the file."""
+    lines = [line for line in text.strip().split("\n") if not line.startswith("主題：")]
+    return lines[0][:limit] if lines else ""
+
+
+def _attachment_confidence(
+    answer: dict[str, Any], candidates: list[dict[str, Any]], picked: dict[str, Any],
+) -> float:
+    """How sure the model is of the attachment, whichever of its questions it picked.
+
+    只問「EDW」時候選常是同一系列的三題，圖和連結都一樣，信心會分散到各題而全部不附。
+    """
+    probabilities = answer.get("probabilities") or {}
+    same = sum(
+        float(probabilities.get(f"c{index}") or 0)
+        for index, candidate in enumerate(candidates)
+        if (candidate["image_id"], candidate["url"]) == (picked["image_id"], picked["url"])
+    )
+    return max(float(answer.get("confidence") or 0), same)
+
+
 def _without_decision(tool_steps: list[dict[str, Any]], conversation: str | None) -> dict[str, str] | None:
     """What to show when nothing was decided: the closest row, without its link where links need a reason."""
     if conversation is None:
@@ -144,6 +181,7 @@ def choose_reference_media(
     tool_steps: list[dict[str, Any]],
     earlier: list[dict[str, Any]] | None = None,
     conversation: str | None = None,
+    project_id: str = "default",
 ) -> dict[str, str] | None:
     """The picture and link to show (``{}`` for none), or None to fall back to the closest citation.
 
@@ -159,6 +197,8 @@ def choose_reference_media(
     candidates = [*(earlier or ()), *(c for c in retrieved if c["image_id"] not in earlier_ids)]
     if not candidates or not user_text.strip():
         return None
+    if tapped := _tapped_candidate(user_text, retrieved, project_id):
+        return {key: tapped[key] for key in ("image_id", "url") if tapped.get(key)}
 
     criteria = {
         f"c{index}": candidate["text"][:_CANDIDATE_CHARS].replace("\n", " ")
@@ -173,9 +213,7 @@ def choose_reference_media(
     evidence: dict[str, Any] = {"user_question": user_text[:500]}
     if conversation is not None:
         questions["specific"] = _SPECIFIC_QUESTION
-        evidence["knowledge_base_items"] = [
-            candidate["text"].strip().split("\n", 1)[0][:_ITEM_NAME_CHARS] for candidate in candidates
-        ]
+        evidence["knowledge_base_items"] = [_item_name(candidate["text"]) for candidate in candidates]
         if conversation:
             evidence["earlier_conversation"] = conversation
     try:
@@ -196,9 +234,11 @@ def choose_reference_media(
     choice = answer.get("choice")
     # Clef 沒把握時仍會硬選一筆（信心 0.08～0.5），選對的多在 0.6 以上。
     min_confidence = float(getattr(settings, "chat_reference_media_min_confidence", 0.6))
-    if choice == _NONE or float(answer.get("confidence") or 0) < min_confidence:
+    if choice == _NONE:
         return {}
     picked = candidates[int(str(choice)[1:])]
+    if _attachment_confidence(answer, candidates, picked) < min_confidence:
+        return {}
     media: dict[str, str] = {}
     if picked.get("image_id"):
         media["image_id"] = picked["image_id"]
@@ -222,8 +262,10 @@ class ReplyMediaChoice:
         user_text: str,
         earlier: list[dict[str, Any]] | None = None,
         conversation: str | None = None,
+        project_id: str = "default",
     ) -> None:
         self._user_text = user_text
+        self._project_id = project_id
         self._conversation = conversation
         self._earlier = list(earlier or ())
         self._key: tuple[str, ...] | None = None
@@ -245,14 +287,14 @@ class ReplyMediaChoice:
             context = contextvars.copy_context()
             self._future = _executor.submit(
                 context.run, choose_reference_media, self._user_text, list(tool_steps), self._earlier,
-                self._conversation,
+                self._conversation, self._project_id,
             )
 
     def result(self, tool_steps: list[dict[str, Any]]) -> dict[str, str] | None:
         with self._lock:
             future = self._future if self._key == self._candidate_key(tool_steps) else None
         if future is None:
-            return choose_reference_media(self._user_text, tool_steps, self._earlier, self._conversation)
+            return choose_reference_media(self._user_text, tool_steps, self._earlier, self._conversation, self._project_id)
         timeout = float(getattr(get_settings(), "chat_reference_media_timeout_seconds", 1.0))
         try:
             return future.result(timeout=timeout)

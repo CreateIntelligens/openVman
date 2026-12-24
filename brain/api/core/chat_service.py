@@ -437,7 +437,7 @@ def reply_media(context: GenerationContext, tool_steps: list[dict[str, Any]]) ->
     if context.media_choice is not None:
         return context.media_choice.result(tool_steps)
     return choose_reference_media(
-        context.user_message, tool_steps, conversation=_link_conversation(context),
+        context.user_message, tool_steps, conversation=_link_conversation(context), project_id=context.project_id,
     )
 
 
@@ -684,6 +684,7 @@ def execute_generation(
         context.user_message,
         earlier=earlier_pictures(context.prior_messages) if wants_previous_picture else None,
         conversation=_link_conversation(context),
+        project_id=context.project_id,
     )
     try:
         return run_agent_loop(

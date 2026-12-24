@@ -27,6 +27,7 @@ from core.turn_budget import current_trace_id, current_turn_budget
 from core.turn_reads import planned_reads, previous_user_text, user_texts
 from core.usage import current_usage_scope
 from knowledge.kb_settings import load_kb_settings
+from knowledge.qa_tapped import tapped_question
 from safety.observability import log_event, record_node_attempt, timed_node
 from tools.builtin.product_tools import FILTER_PRODUCTS_TOOL, fit_product_tool
 from tools.context import (
@@ -424,12 +425,14 @@ def _run_tool_phase(
     current_text = texts[-1] if texts else ""
     # 一律先查時上面已把 force_knowledge_search 設成 True；關掉時只有決策高信心為是才先查，
     # 不確定（None）維持強制工具那一輪。還要上網或查記憶時 _should_prefetch_knowledge 會擋掉。
+    tapped = tapped_question(current_text, project_id)
     reads = planned_reads(
         current_text=current_text,
         previous_text=previous_user_text(messages, current_text),
         knowledge=force_knowledge_search is True,
         web=force_web_search,
         memory=force_memory_search,
+        tapped=tapped.question if tapped else "",
     )
     prefetch = _should_prefetch_knowledge(
         cfg, tools, reads,
