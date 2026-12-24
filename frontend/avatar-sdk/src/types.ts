@@ -12,6 +12,9 @@ export type OpenVmanAvatarLanguage = "en" | "es" | "ja" | "ko" | "zh";
 
 export type OpenVmanAvatarAudioOutput = "speaker" | "silent";
 
+// 要網站明確開啟才會用的引擎；原版不用寫。
+export type OpenVmanAvatarEngine = "v2";
+
 export type OpenVmanAvatarListeningState = "recording" | "transcribing" | "stop";
 
 export interface OpenVmanAvatarListenOptions {
@@ -39,6 +42,8 @@ export interface OpenVmanAvatarOptions {
   container?: HTMLElement;
   // 設定後 ask() 以 embed key 驗證，未設定則沿用同源 session cookie。
   embedKey?: string;
+  // 這個網站願意用的新引擎。沒寫就一律原版，後台替人物選了別的引擎也一樣。
+  engines?: OpenVmanAvatarEngine[];
   height?: string;
   // 指定後每次 ask() 都帶 language：整場對話一律用這個語言回答，知識也只查這個語言。
   // greet() 也用它挑開場白。

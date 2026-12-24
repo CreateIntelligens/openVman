@@ -1,4 +1,4 @@
-"""The experimental mouth engine is an opt-in extra; the original stays the default."""
+"""The v2 mouth engine is an opt-in extra; the original stays the default."""
 
 import gzip
 import inspect
@@ -76,10 +76,10 @@ def test_original_files_are_stored_byte_for_byte_with_a_sidecar(store, tmp_path)
     assert (tmp_path / "008" / "combined_data.json.gz").read_bytes() == b"\x1f\x8bdata"
 
 
-def test_switching_to_experimental_needs_a_sidecar(store):
+def test_switching_to_v2_needs_a_sidecar(store):
     _make(store)
     with pytest.raises(RenderDataMissing):
-        store.set_mouth_engine("008", "experimental")
+        store.set_mouth_engine("008", "v2")
     assert store.mouth_info("008")["mouth_engine"] == "original"
 
 
@@ -87,16 +87,42 @@ def test_switching_validates_a_sidecar_written_straight_into_the_folder(store, t
     _make(store)
     (tmp_path / "008" / RENDER_FILENAME).write_bytes(b"\x1f\x8bnot-gzip")
     with pytest.raises(RenderDataMissing):
-        store.set_mouth_engine("008", "experimental")
+        store.set_mouth_engine("008", "v2")
     (tmp_path / "008" / RENDER_FILENAME).write_bytes(sidecar())
-    assert store.set_mouth_engine("008", "experimental")["mouth_engine"] == "experimental"
+    assert store.set_mouth_engine("008", "v2")["mouth_engine"] == "v2"
     assert store.set_mouth_engine("008", "original")["mouth_engine"] == "original"
 
 
 def test_a_removed_sidecar_falls_back_to_the_original_engine(store, tmp_path):
     _make(store, render_data=sidecar())
-    store.set_mouth_engine("008", "experimental")
+    store.set_mouth_engine("008", "v2")
     (tmp_path / "008" / RENDER_FILENAME).unlink()
+    assert store.mouth_info("008")["mouth_engine"] == "original"
+
+
+def _stored_engine(folder):
+    return json.loads((folder / "meta.json").read_text(encoding="utf-8")).get("mouth_engine")
+
+
+def test_the_old_name_of_v2_is_read_and_accepted_but_never_written(store, tmp_path):
+    _make(store, render_data=sidecar())
+    folder = tmp_path / "008"
+    assert store.set_mouth_engine("008", "experimental")["mouth_engine"] == "v2"
+    assert _stored_engine(folder) == "v2"
+
+    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8")) | {"mouth_engine": "experimental"}
+    before = json.dumps(meta)
+    (folder / "meta.json").write_text(before, encoding="utf-8")
+    assert store.mouth_info("008")["mouth_engine"] == "v2"
+    assert store.list_mouth_info()["008"]["mouth_engine"] == "v2"
+    assert (folder / "meta.json").read_text(encoding="utf-8") == before, "reading must not rewrite the file"
+
+
+@pytest.mark.parametrize("stored", ["gnm", "", None, ["v2"], {"v2": 1}])
+def test_an_engine_this_version_does_not_know_shows_the_original(store, tmp_path, stored):
+    _make(store, render_data=sidecar())
+    meta_path = tmp_path / "008" / "meta.json"
+    meta_path.write_text(json.dumps({"label": "角色", "mouth_engine": stored}), encoding="utf-8")
     assert store.mouth_info("008")["mouth_engine"] == "original"
 
 
@@ -158,22 +184,28 @@ def client(tmp_path, monkeypatch):
     return test_client
 
 
-def test_route_lists_the_engine_and_refuses_experimental_without_sidecar(client, tmp_path):
+def test_route_lists_the_engine_and_refuses_v2_without_sidecar(client, tmp_path):
     assert client.get("/api/v1/avatar/mouth-engines").json()["engines"]["008"] == {
         "has_render_data": False, "mouth_engine": "original",
     }
-    r = client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "experimental"})
+    r = client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "v2"})
     assert r.status_code == 409
 
     (tmp_path / "008" / RENDER_FILENAME).write_bytes(sidecar())
-    r = client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "experimental"})
+    r = client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "v2"})
     assert r.status_code == 200
-    assert r.json()["mouth_engine"] == "experimental"
-    assert client.get("/api/v1/avatar/mouth-engines").json()["engines"]["008"]["mouth_engine"] == "experimental"
+    assert r.json()["mouth_engine"] == "v2"
+    assert client.get("/api/v1/avatar/mouth-engines").json()["engines"]["008"]["mouth_engine"] == "v2"
+
+
+def test_route_still_takes_the_old_name_and_answers_with_the_new_one(client, tmp_path):
+    (tmp_path / "008" / RENDER_FILENAME).write_bytes(sidecar())
+    r = client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "experimental"})
+    assert (r.status_code, r.json()["mouth_engine"]) == (200, "v2")
 
 
 def test_route_rejects_unknown_engine_and_missing_character(client):
-    assert client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "v2"}).status_code == 400
+    assert client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "v3"}).status_code == 400
     assert client.put("/api/v1/avatar/nobody/mouth-engine", json={"engine": "original"}).status_code == 404
 
 

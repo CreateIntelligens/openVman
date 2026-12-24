@@ -1,5 +1,5 @@
 /**
- * The experimental mouth engine (frontend/shared/avatar-engine), used only for
+ * The v2 mouth engine (frontend/shared/avatar-engine), used only for
  * characters an admin switched to it. The original runtime stays the default and
  * is untouched; this module is loaded on demand so a page with only original
  * characters never downloads the engine.
@@ -50,7 +50,7 @@ async function init(): Promise<AvatarEngine> {
   if (!initPromise) {
     initPromise = (async () => {
       const canvas = document.getElementById(ENGINE_CANVAS_ID) as HTMLCanvasElement | null;
-      if (!canvas) throw new Error("實驗嘴型畫布尚未就緒");
+      if (!canvas) throw new Error("v2 嘴型畫布尚未就緒");
       const { AvatarEngine } = await import("../../../shared/avatar-engine/index.mjs");
       const video = document.createElement("video");
       video.hidden = true;
@@ -136,7 +136,7 @@ function video(): HTMLVideoElement | null {
 
 const engineAudio: EngineAudio = {
   pushAudio: (pcm) => {
-    if (!instance) return Promise.reject(new Error("實驗嘴型引擎尚未初始化"));
+    if (!instance) return Promise.reject(new Error("v2 嘴型引擎尚未初始化"));
     return instance.appendPcm(pcm);
   },
   finishAudio: () => instance?.finishAudio() ?? Promise.resolve(),
@@ -148,7 +148,7 @@ const engineAudio: EngineAudio = {
   },
   bufferedSeconds: () => instance?.bufferedSeconds ?? 0,
   audioContext: () => {
-    if (!instance) throw new Error("實驗嘴型引擎尚未初始化");
+    if (!instance) throw new Error("v2 嘴型引擎尚未初始化");
     return instance.audioContext;
   },
 };

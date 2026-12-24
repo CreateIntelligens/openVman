@@ -23,7 +23,7 @@ export interface AvatarCharacter {
   mouth_engine?: MouthEngine;
 }
 
-export type MouthEngine = "original" | "experimental";
+export type MouthEngine = "original" | "v2";
 
 export interface MouthEngineInfo {
   has_render_data: boolean;

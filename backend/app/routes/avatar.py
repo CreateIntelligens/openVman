@@ -32,6 +32,7 @@ from app.avatar.store import (
     CharacterExists,
     CharacterNotFound,
     RenderDataMissing,
+    current_mouth_engine,
 )
 from app.avatar.validation import (
     InvalidCharId,
@@ -79,7 +80,7 @@ class UpdateLabelRequest(BaseModel):
 
 
 class UpdateMouthEngineRequest(BaseModel):
-    engine: str = Field(..., description="original（預設）或 experimental")
+    engine: str = Field(..., description="original（預設）或 v2；舊名稱 experimental 等同 v2")
 
 
 def _normalize_char_id_or_400(char_id: str) -> str:
@@ -519,7 +520,7 @@ def update_character_mouth_engine(
 ):
     cid = _normalize_char_id_or_400(char_id)
     _ensure_may_change_character(runtime, _admin, cid)
-    if payload.engine not in MOUTH_ENGINES:
+    if current_mouth_engine(payload.engine) not in MOUTH_ENGINES:
         raise HTTPException(status_code=400, detail=f"engine 只能是 {', '.join(MOUTH_ENGINES)}")
     try:
         info = get_store().set_mouth_engine(cid, payload.engine)

@@ -1,4 +1,4 @@
-"""A finished job keeps the experimental sidecar when the pipeline produced one."""
+"""A finished job keeps the v2 sidecar when the pipeline produced one."""
 
 import json
 from pathlib import Path

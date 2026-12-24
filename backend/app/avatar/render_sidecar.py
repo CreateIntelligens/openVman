@@ -1,4 +1,4 @@
-"""Validation for the experimental mouth engine's ``render_data.json.gz``.
+"""Validation for the v2 mouth engine's ``render_data.json.gz``.
 
 The sidecar (``openvman.render.v2``) is tracked by avatar-pipeline from a
 character's own ``01.webm``. It is optional: characters without one, or with
@@ -20,7 +20,7 @@ RENDER_FILENAME = "render_data.json.gz"
 RENDER_SCHEMA = "openvman.render.v2"
 MAX_FRAMES = 100_000
 MAX_FRAME_SIDE = 8192
-ERROR_MESSAGE = "實驗嘴型資料無效，請從人物影片重新產生"
+ERROR_MESSAGE = "v2 嘴型資料無效，請從人物影片重新產生"
 
 
 class RenderDataError(ValueError):

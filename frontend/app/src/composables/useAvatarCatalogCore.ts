@@ -19,7 +19,7 @@ export interface AvatarCharacter {
        updated_at: string
        in_project_scope?: boolean
        /** Set by applyMouthEngines from `GET /api/v1/avatar/mouth-engines`; the catalog list itself never carries it. */
-       mouth_engine?: 'experimental'
+       mouth_engine?: 'v2'
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -56,7 +56,7 @@ export function parseAvatarCatalog(body: unknown): AvatarCharacter[] {
 }
 
 /**
- * Mark the characters an admin switched to the experimental engine.
+ * Mark the characters an admin switched to the v2 engine.
  * Reads `GET /api/v1/avatar/mouth-engines` (`{ engines: { [char_id]: { mouth_engine } } }`);
  * a missing or malformed body leaves every character on the original engine.
  */
@@ -64,8 +64,8 @@ export function applyMouthEngines(characters: AvatarCharacter[], body: unknown):
        const engines = asRecord(asRecord(body).engines)
        return characters.map((character) => {
               const info = asRecord(engines[character.char_id])
-              return info.mouth_engine === 'experimental' && info.has_render_data === true
-                     ? { ...character, mouth_engine: 'experimental' as const }
+              return info.mouth_engine === 'v2' && info.has_render_data === true
+                     ? { ...character, mouth_engine: 'v2' as const }
                      : character
        })
 }
