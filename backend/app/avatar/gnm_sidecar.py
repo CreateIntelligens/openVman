@@ -107,7 +107,7 @@ def validate_gnm(payload: bytes) -> None:
     try:
         # NaN 與 Infinity 不是 JSON，瀏覽器會拒絕，Python 預設會收。
         info = json.loads(payload[4:4 + size].decode("utf-8"), parse_constant=lambda _: _refuse("檔頭"))
-    except (UnicodeError, RecursionError, json.JSONDecodeError):
+    except (ValueError, RecursionError):  # 也包含位數多到 Python 不肯轉換的整數
         _refuse("檔頭")
     if not isinstance(info, dict) or info.get("schema") != GNM_SCHEMA:
         _refuse("版本")

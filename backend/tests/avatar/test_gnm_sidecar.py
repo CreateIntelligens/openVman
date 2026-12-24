@@ -47,6 +47,15 @@ def _with_picture(data: bytes) -> bytes:
     return gzip.compress(struct.pack("<I", len(header)) + header + body + data + rest)
 
 
+def test_a_number_python_will_not_read_is_refused_not_an_error():
+    raw = gzip.decompress(GOOD)
+    size = struct.unpack("<I", raw[:4])[0]
+    header = raw[4:4 + size].replace(b'"moveScale":0.5', b'"moveScale":' + b"9" * 5000)
+    header += b" " * (-len(header) % 4)
+    with pytest.raises(GnmDataError):
+        normalize_gnm_data(gzip.compress(struct.pack("<I", len(header)) + header + raw[4 + size:]))
+
+
 def _image(kind: str, size: tuple[int, int]) -> bytes:
     out = io.BytesIO()
     Image.new("L", size).save(out, kind)

@@ -233,7 +233,7 @@ export async function selectAvatarAssets(
     if (choice !== "unknown") {
       const { loaded } = await loadCharacterGroup(groupOf(choice), useCache, key);
       // 人物換過引擎：另一種的存檔不留，伺服器下次沒回答時才不會拿到舊的那種。
-      for (const other of wanted) {
+      for (const other of Object.keys(ENGINE_FILES) as NewEngine[]) {
         if (other !== choice) for (const group of stored(other)) void forgetAssetGroup(group.key);
       }
       return { engine: choice, loaded };

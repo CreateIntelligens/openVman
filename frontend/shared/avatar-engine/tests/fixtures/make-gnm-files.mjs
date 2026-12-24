@@ -8,8 +8,10 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR
 const JPEG = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==', 'base64');
 const spans = change => Object.fromEntries(['photo', 'mouth', 'teeth', 'gums', 'tongue'].map(name => [name, { start: 0, count: 3, ...change }]));
 
-function pack(change = {}, arrays = {}, header = info => JSON.stringify(info)) {
-  const files = [['person', 'image/jpeg', JPEG], ['matte', 'image/png', PNG], ['teeth', 'image/png', PNG]];
+// Header and contents both come from `files`, so a case about pictures is refused for its picture alone.
+const PICTURES = [['person', 'image/jpeg', JPEG], ['matte', 'image/png', PNG], ['teeth', 'image/png', PNG]];
+
+function pack(change = {}, arrays = {}, header = info => JSON.stringify(info), files = PICTURES) {
   const info = { schema: 'openvman.gnm.v1', vertices: 3, moving: 1, indices: 3, channels: ['jawOpen'], size: [100, 200],
     around: { channels: 1, rows: 2, columns: 2 }, moveScale: 0.5, flowScale: 0.25, pictures: files.map(([name, type, { length }]) => ({ name, type, bytes: length })),
     head: [0.5, 0.5, 0.3, 0.4], skin: [200, 170, 150], intrinsics: [[500, 0, 50], [0, 500, 100], [0, 0, 1]],
@@ -22,6 +24,7 @@ function pack(change = {}, arrays = {}, header = info => JSON.stringify(info)) {
     new Uint16Array(moving), new Uint16Array(index), new Uint8Array([255, 0, 51])), ...files.map(([, , file]) => file)]);
 }
 const eye = { x: [0.4, 0.5], upper: [1, 0, 0, 0, 0], lower: [1, 0, 0, 0, 0], lash: 0.01, lid: 0.02 };
+const withPictures = files => pack({}, {}, undefined, files);
 const without = name => pack({ [name]: undefined });
 
 const cases = [
@@ -55,9 +58,12 @@ const cases = [
   [false, 'a share above one', pack({ soften: { jawOpen: 3 } })],
   [false, 'a box of three', pack({ around: { channels: 1, rows: 2, columns: 2, box: [0, 0, 1] } })],
   [false, 'more flow channels than channels', pack({ around: { channels: 2, rows: 1, columns: 2 } })],
-  [false, 'no pictures', pack({ pictures: [] })],
-  [false, 'an unknown picture', pack({ pictures: [{ name: 'script', type: 'image/png', bytes: 9 }] })],
-  [false, 'something else than a picture', pack({ pictures: [{ name: 'person', type: 'text/html', bytes: 9 }] })],
+  [true, 'a room behind the person', withPictures([...PICTURES, ['ground', 'image/jpeg', JPEG]])],
+  [false, 'no pictures', withPictures([])],
+  ...PICTURES.map(([name]) => [false, `no ${name} picture`, withPictures(PICTURES.filter(one => one[0] !== name))]),
+  [false, 'an unknown picture', withPictures([...PICTURES, ['script', 'image/png', PNG]])],
+  [false, 'something else than a picture', withPictures([...PICTURES, ['ground', 'text/html', PNG]])],
+  [false, 'a picture longer than the file', pack({ pictures: PICTURES.map(([name, type]) => ({ name, type, bytes: 5000 })) })],
   ...['head', 'skin', 'intrinsics', 'groups', 'teeth', 'moveScale', 'flowScale', 'around', 'size', 'channels'].map(name => [false, `a file without ${name}`, without(name)]),
   [false, 'a small file that unpacks into a huge one', Buffer.alloc(33 * 1024 * 1024)],
 ];

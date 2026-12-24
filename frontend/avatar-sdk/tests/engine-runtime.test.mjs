@@ -295,10 +295,11 @@ for (const [why, engines, config] of [
   });
 }
 
-test("a stored gnm copy shows while the server is down, and not the engine used before", async () => {
+for (const then of [["gnm", "v2"], ["gnm"]]) test(`a stored gnm copy shows while the server is down, and not the v2 used before (${then})`, async () => {
   const storage = cacheStorage(), down = () => new Response(null, { status: 503 });
-  for (const lookup of [undefined, gnmLookup]) {                     // v2 at first, then an administrator chose gnm
-    const avatar = await page({ storage, ...(lookup && { lookup }) }).sdk.init(both);
+  // v2 at first, then an administrator chose gnm; the site may have listed only that one at the time.
+  for (const [lookup, engines] of [[undefined, both.engines], [gnmLookup, then]]) {
+    const avatar = await page({ storage, ...(lookup && { lookup }) }).sdk.init({ ...both, engines });
     await settle();
     avatar.destroy();
   }
