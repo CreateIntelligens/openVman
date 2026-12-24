@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:26.12.1-alpine AS builder
+# 產出的 JS 與 CPU 架構無關，在原生架構建一次就好；arm64 用 QEMU 模擬時慢 10 倍以上。
+FROM --platform=$BUILDPLATFORM node:26.12.1-alpine AS builder
 
 WORKDIR /app
 COPY frontend/app/package.json frontend/app/pnpm-lock.yaml ./

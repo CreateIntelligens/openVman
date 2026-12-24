@@ -2,14 +2,15 @@
 # Admin frontend image. Build context is the repo root because Vite resolves
 # "@contracts" to ../../contracts.
 
-FROM node:26.12.1-alpine AS deps
+# 產出的 JS 與 CPU 架構無關，node 階段一律在原生架構跑；arm64 用 QEMU 模擬時 pnpm build 慢 8 倍。
+FROM --platform=$BUILDPLATFORM node:26.12.1-alpine AS deps
 
 WORKDIR /app
 
 COPY frontend/admin/package.json frontend/admin/pnpm-lock.yaml ./
 RUN npm install -g corepack@latest && corepack enable && corepack prepare pnpm@9.15.4 --activate && pnpm install --frozen-lockfile
 
-FROM node:26.12.1-alpine AS avatar-sdk-builder
+FROM --platform=$BUILDPLATFORM node:26.12.1-alpine AS avatar-sdk-builder
 
 WORKDIR /sdk
 
