@@ -95,6 +95,18 @@ export function unpackPhoto(buffer) {
 export async function decodePhoto(bytes) {
   // A server may already have undone the gzip; the first two bytes tell.
   if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return unpackPhoto(bytes.slice().buffer);
-  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-  return unpackPhoto(await new Response(stream).arrayBuffer());
+  // Counted while it unpacks: a small file can hold far more than the memory of a phone.
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader(), parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > LIMIT) {
+      await reader.cancel().catch(() => {});
+      refuse("檔案大小");
+    }
+    parts.push(value);
+  }
+  return unpackPhoto(await new Blob(parts).arrayBuffer());
 }

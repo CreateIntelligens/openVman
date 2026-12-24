@@ -15,7 +15,7 @@ await engine.loadCharacter("/static/characters/<人物>");
 
 `loadThree` 必填，載入第一個人物時才呼叫，沒有照片人物的頁面不必下載 three.js（以 r170 測試）。`appendPcm()`、`finishAudio()`、`stop()`、`prepare()`、`dispose()` 與 `AvatarEngine` 相同。`setTuning({ opening, rounding, teeth, speed })` 調整張嘴、嘟嘴、牙齒露出與快慢；`opening` 預設 1.3，其餘 1；超出範圍會收到上下限，不是數字就用預設。v2 的 `lips`、`relax` 收下但沒有作用，因為會改到照片本人的樣子。
 
-畫布只能給 WebGL 用，不能和用 2D 畫的引擎共用同一個 `<canvas>`。畫布像素依頁面上的顯示大小調整，每 0.5 秒檢查一次。
+畫布只能給 WebGL 用，不能和用 2D 畫的引擎共用同一個 `<canvas>`。畫布像素依頁面上的顯示大小調整，每 0.5 秒檢查一次。每個 CSS 像素最多畫 2 個像素，避免手機的高倍螢幕用掉太多記憶體。
 
 ## 嘴型
 

@@ -136,3 +136,11 @@ test('a character that cannot be shown leaves the player before it alone', () =>
   for (let i = 0; i < 20; i++) { made.setControls([...OPEN], null, 0); paint(); }
   assert.ok(paint().jawOpen > 0.1);
 });
+
+test('a small file that unpacks into a huge one is stopped on the way', async () => {
+  const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024));
+  assert.ok(bomb.length < 1024 * 1024);
+  const before = process.memoryUsage().arrayBuffers;
+  await assert.rejects(decodePhoto(new Uint8Array(bomb)), /檔案大小/);
+  assert.ok(process.memoryUsage().arrayBuffers - before < 100 * 1024 * 1024);
+});

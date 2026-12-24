@@ -279,6 +279,10 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
     return scene;
   }
 
+  // Pixels drawn per CSS pixel at most. The layers take 16 bytes for each: at a phone's 3 x 1.25 they alone came to
+  // some 160 MB, for detail a photo of this size does not have.
+  const SHARPEST = 2;
+
   function stage() {
     // No multisampling: with it NVIDIA's OpenGL ES driver on Linux drops the skin or the teeth from about one
     // redraw in four. The canvas is drawn at SCALE times the photo instead and the page shrinks it.
@@ -302,7 +306,7 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       fit() {
         const [w, h] = photo, box = renderer.domElement.getBoundingClientRect(), cover = getComputedStyle(renderer.domElement).objectFit === 'cover';
         const across = (cover ? Math.max : Math.min)(box.width, box.height * w / h), most = Math.min(2, 1620 / w);
-        const wanted = across > 1 ? Math.min(most, Math.max(0.35, across * devicePixelRatio * 1.25 / w)) : most;
+        const wanted = across > 1 ? Math.min(most, Math.max(0.35, across * Math.min(devicePixelRatio * 1.25, SHARPEST) / w)) : most;
         if (Math.abs(wanted / scale - 1) > 0.12 || (wanted === most && scale < most)) this.resize(w, h, wanted);
       },
       resize(w, h, SCALE = Math.min(2, 1620 / w)) {
