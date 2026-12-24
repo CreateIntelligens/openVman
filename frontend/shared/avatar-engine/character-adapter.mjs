@@ -36,13 +36,17 @@ const MAX_JAW = 0.26;
 const REST_SEAM = 0.03;
 // The narrowest a mouth is drawn, in rig units: what is left between lips that touch.
 const SHUT_GAP = 0.3;
-// Openings are sized in mouth widths, but a smile stretches the width without giving
-// the jaw any more travel, so they are rescaled to the face. With the measured eye
-// span the reference is a mouth this wide relative to it; older data without the eye
-// span falls back to lip thickness, since a smile also thins the lips.
+// Openings are sized in mouth widths, but it is the jaw that opens a mouth, so they are
+// rescaled to how long this person's lower face is: nose base to chin, in mouth widths,
+// against the face the lip table was judged on. Judged by the eyes alone, a man with a wide
+// mouth and a long jaw read as smiling and opened a quarter less; of eight face proportions
+// this one follows the original engine's openings best over 24 characters. Data without face
+// points falls back to the eye span, and older data still to lip thickness (a smile thins it).
+const LOWER_FACE = 1.14;
 const MOUTH_TO_EYES = 0.47;
 const NEUTRAL_THICKNESS = 0.14;
 const OPENING_SCALE = [0.55, 1.15];
+const LOWER_FACE_SCALE = [0.7, 1.2];
 // As in the original engine, the lower incisors fill a large share of the opening
 // (LOWER_TEETH_SHARE of it, from narrow to wide, within these limits in mouth widths); the upper row
 // stays behind the upper lip and the dark mouth lies between them.
@@ -80,6 +84,11 @@ const NEUTRAL_LOWER = 0.8;
 const NEUTRAL_REACH = [0.65, 1.15];
 // How much of its parting a grin's neutral mouth moves from the corners to the middle.
 const GRIN_ALMOND = 0.5;
+// A shut smile speaks from the neutral mouth too, as the original's does: opened with its
+// corners still up and wide, it became a crescent. How much it smiles is its width against
+// the nose's, which a smile leaves nearly alone: 1.19 to 1.26 on faces at rest, whatever
+// their build, and 1.39 to 1.44 on smiling ones (24 characters).
+const SMILE_WIDTH = [1.26, 1.4];
 // How much of the corner hold and corner pinch a grin's neutral mouth lets go of.
 const GRIN_CORNER_LOOSEN = 0.6;
 const LIP_THICKNESS_KEPT = [0.85, 1.15];
@@ -317,6 +326,9 @@ export function repairTrackingJumps(frames, maximumRun = 3) {
 // Render data `face` holds every MediaPipe FaceMesh point; these are the ones used.
 const FACE = {
   jaw: [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397],
+  noseBase: 2,
+  chin: 152,
+  nostrils: [129, 358],
   nose: [2, 164, 167, 393, 97, 326, 98, 327],
   // Corner folds beside the mouth, both sides; split by which side of the midline.
   folds: [216, 206, 207, 205, 436, 426, 427, 425],
@@ -493,7 +505,7 @@ export class CharacterBinding {
       originalGap: Math.max(0.3, innerLocal[3 * SEGMENTS / 4][1] - innerLocal[SEGMENTS / 4][1]),
       bend: (cornerY - seam) / width / Math.max(0.1, cornerSide * cornerSide),
       thickness: innerLocal.map((point, i) => Math.abs(point[1] - outerLocal[i][1])),
-      openingScale: clamp(f.eyeSpan
+      openingScale: this.clipReach() ?? clamp(f.eyeSpan
         // Measured across the characters, a straight ratio still left wide smiling
         // mouths opening more than the original engine, hence the power.
         ? (f.eyeSpan * MOUTH_TO_EYES / width) ** 1.5
@@ -869,9 +881,9 @@ export class CharacterBinding {
   }
 
   /**
-   * Whether this clip grins over bared teeth, and how high its corners sit. Worked out
-   * once per clip from the tracked points: per frame it followed tracking noise and
-   * shook the corners. A shut smile (weight 0) keeps its own mouth.
+   * How far this clip's mouth is from a neutral one, grinning over bared teeth or smiling
+   * shut, and how high its corners sit. Worked out once per clip from the tracked points:
+   * per frame it followed tracking noise and shook the corners.
    */
   clipGrin() {
     if (this.grinOfClip === undefined) {
@@ -885,11 +897,41 @@ export class CharacterBinding {
       }
       raises.sort((a, b) => a - b);
       this.grinOfClip = {
-        weight: smooth((apart / Math.max(1, frames.length) - 0.4) / 0.3),
+        weight: Math.max(smooth((apart / Math.max(1, frames.length) - 0.4) / 0.3), this.clipSmile()),
         raise: Math.max(0, raises[Math.floor(raises.length / 2)] ?? 0),
       };
     }
     return this.grinOfClip;
+  }
+
+  /** How much this clip smiles, 0 to 1, bared teeth or not; 0 when it carries no face points. */
+  clipSmile() {
+    const [left, right] = FACE.nostrils.map(id => id * 2);
+    const widths = this.asset.frames.filter(({ face }) => face).map(({ face, outer }) =>
+      Math.hypot(outer[20] - outer[0], outer[21] - outer[1])
+        / Math.max(1e-6, Math.hypot(face[right] - face[left], face[right + 1] - face[left + 1])))
+      .sort((a, b) => a - b);
+    if (!widths.length) return 0;
+    const [rest, smiling] = SMILE_WIDTH;
+    return smooth((widths[Math.floor(widths.length / 2)] - rest) / (smiling - rest));
+  }
+
+  /**
+   * How far this person's jaw opens the mouth, against its width: one number for the whole
+   * clip, since a nod shortens the measured face and must not shrink the opening with it.
+   * Null when the data carries no face points.
+   */
+  clipReach() {
+    if (this.reachOfClip === undefined) {
+      const lengths = this.asset.frames.filter(({ face }) => face).map(({ face, outer }) => {
+        const [nose, chin] = [FACE.noseBase * 2, FACE.chin * 2];
+        return Math.hypot(face[chin] - face[nose], face[chin + 1] - face[nose + 1])
+          / Math.hypot(outer[20] - outer[0], outer[21] - outer[1]);
+      }).sort((a, b) => a - b);
+      this.reachOfClip = lengths.length
+        ? clamp(lengths[Math.floor(lengths.length / 2)] / LOWER_FACE, ...LOWER_FACE_SCALE) : null;
+    }
+    return this.reachOfClip;
   }
 
   region(frameIndex) {

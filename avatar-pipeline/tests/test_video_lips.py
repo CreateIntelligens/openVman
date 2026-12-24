@@ -305,6 +305,18 @@ def test_a_mouth_showing_teeth_or_its_inside_keeps_the_measured_line(landmarks, 
     assert np.array_equal(refined, landmarks)
 
 
+def test_teeth_in_warm_light_are_an_opening_right_across_the_mouth(landmarks):
+    # Warm teeth keep more than half the lips' redness on one side of the mouth, less on the other.
+    def warm_teeth(frame, inner):
+        columns = np.arange(frame.shape[1])[None, :]
+        frame[inner & (columns < 165)] = (225, 165, 150)
+        frame[inner & (columns >= 165)] = (225, 150, 140)
+
+    frame = _mouth_frame(landmarks, warm_teeth)
+    assert video_lips.measure_inner_creases(landmarks, frame)[0] == len(video_lips.INNER_PAIRS)
+    assert np.array_equal(video_lips.refine_inner_lips(landmarks, frame), landmarks)
+
+
 def test_without_a_frame_the_measured_line_is_kept(landmarks):
     assert np.array_equal(video_lips.refine_inner_lips(landmarks, None), landmarks)
 
@@ -407,3 +419,30 @@ def test_teeth_in_grey_footage_still_read_as_open(landmarks):
     opened, _ = video_lips.measure_inner_creases(landmarks, frame)
     assert opened >= video_lips.OPEN_PAIRS
     assert np.array_equal(video_lips.refine_inner_lips(landmarks, frame), landmarks)
+
+
+def _footage(landmarks, *, scale=1.0, nose=160, opened=(0,)):
+    points = landmarks.copy()
+    points[[*video_lips.FACE_SIDES, video_lips.NOSE_TIP]] = [[90, 100], [230, 100], [nose, 100]]
+    count = 20
+    offsets = np.full((len(video_lips.INNER_PAIRS), 2), np.nan)
+    return (
+        [points * scale] * count,
+        [(9 if index in opened else 0, offsets) for index in range(count)],
+    )
+
+
+def test_good_footage_draws_no_warning(landmarks):
+    assert video_lips.footage_warnings(*_footage(landmarks)) == []
+    assert video_lips.footage_warnings([], []) == []
+
+
+@pytest.mark.parametrize("change, said", [
+    ({"scale": 0.5}, "30 像素"),
+    ({"nose": 205}, "側向"),
+    ({"opened": range(20)}, "整段"),
+    ({"opened": range(5)}, "25%"),
+])
+def test_each_footage_problem_is_named_on_its_own(landmarks, change, said):
+    (warning,) = video_lips.footage_warnings(*_footage(landmarks, **change))
+    assert said in warning

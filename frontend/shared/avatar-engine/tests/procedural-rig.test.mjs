@@ -577,12 +577,13 @@ function stubPlayer(FramePlayer, binding, video) {
   const player = Object.create(FramePlayer.prototype), draws = [], reads = [], cleanDraws = [];
   player.context = {
     save() {}, restore() {}, clearRect() {}, putImageData() {},
-    drawImage(source) { draws.push(source); },
-    getImageData(x, y, width, height) { reads.push([width, height]); return { data: new Uint8ClampedArray(width * height * 4) }; },
-    createImageData(width, height) { return { width, height, data: new Uint8ClampedArray(width * height * 4) }; },
+    // Drawn with a source rectangle, the video only patches its marked corner.
+    drawImage(source, ...args) { if (source !== video || args.length === 4) draws.push(source); },
+    getImageData(...args) { reads.push(args); },
   };
   player.canvas = { width: 720, height: 1280 };
-  player.video = video;
+  player.video = Object.assign(video, { videoWidth: 720, videoHeight: 1280 });
+  player.readMarker = () => 0;
   player.skin = {};
   player.surface = {};
   player.clean = { width: 0, height: 0 };
@@ -604,7 +605,7 @@ test('FramePlayer neutral path leaves the source pixels untouched by the crop co
   player.draw();
   assert.equal(player.renders, 0);
   assert.deepEqual(draws, [video]);
-  assert.ok(reads.every(([w, h]) => w <= 17 && h <= 17), 'only the marker corner is read back');
+  assert.deepEqual(reads, [], 'the visible canvas is never read back');
   player.holdControls(SOUNDS.a);
   player.draw();
   assert.equal(player.renders, 1);
@@ -733,6 +734,52 @@ test('a smile-stretched mouth opens less than a neutral one of the same width', 
   const neutral = await apertureFor(12), smiling = await apertureFor(6);
   assert.ok(smiling < neutral * 0.85, `smiling ${smiling} vs neutral ${neutral}`);
   assert.ok(smiling > neutral * 0.5, 'the floor keeps a smiling mouth talking');
+});
+
+const FACE_POINTS = 468;
+/** The test mouth on a face whose chin sits `lower` mouth widths below the nose base. */
+const facedFrame = (lower, nose = 60) => {
+  const face = Array.from({ length: FACE_POINTS }, () => [90, 60]).flat();
+  const put = (id, x, y) => { face[id * 2] = x; face[id * 2 + 1] = y; };
+  [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397]
+    .forEach((id, k) => put(id, 90 + (k - 6) * 8, 62 + lower * 72 - Math.abs(k - 6) * 3));
+  [216, 206, 207, 205].forEach(id => put(id, 40, 80));
+  [436, 426, 427, 425].forEach(id => put(id, 140, 80));
+  put(2, 90, 62);
+  put(129, 90 - nose / 2, 60);
+  put(358, 90 + nose / 2, 60);
+  return { ...frame(), eyeSpan: 125, face };
+};
+
+test('the jaw sizes the opening: a wide mouth on a long lower face is not mistaken for a smile', async () => {
+  // Same mouth and same eyes, so only the length of the lower face tells them apart.
+  const apertureFor = async (...lengths) => {
+    const binding = new CharacterBinding({ ...await loadCharacter(), frames: lengths.map(facedFrame) });
+    const g = binding.update(0, SOUNDS.a);
+    return g.gap / g.width;
+  };
+  const short = await apertureFor(0.95), neutral = await apertureFor(1.14), long = await apertureFor(1.32);
+  assert.ok(short < neutral * 0.95 && long > neutral * 1.08, `${short} ${neutral} ${long}`);
+  // A nod shortens the face for a few frames; the size of the opening must not follow it.
+  assert.equal(await apertureFor(0.8, 1.14, 1.14), neutral);
+});
+
+test('a shut smile relaxes to speak and comes back at the stop; a broad mouth at rest is left alone', async () => {
+  // The same 72-unit mouth, corners raised, under a narrow nose (a smile) or a broad one (his build).
+  const raised = nose => {
+    const lift = points => points.map((value, k) => k % 2 ? value - 6 * ((points[k - 1] - 90) / 36) ** 2 : value);
+    const rest = facedFrame(1.14, nose);
+    return { ...rest, outer: lift(rest.outer), inner: lift(rest.inner) };
+  };
+  const cornersOf = async nose => {
+    const binding = new CharacterBinding({ ...await loadCharacter(), frames: [raised(nose)] });
+    const { left, right } = snapshot(binding, SOUNDS.a), rest = snapshot(binding, new Float32Array(12));
+    return { dropped: left[1] - rest.left[1], narrowed: right[0] - left[0] - (rest.right[0] - rest.left[0]), rest };
+  };
+  const smiling = await cornersOf(50), broad = await cornersOf(60);
+  assert.ok(smiling.dropped > broad.dropped + 2, `corners fall ${smiling.dropped} vs ${broad.dropped}`);
+  assert.ok(smiling.narrowed < broad.narrowed - 4, `mouth narrows ${smiling.narrowed} vs ${broad.narrowed}`);
+  assert.ok(smiling.rest.g.neutral, 'the stop shows the video\'s own smile');
 });
 
 test('a video already resting open is not opened a second time', async () => {
