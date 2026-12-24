@@ -17,6 +17,7 @@
 - **[2026-12-24]** **實驗嘴型的張嘴幅度改看下臉長度**：之前看兩眼距離，嘴寬、下臉長的人物會被當成在笑而張得太小。既有人物不用重新產生資料。
 - **[2026-12-24]** **前台開頁下載量變小**：前台的 JS 與 CSS 在[建 image 時先壓好](frontend/app/Dockerfile)，[nginx](frontend/app/nginx/default.conf) 直接送壓縮檔；之前 `/assets/` 是原樣送出。不收 gzip 的用戶端照舊拿到原檔。
 - **[2026-12-24]** **前端 image 建置不再模擬 arm64**：[admin](frontend/admin/Dockerfile) 與[前台](frontend/app/Dockerfile)的 node 階段固定在原生架構跑，amd64 與 arm64 共用同一份產出；之前 arm64 那份在模擬器裡重建，admin 的 `pnpm build` 要 345 秒（原生 43 秒）。
+- **[2026-12-24]** **Python 測試跑得更快**：新增 [`scripts/run_python_tests.sh`](scripts/run_python_tests.sh)，在拋棄式容器裡平行跑 backend 或 Brain 的完整測試，暫存檔放記憶體；Brain 的[套件清單](brain/api/requirements.txt)補上 `pytest-xdist`。
 
 ### Security
 
