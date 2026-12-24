@@ -57,6 +57,8 @@ type SpeakOptions = {
   character?: string;
   provider?: string;
   voice?: string;
+  /** 固定的話（開場白）：合成一次就留在記憶體，下次直接重播。 */
+  reuse?: boolean;
   /** 併入串流請求的欄位，例如 project_id、language_routes（台語分流時後端改用 VoxCPM）。 */
   extraBody?: Record<string, string>;
   _retried403?: boolean;
@@ -123,6 +125,7 @@ export function useTtsStreamer(options: TtsStreamerOptions) {
   const streamEndpoint = options.streamEndpoint ?? STREAM_ENDPOINT;
   const speechEndpoint = options.speechEndpoint ?? SPEECH_ENDPOINT;
 
+  const savedSpeech = createSavedSpeech();
   let controller: AbortController | null = null;
   let activeReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 
@@ -211,6 +214,26 @@ export function useTtsStreamer(options: TtsStreamerOptions) {
     controller = abort;
 
     const provider = opts.provider ?? '';
+    const useStream = shouldUseStream(provider);
+    // 整檔合成也要帶專案與這一輪的語言：前台講台語時會換成只走整檔的 CosyVoice，
+    // 少了 speech_language，後端不會查台語詞表，也不會在 CosyVoice 失敗時改由 VoxCPM 備援。
+    const requestBody = JSON.stringify({
+      ...(useStream ? buildStreamBody(trimmed, opts) : buildSpeechBody(trimmed, opts, provider)),
+      ...(opts.extraBody ?? {}),
+    });
+    const speechKey = opts.reuse ? `${useStream}|${requestBody}` : "";
+    const saved = speechKey ? savedSpeech.get(speechKey) : undefined;
+    if (saved) {
+      const emitSaved = createPcmEmitter(options);
+      for (const pcm of saved) {
+        if (abort.signal.aborted) return;
+        await emitSaved(pcm);
+      }
+      if (controller === abort) controller = null;
+      if (!abort.signal.aborted) options.onEnd?.();
+      return;
+    }
+
     const currentVoice = opts.voice ?? opts.character ?? '';
     const timeoutMs = ttsResponseTimeoutMs(trimmed.length);
     let timedOut = false;
@@ -224,20 +247,12 @@ export function useTtsStreamer(options: TtsStreamerOptions) {
     };
 
     try {
-      const useStream = shouldUseStream(provider);
       const response = await apiFetch(
         useStream ? streamEndpoint : speechEndpoint,
         {
           method: "POST",
           headers: requestHeaders(),
-          body: JSON.stringify(
-            // 整檔合成也要帶專案與這一輪的語言：前台講台語時會換成只走整檔的 CosyVoice，
-            // 少了 speech_language，後端不會查台語詞表，也不會在 CosyVoice 失敗時改由 VoxCPM 備援。
-            {
-              ...(useStream ? buildStreamBody(trimmed, opts) : buildSpeechBody(trimmed, opts, provider)),
-              ...(opts.extraBody ?? {}),
-            },
-          ),
+          body: requestBody,
           signal: abort.signal,
         },
       );
@@ -314,7 +329,13 @@ export function useTtsStreamer(options: TtsStreamerOptions) {
         });
       }
 
-      const emitPcmChunk = createPcmEmitter(options);
+      // 備援引擎的聲音不留：主要引擎恢復後要換回原本的聲音。
+      const recording: Int16Array[] | null = speechKey && !fallbackReason && !fallbackFlag ? [] : null;
+      const emitToPlayer = createPcmEmitter(options);
+      const emitPcmChunk = async (pcm: Int16Array): Promise<void> => {
+        recording?.push(pcm.slice());
+        await emitToPlayer(pcm);
+      };
 
       const contentType = response.headers.get("Content-Type") ?? "";
       if (useStream && streamResponseCanEmitPcm(contentType)) {
@@ -336,6 +357,8 @@ export function useTtsStreamer(options: TtsStreamerOptions) {
       }
 
       if (!abort.signal.aborted) {
+        // 收完整段才留；中途被打斷或出錯的只有前半句。
+        if (recording?.length) savedSpeech.set(speechKey, recording);
         options.onEnd?.();
       }
     } catch (err) {
@@ -366,6 +389,32 @@ export function useTtsStreamer(options: TtsStreamerOptions) {
   }
 
   return { speak, cancel };
+}
+
+/**
+ * 同一句固定的話（開場白）合成一次就重播：展示機每換一位來賓都會再念，不必每次等合成、每次計費。
+ * 只放記憶體，重新載入就清掉；過一小時重新合成，後台改了讀音或聲音才跟得上。
+ */
+const SAVED_SPEECH_MS = 60 * 60 * 1000;
+const SAVED_SPEECH_MAX = 8;
+
+function createSavedSpeech() {
+  const entries = new Map<string, { pcm: Int16Array[]; at: number }>();
+  return {
+    get(key: string): Int16Array[] | undefined {
+      const entry = entries.get(key);
+      if (!entry) return undefined;
+      if (Date.now() - entry.at < SAVED_SPEECH_MS) return entry.pcm;
+      entries.delete(key);
+      return undefined;
+    },
+    set(key: string, pcm: Int16Array[]): void {
+      entries.delete(key);
+      entries.set(key, { pcm, at: Date.now() });
+      const oldest = entries.keys().next().value;
+      if (entries.size > SAVED_SPEECH_MAX && oldest !== undefined) entries.delete(oldest);
+    },
+  };
 }
 
 function createPcmEmitter(options: TtsStreamerOptions): (pcm: Int16Array) => Promise<void> {

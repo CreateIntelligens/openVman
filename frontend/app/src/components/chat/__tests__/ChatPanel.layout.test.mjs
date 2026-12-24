@@ -136,6 +136,10 @@ test("the single phone button is mic, send or stop depending on the state", () =
   assert.equal(action("", { ...idle, responding: true }), "stop");
   assert.equal(action("你好", { ...idle, responding: true }), "send");
   assert.equal(action("", { ...idle, asrSupported: false }), "send");
+  // 收音中打了字，還是要有鈕可以結束收音（PR #161 審查）。
+  const recording = { ...idle, asrListening: true, asrInputMode: "push-to-talk" };
+  assert.equal(action("你好", recording), "mic");
+  assert.equal(action("你好", { ...recording, asrInputMode: "continuous" }), "send");
   assert.match(source, /class="chat-input-bar" :data-action="phoneAction"/);
 });
 

@@ -323,7 +323,9 @@ const canSeeSources = computed(() => {
 });
 const showUnlock = ref(false);
 const { level: micLevel } = useMicLevel(computed(() => activeAsr.value.isListening.value));
-const { suggestions } = useSuggestedQuestions(() => settings.projectId);
+// 專案清單確認過才去抓題目：新裝置第一次開頁時，帳號存的專案還沒到，會先拿預設代號去問而得到 404。
+const { suggestions } = useSuggestedQuestions(() =>
+  projects.value.some((item) => item.project_id === settings.projectId) ? settings.projectId : "");
 // 給來賓看的是角色名稱；沒取名（預設角色）就用專案名稱。
 const stageTitle = computed(() => {
   const persona = personas.value.find((item) => item.persona_id === settings.personaId);

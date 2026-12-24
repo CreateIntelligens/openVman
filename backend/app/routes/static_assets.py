@@ -7,7 +7,8 @@ import os
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
 
 from app.auth.dependencies import (
     CurrentAccount,
@@ -31,6 +32,8 @@ from app.config import get_tts_config
 
 logger = logging.getLogger("backend.static_assets")
 router = APIRouter(tags=["Static Assets"])
+# 只借用它比對 ETag／Last-Modified 的規則，不拿來送檔案。
+_NOT_MODIFIED = StaticFiles()
 
 
 def _check_resource_access(
@@ -173,11 +176,12 @@ async def get_background_asset(
 
 @router.get("/static/characters/{char_id}/{file_path:path}", summary="讀取角色檔案")
 async def get_character_asset(
+    request: Request,
     char_id: str,
     file_path: str,
     current: CurrentAccount | None = Depends(_get_optional_current_account),
     runtime: AuthRuntime = Depends(get_auth_runtime),
-) -> FileResponse:
+) -> Response:
     resource = _check_resource_access(
         current,
         runtime,
@@ -189,9 +193,14 @@ async def get_character_asset(
         "public, max-age=3600"
         if resource is not None
         and resource.visibility is ResourceVisibility.SYSTEM_PUBLIC
-        else "private, no-store"
+        else "private, no-cache"
     )
-    return FileResponse(
-        _resolve_asset_file(cfg.avatar_assets_dir, char_id, file_path),
-        headers={"Cache-Control": cache_control},
+    # no-cache：瀏覽器可以留著檔案，但每次用之前都要回來問，所以權限照樣每次檢查、收回就看不到。
+    # 影片有十幾 MB，沒變就回 304；FileResponse 自己不看 If-None-Match，一律整份重送。
+    path = _resolve_asset_file(cfg.avatar_assets_dir, char_id, file_path)
+    response = FileResponse(
+        path, headers={"Cache-Control": cache_control}, stat_result=path.stat(),
     )
+    if _NOT_MODIFIED.is_not_modified(response.headers, request.headers):
+        return NotModifiedResponse(response.headers)
+    return response
