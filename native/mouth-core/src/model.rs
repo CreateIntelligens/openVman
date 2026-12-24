@@ -41,13 +41,13 @@ impl std::error::Error for WeightsError {}
 #[inline]
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut sums = [0.0f32; 8];
-    let (mut left, mut right) = (a.chunks_exact(8), b.chunks_exact(8));
-    for (x, y) in (&mut left).zip(&mut right) {
+    let ((left, a), (right, b)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    for (x, y) in left.iter().zip(right) {
         for i in 0..8 {
             sums[i] += x[i] * y[i];
         }
     }
-    let rest: f32 = left.remainder().iter().zip(right.remainder()).map(|(x, y)| x * y).sum();
+    let rest: f32 = a.iter().zip(b).map(|(x, y)| x * y).sum();
     sums.iter().sum::<f32>() + rest
 }
 
