@@ -70,7 +70,7 @@ async def test_admin_lifespan_accepts_readonly_legacy_workspace(startup_without_
         async with startup_without_background_work.lifespan(FastAPI()):
             assert load_kb_settings("legacy") == {
                 "language_routes": ["en"], "reply_seconds": 0,
-                "memory_enabled": True, "graph_enabled": True,
+                "memory_enabled": True, "graph_enabled": True, "no_answer_judge_enabled": True,
             }
             assert load_kb_settings("damaged")["memory_enabled"] is False
             assert damaged.read_text() == "{broken json"
@@ -159,7 +159,22 @@ def test_damaged_settings_and_nonboolean_values_default_to_disabled(raw):
     current = load_kb_settings("p")
     assert current["memory_enabled"] is False
     assert current["graph_enabled"] is False
+    assert current["no_answer_judge_enabled"] is True
     assert current["reply_seconds"] == 20
+
+
+def test_no_answer_judge_stays_on_until_a_project_turns_it_off():
+    from knowledge.kb_settings import save_kb_settings, save_project_features
+
+    write_settings("other")
+    write_settings("odd", no_answer_judge_enabled="false")
+    for project_id in ("missing", "other", "odd"):
+        assert load_kb_settings(project_id)["no_answer_judge_enabled"] is True
+    current = save_project_features("p", no_answer_judge_enabled=False)
+    assert current["no_answer_judge_enabled"] is False
+    assert json.loads(settings_path("p").read_text()) == {"no_answer_judge_enabled": False}
+    assert save_kb_settings("p", language_routes=["en"])["no_answer_judge_enabled"] is False
+    assert load_kb_settings("other")["no_answer_judge_enabled"] is True
 
 
 def test_nonboolean_feature_is_disabled_without_affecting_missing_peer():
@@ -204,6 +219,12 @@ async def test_brain_checks_feature_header_and_preserves_the_other_settings():
         assert response.json()["language_routes"] == ["en"]
         assert response.json()["reply_seconds"] == 0
         assert response.json()["graph_enabled"] is True
+        response = await client.patch(
+            "/brain/knowledge/features", json={"project_id": "p", "no_answer_judge_enabled": False}, headers=headers,
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["no_answer_judge_enabled"] is False
+        assert response.json()["memory_enabled"] is True
         response = await client.put("/brain/knowledge/settings", json={
             "project_id": "p", "language_routes": ["zh"],
             "memory_enabled": False, "graph_enabled": False,

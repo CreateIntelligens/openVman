@@ -11,7 +11,7 @@ export function useProjectsAdmin() {
   const [newProjectLabel, setNewProjectLabel] = useState("");
   const [newProjectVendor, setNewProjectVendor] = useState("");
   // 新專案預設兩項都關；建立時勾了才在建好後打開。
-  const [newProjectFeatures, setNewProjectFeatures] = useState<ProjectFeatures>({
+  const [newProjectFeatures, setNewProjectFeatures] = useState<Pick<ProjectFeatures, "memory_enabled" | "graph_enabled">>({
     memory_enabled: false,
     graph_enabled: false,
   });

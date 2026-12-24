@@ -12,7 +12,15 @@ export const PROJECT_FEATURE_OPTIONS = [
   { field: "memory_enabled", label: "記憶", description: "記住過去對話，回答時參考。" },
   { field: "graph_enabled", label: "知識圖譜擴展", description: "用知識圖譜找出更多相關文件，回答時一起參考。" },
 ] as const;
-const features = PROJECT_FEATURE_OPTIONS;
+// 新專案預設就開，建立表單不列，只在這裡關。
+const features = [
+  ...PROJECT_FEATURE_OPTIONS,
+  {
+    field: "no_answer_judge_enabled",
+    label: "檢查回答是否查無資料",
+    description: "回答後多花約 0.2 秒確認，供外部系統改播拒答句。沒有外部系統使用時可以關閉。",
+  },
+] as const;
 
 interface ProjectFeaturesDialogProps {
   projectId: string;
@@ -50,12 +58,12 @@ export default function ProjectFeaturesDialog({ projectId, projectLabel, onClose
     setLoading(true);
     setError(null);
     fetchProjectKnowledgeSettings(projectId)
-      .then(({ memory_enabled, graph_enabled }) => {
+      .then(({ memory_enabled, graph_enabled, no_answer_judge_enabled = true }) => {
         if (!active) return;
         if (typeof memory_enabled !== "boolean" || typeof graph_enabled !== "boolean") {
           throw new Error("目前無法讀取回答功能設定。");
         }
-        const values = { memory_enabled, graph_enabled };
+        const values = { memory_enabled, graph_enabled, no_answer_judge_enabled };
         setSettings(values);
         setDraft(values);
       })

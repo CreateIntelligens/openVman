@@ -504,7 +504,8 @@ HTTP Chat、SSE 與 Gemini Live 依已驗證的 `X-OpenVMan-Web-Search` 控制 `
 **專案回答功能**（2026-11-19）
 
 - 兩個布林欄位 `memory_enabled`、`graph_enabled` 與語言分流共用工作區的 `.kb_settings.json`。欄位缺少視為 `true`（升版前的專案、備份還原與回滾都沿用原行為，沒有啟動遷移）；新建立的專案兩項寫為 `false`，全新安裝自動建立的預設專案也寫為 `false`。設定檔損壞或值非布林視為關閉，在損壞的設定檔上寫入其他欄位時兩項明寫為 `false`。語言分流的寫入只更新它自己的欄位，不補寫開關。
-- `GET /brain/knowledge/settings` 回傳兩個開關，`PUT /brain/knowledge/settings` 只更新語言與回答秒數。獨立的 `PATCH /brain/knowledge/features` 接受一個或兩個布林開關，回傳合併後的設定。Brain 複核 Backend 的 `edit_settings` 能力標頭。更新共用檔案鎖與原子取代，各 worker 依檔案簽章重新讀取。
+- 第三個布林欄位 `no_answer_judge_enabled` 決定有引用時要不要再問決策鏈「回覆是不是在說查不到」（見「回答來源」的 `no_answer`）。只有明確寫 `false` 才關；欄位缺少、檔案損壞或值非布林都照舊判斷，新專案也是開啟。關閉後每輪少等約 0.2 秒，`no_answer` 只看有沒有知識庫引用。
+- `GET /brain/knowledge/settings` 回傳三個開關，`PUT /brain/knowledge/settings` 只更新語言與回答秒數。獨立的 `PATCH /brain/knowledge/features` 接受一個以上的布林開關，回傳合併後的設定。Brain 複核 Backend 的 `edit_settings` 能力標頭。更新共用檔案鎖與原子取代，各 worker 依檔案簽章重新讀取。
 - 記憶關閉時，HTTP prompt 略過 `MEMORY.md` 與 auto recall，連帶略過相關 Jev 過濾與 LLM 摘要。HTTP 與 Live 的決策批次不問 `needs_memory`，也不提供或執行對話記憶工具。Live 在 Gemini 連線 setup 省略記憶上下文及工具宣告，執行工具時再檢查目前設定。變更設定會在空閒後收到下一次輸入時重新建立 Gemini 連線，沿用 SQLite session。對話仍寫入 `sessions.db`。每日 Markdown 日誌、`memory_governance` 摘要與索引停止寫入，保留已累積資料。Dreaming 的 Light Phase 仍以既有日誌為資料來源。
 - 圖譜關閉時，知識檢索不擴展圖譜鄰居，`related` 回傳空陣列，citations 僅含直接檢索結果。對話工具清單排除三個內建圖譜工具與共用 `graphify:run`。圖譜查看與重建端點照常運作。
 
@@ -717,7 +718,7 @@ Content-Type: application/json
 **回答來源**：三個欄位只看本輪 `tool_steps` 中 `search_knowledge`（含伺服器預查）的引用，網路與記憶的引用不算：
 * `answer_source`：`qa` = 至少一筆引用文件的 `.doc_meta.json` `source_type` 是 `qa`（QA CSV 匯入、QA 筆記）；`knowledge` = 有知識庫引用但都不是 QA；`none` = 沒有知識庫引用。
 * `knowledge_searched`：本輪有沒有呼叫 `search_knowledge`，不論結果或錯誤。
-* `no_answer`：`knowledge_searched` 且沒有知識庫引用。整合方可據此把回答換成固定拒答句；知識庫沒命中但網路搜尋有結果時也是 true。有引用時再以決策鏈判斷回覆是否在說查不到（purpose `no_answer`，逾時 `NO_ANSWER_JUDGE_TIMEOUT_SECONDS`，`NO_ANSWER_JUDGE_ENABLED` 可關），判斷是則 `no_answer` 為 true；判斷失敗只看引用。
+* `no_answer`：`knowledge_searched` 且沒有知識庫引用。整合方可據此把回答換成固定拒答句；知識庫沒命中但網路搜尋有結果時也是 true。有引用時再以決策鏈判斷回覆是否在說查不到（purpose `no_answer`，逾時 `NO_ANSWER_JUDGE_TIMEOUT_SECONDS`，`NO_ANSWER_JUDGE_ENABLED` 可關全部，專案設定 `no_answer_judge_enabled` 可關單一專案），判斷是則 `no_answer` 為 true；判斷失敗只看引用。
 `POST /brain/chat/accept` 由暫存的同一份 `tool_steps` 重算，與暫存回應相同。
 
 **可合併回合（`turn_id`）**：前台在等待回答時可把補充句合併重送：請求帶相同 `session_id`、`turn_id`（1–128 字）與遞增的 `turn_revision`。這類回答先暫存在 `sessions.db`，回應帶 `requires_accept: true`，尚未寫入對話、日誌或記憶；前台收到後呼叫 `POST /brain/chat/accept` 確認。版本已被取代、回合不存在或主體不符時回 `409 TURN_SUPERSEDED`。確認具冪等性，版本比對與寫入在同一個 SQLite 交易內完成。視覺事件（`metadata.ephemeral_user_message`）不支援這個流程。

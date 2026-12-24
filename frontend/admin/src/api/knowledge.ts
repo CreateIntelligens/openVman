@@ -487,6 +487,7 @@ export interface SpeechRates {
 export interface ProjectFeatures {
   memory_enabled: boolean;
   graph_enabled: boolean;
+  no_answer_judge_enabled: boolean;
 }
 
 export interface KnowledgeSettings extends Partial<ProjectFeatures> {

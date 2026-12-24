@@ -145,3 +145,18 @@ def test_judge_can_be_turned_off(monkeypatch):
         [_search("search_knowledge", "knowledge/manual.md")], "pr", question="q", reply="查不到",
     )
     assert fields["no_answer"] is False and calls == []
+
+
+def test_a_project_can_skip_the_judge_without_affecting_others(monkeypatch):
+    from knowledge.kb_settings import save_project_features
+
+    calls = _judge(monkeypatch, probability=0.99)
+    save_project_features("kiosk", no_answer_judge_enabled=False)
+    cited = [_search("search_knowledge", "knowledge/manual.md")]
+    fields = chat_service.answer_source_fields(cited, "kiosk", question="q", reply="資料中沒有提到。")
+    assert fields == {"answer_source": "knowledge", "knowledge_searched": True, "no_answer": False}
+    assert calls == []
+    # 完全沒查到仍然是 true，不需要問。
+    assert chat_service.answer_source_fields([_search("search_knowledge")], "kiosk")["no_answer"] is True
+    assert chat_service.answer_source_fields(cited, "pr", question="q", reply="資料中沒有提到。")["no_answer"] is True
+    assert len(calls) == 1
