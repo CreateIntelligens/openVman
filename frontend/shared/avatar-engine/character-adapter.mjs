@@ -84,6 +84,11 @@ const NEUTRAL_LOWER = 0.8;
 const NEUTRAL_REACH = [0.65, 1.15];
 // How much of its parting a grin's neutral mouth moves from the corners to the middle.
 const GRIN_ALMOND = 0.5;
+// A shut smile speaks from the neutral mouth too, as the original's does: opened with its
+// corners still up and wide, it became a crescent. How much it smiles is its width against
+// the nose's, which a smile leaves nearly alone: 1.19 to 1.26 on faces at rest, whatever
+// their build, and 1.39 to 1.44 on smiling ones (24 characters).
+const SMILE_WIDTH = [1.26, 1.4];
 // How much of the corner hold and corner pinch a grin's neutral mouth lets go of.
 const GRIN_CORNER_LOOSEN = 0.6;
 const LIP_THICKNESS_KEPT = [0.85, 1.15];
@@ -323,6 +328,7 @@ const FACE = {
   jaw: [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397],
   noseBase: 2,
   chin: 152,
+  nostrils: [129, 358],
   nose: [2, 164, 167, 393, 97, 326, 98, 327],
   // Corner folds beside the mouth, both sides; split by which side of the midline.
   folds: [216, 206, 207, 205, 436, 426, 427, 425],
@@ -875,9 +881,9 @@ export class CharacterBinding {
   }
 
   /**
-   * Whether this clip grins over bared teeth, and how high its corners sit. Worked out
-   * once per clip from the tracked points: per frame it followed tracking noise and
-   * shook the corners. A shut smile (weight 0) keeps its own mouth.
+   * How far this clip's mouth is from a neutral one, grinning over bared teeth or smiling
+   * shut, and how high its corners sit. Worked out once per clip from the tracked points:
+   * per frame it followed tracking noise and shook the corners.
    */
   clipGrin() {
     if (this.grinOfClip === undefined) {
@@ -891,11 +897,23 @@ export class CharacterBinding {
       }
       raises.sort((a, b) => a - b);
       this.grinOfClip = {
-        weight: smooth((apart / Math.max(1, frames.length) - 0.4) / 0.3),
+        weight: Math.max(smooth((apart / Math.max(1, frames.length) - 0.4) / 0.3), this.clipSmile()),
         raise: Math.max(0, raises[Math.floor(raises.length / 2)] ?? 0),
       };
     }
     return this.grinOfClip;
+  }
+
+  /** How much this clip smiles, 0 to 1, bared teeth or not; 0 when it carries no face points. */
+  clipSmile() {
+    const [left, right] = FACE.nostrils.map(id => id * 2);
+    const widths = this.asset.frames.filter(({ face }) => face).map(({ face, outer }) =>
+      Math.hypot(outer[20] - outer[0], outer[21] - outer[1])
+        / Math.max(1e-6, Math.hypot(face[right] - face[left], face[right + 1] - face[left + 1])))
+      .sort((a, b) => a - b);
+    if (!widths.length) return 0;
+    const [rest, smiling] = SMILE_WIDTH;
+    return smooth((widths[Math.floor(widths.length / 2)] - rest) / (smiling - rest));
   }
 
   /**
