@@ -97,6 +97,9 @@ def _validate_video_geometry(payload: dict) -> dict:
         left, top, right, bottom = _numbers(frame.get("region"), 4)
         if not (0 <= left < right <= width and 0 <= top < bottom <= height):
             raise RenderDataError(ERROR_MESSAGE)
+        # The engine draws the mouth with one scale for both axes.
+        if abs((right - left) - (bottom - top)) >= 0.5:
+            raise RenderDataError(ERROR_MESSAGE)
         for name in ("outer", "inner"):
             points = _numbers(frame.get(name), 40)
             if any(not 0 <= point <= 180 for point in points):

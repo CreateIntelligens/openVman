@@ -1605,9 +1605,9 @@ def test_non_vendor_can_remove_qa_entry_from_hidden_source(client, tmp_path):
     assert _read_qa_nodes_json(root)["nodes"]["n1"]["qa_entries"] == []
 
 
-def test_create_and_move_node_routes_return_400_when_exceeding_two_levels(client, tmp_path):
+def test_create_and_move_node_routes_return_400_when_exceeding_three_levels(client, tmp_path):
     root = tmp_path / "workspace"
-    expected_detail = "快速回覆最多兩層分類（語言分類不計），放到這裡會超過限制。"
+    expected_detail = "快速回覆最多三層分類（語言分類不計），放到這裡會超過限制。"
 
     assert client.post("/brain/knowledge/qa/nodes", json={"node_id": "zh", "label": "中文"}).status_code == 200
     assert client.post(
@@ -1619,12 +1619,17 @@ def test_create_and_move_node_routes_return_400_when_exceeding_two_levels(client
         json={"node_id": "lvl2", "label": "B", "parent_ids": ["lvl1"]},
     ).status_code == 200
 
-    # 語言 › A › B 底下再建一層：回 400 且檔案不變。
+    assert client.post(
+        "/brain/knowledge/qa/nodes",
+        json={"node_id": "lvl3", "label": "C", "parent_ids": ["lvl2"]},
+    ).status_code == 200
+
+    # 語言 › A › B › C 底下再建一層：回 400 且檔案不變。
     nodes_file = root / "knowledge" / ".qa_nodes.json"
     before_create = nodes_file.read_bytes()
     create_resp = client.post(
         "/brain/knowledge/qa/nodes",
-        json={"node_id": "lvl3", "label": "C", "parent_ids": ["lvl2"]},
+        json={"node_id": "lvl4", "label": "D", "parent_ids": ["lvl3"]},
     )
     assert create_resp.status_code == 400
     assert create_resp.json()["detail"] == expected_detail

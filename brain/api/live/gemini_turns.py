@@ -18,6 +18,7 @@ from core.turn_reads import (
     vendor_turn_decision,
     without_disabled_recall,
 )
+from knowledge.qa_tapped import tapped_question
 from tools.context import WEB_TOOLS
 
 from .gemini_context import LiveSessionContext
@@ -223,6 +224,7 @@ class GeminiLiveTurns:
             return {}
         policy = decision.policy
         previous_text = ""
+        tapped = None
         if policy.needs_knowledge is True:
             from memory.memory import list_session_messages
 
@@ -231,12 +233,14 @@ class GeminiLiveTurns:
                 project_id=self._context.project_id,
             )
             previous_text = previous_user_text(history, user_text)
+            tapped = await asyncio.to_thread(tapped_question, user_text, self._context.project_id)
         reads = planned_reads(
             current_text=user_text,
             previous_text=previous_text,
             knowledge=policy.needs_knowledge is True,
             web=policy.needs_web is True and "search_web" in self._tools.web_tools,
             memory=policy.needs_memory is True,
+            tapped=tapped.question if tapped else "",
         )
         if not reads:
             return {}

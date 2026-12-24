@@ -33,10 +33,19 @@ from core.turn_decisions import (
     run_turn_decision,
     turn_decision_config,
 )
-from core.reference_media import ReplyMediaChoice, choose_reference_media, earlier_pictures
+from core.reference_media import (
+    ReplyMediaChoice,
+    choose_reference_media,
+    earlier_pictures,
+    recent_conversation,
+)
 from core.turn_reads import vendor_turn_decision, without_disabled_recall
 from infra.learnings import record_error_event
-from knowledge.kb_settings import memory_enabled, no_answer_judge_enabled
+from knowledge.kb_settings import (
+    links_only_when_specific,
+    memory_enabled,
+    no_answer_judge_enabled,
+)
 from knowledge.qa_images import qa_image_kind
 from memory.memory import (
     append_session_message_with_id,
@@ -416,11 +425,20 @@ def answer_source_fields(
     }
 
 
+def _link_conversation(context: GenerationContext) -> str | None:
+    """Recent messages where the project shows links only for a particular item, else None."""
+    if not links_only_when_specific(context.project_id):
+        return None
+    return recent_conversation(context.prior_messages)
+
+
 def reply_media(context: GenerationContext, tool_steps: list[dict[str, Any]]) -> dict[str, str] | None:
     """The picture this turn should show; None keeps the closest citation's picture."""
     if context.media_choice is not None:
         return context.media_choice.result(tool_steps)
-    return choose_reference_media(context.user_message, tool_steps)
+    return choose_reference_media(
+        context.user_message, tool_steps, conversation=_link_conversation(context), project_id=context.project_id,
+    )
 
 
 def _primary_media(citations: list[dict[str, Any]]) -> dict[str, str]:
@@ -665,6 +683,8 @@ def execute_generation(
     context.media_choice = ReplyMediaChoice(
         context.user_message,
         earlier=earlier_pictures(context.prior_messages) if wants_previous_picture else None,
+        conversation=_link_conversation(context),
+        project_id=context.project_id,
     )
     try:
         return run_agent_loop(

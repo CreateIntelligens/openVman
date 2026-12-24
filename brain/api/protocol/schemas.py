@@ -229,6 +229,7 @@ class ProjectFeaturesPatchRequest(BaseModel):
     memory_enabled: StrictBool | None = None
     graph_enabled: StrictBool | None = None
     no_answer_judge_enabled: StrictBool | None = None
+    links_only_when_specific: StrictBool | None = None
 
     @model_validator(mode="after")
     def _has_changes(self):

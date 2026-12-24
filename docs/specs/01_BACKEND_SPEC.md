@@ -136,7 +136,7 @@ Backend 依憑證所屬帳號判斷廠商身分，登入 session 與代發 API �
 - Backend 轉送前移除客戶端提供的 `X-OpenVMan-*`，以已驗證的帳號身分加上可信廠商標頭。Brain 路由仍以伺服器內部權杖驗證。
 - `GET /api/v1/projects` 對所有帳號（含內部帳號）回傳各專案的 `can_edit_knowledge` 與 `can_edit_features`，角色管理頁據此決定欄位與保護規則能不能改。所有寫入仍由 Backend 即時查核。
 
-`PATCH /api/v1/knowledge/features` 只接受布林開關 `memory_enabled`、`graph_enabled`、`no_answer_judge_enabled`，可只更新一項。Backend 先驗證目標專案及「改其他設定」權限，再自行產生 `X-OpenVMan-Project-Writes: edit_settings`，由 Brain 複核。廠商登入及代發金鑰都適用相同限制。`PUT /api/v1/knowledge/settings` 仍只更新語言分流與回答秒數。`GET /api/v1/projects` 的各專案摘要以 `can_edit_features` 反映當前帳號是否可更新開關。
+`PATCH /api/v1/knowledge/features` 只接受布林開關 `memory_enabled`、`graph_enabled`、`no_answer_judge_enabled`、`links_only_when_specific`，可只更新一項。Backend 先驗證目標專案及「改其他設定」權限，再自行產生 `X-OpenVMan-Project-Writes: edit_settings`，由 Brain 複核。廠商登入及代發金鑰都適用相同限制。`PUT /api/v1/knowledge/settings` 仍只更新語言分流與回答秒數。`GET /api/v1/projects` 的各專案摘要以 `can_edit_features` 反映當前帳號是否可更新開關。
 
 #### 廠商 API 回應欄位
 
