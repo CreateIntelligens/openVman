@@ -24,6 +24,8 @@ pub const WEIGHTS: usize = 2 * INPUT + 1
 pub enum WeightsError {
     Length(usize),
     NotFinite,
+    /// The input would be divided by zero, which the network hides behind a frozen mouth.
+    Deviation,
 }
 
 impl fmt::Display for WeightsError {
@@ -31,6 +33,7 @@ impl fmt::Display for WeightsError {
         match self {
             Self::Length(n) => write!(f, "expected {WEIGHTS} weights, got {n}"),
             Self::NotFinite => write!(f, "weights hold a value that is not a finite number"),
+            Self::Deviation => write!(f, "a standard deviation is not above zero"),
         }
     }
 }
@@ -142,6 +145,9 @@ impl Model {
         }
         if !weights.iter().all(|w| w.is_finite()) {
             return Err(WeightsError::NotFinite);
+        }
+        if weights[INPUT..2 * INPUT].iter().any(|&d| d < f32::MIN_POSITIVE) {
+            return Err(WeightsError::Deviation);
         }
         let mut from = Reader(weights);
         let (mean, deviation) = (from.take(INPUT), from.take(INPUT));

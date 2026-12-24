@@ -47,13 +47,14 @@ pub unsafe extern "C" fn mouth_reset(stream: *mut MouthStream) {
 }
 
 /// Feeds 16 kHz mono samples and writes six floats for every 40 ms step they complete. Returns the number of steps,
-/// which may exceed `room`: the steps past it are lost, so allow `samples / 640 + 1`.
+/// which may exceed `room_steps`: the steps past it are lost, so allow `samples / 640 + 1`. Allocates nothing.
 ///
 /// # Safety
-/// `stream` must come from `mouth_create`, `pcm` must hold `samples` values and `out` room for `room * 6` floats.
+/// `stream` must come from `mouth_create`, `pcm` must hold `samples` values and `out` room for
+/// `room_steps * 6` floats. Both must be aligned for their type and must not overlap.
 #[no_mangle]
 pub unsafe extern "C" fn mouth_append(
-    stream: *mut MouthStream, pcm: *const i16, samples: usize, out: *mut f32, room: usize,
+    stream: *mut MouthStream, pcm: *const i16, samples: usize, out: *mut f32, room_steps: usize,
 ) -> usize {
     let Some(stream) = stream.as_mut() else { return 0 };
     if pcm.is_null() || samples == 0 {
@@ -61,7 +62,7 @@ pub unsafe extern "C" fn mouth_append(
     }
     let mut steps = 0;
     stream.append(std::slice::from_raw_parts(pcm, samples), |controls| {
-        if steps < room && !out.is_null() {
+        if steps < room_steps && !out.is_null() {
             std::ptr::copy_nonoverlapping(controls.as_ptr(), out.add(steps * CONTROLS), CONTROLS);
         }
         steps += 1;

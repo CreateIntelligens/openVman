@@ -35,6 +35,11 @@ fn invalid_weights() {
         w[WEIGHTS - 1] = value;
         assert_eq!(Model::new(&w).err(), Some(WeightsError::NotFinite));
     }
+    for value in [0., -1., 1e-39] {
+        let mut w = weights();
+        w[160] = value;
+        assert_eq!(Model::new(&w).err(), Some(WeightsError::Deviation));
+    }
 }
 
 fn linear(w: &[f64], b: &[f64], x: &[f64]) -> Vec<f64> {

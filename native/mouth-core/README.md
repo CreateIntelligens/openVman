@@ -1,6 +1,6 @@
 # mouth-core
 
-實驗版 Rust 嘴型核心。每路聲音建立一個 `MouthStream`，送入 16 kHz 單聲道 i16 PCM，每句開始前呼叫 `reset`。首步需要 560 個取樣，之後每 640 個取樣（40 ms）輸出 6 個控制值。C 介面見 [mouth_core.h](include/mouth_core.h)。每次預留 `samples / 640 + 1` 步，空間不足仍回傳完整步數，超出的結果會丟棄。
+實驗版 Rust 嘴型核心。每路聲音建立一個 `MouthStream`，送入 16 kHz 單聲道 i16 PCM，每句開始前呼叫 `reset`。首步需要 560 個取樣，之後每 640 個取樣（40 ms）輸出 6 個控制值。C 介面見 [mouth_core.h](include/mouth_core.h)。每次預留 `samples / 640 + 1` 步，空間不足仍回傳完整步數，超出的結果會丟棄。`append` 不配置記憶體，可以在聲音執行緒呼叫。
 
 ## 建置
 
@@ -8,11 +8,12 @@
 
 | 用途 | target | 類型 | 已編譯產物 |
 |---|---|---|---|
-| 網頁 WebAssembly | wasm32-unknown-unknown | cdylib | mouth_core.wasm |
 | iOS ARM64 | aarch64-apple-ios | staticlib | libmouth_core.a |
 | Android ARM64（供 JNI 連結） | aarch64-linux-android | staticlib | libmouth_core.a |
 
-僅驗證交叉編譯，未在瀏覽器或手機實機執行。Android 的 `cdylib` 在測試容器中由主機 `cc` 連結失敗，未產出 `libmouth_core.so`。
+網頁版另外用一個不公開的外層包裝編成 WebAssembly，帶加密權重，匯出介面與現有的 `mouth-model.wasm` 相同；這個目錄單獨編成 wasm 沒有配置記憶體的介面，不能直接用。
+
+手機的函式庫只驗證過交叉編譯，沒有在實機或模擬器執行。Android 還要用 NDK 連結成 `.so` 並加上 JNI；上架 Google Play 需要 16 KB 分頁的連結設定。
 
 ## 權重
 

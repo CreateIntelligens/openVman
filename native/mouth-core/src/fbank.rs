@@ -13,6 +13,8 @@ const WARMUP: usize = 320;
 /// Samples a frame reads before its own hop position.
 const LOOKBACK: usize = FRAME / 2 - HOP / 2;
 const TRIM: usize = 1600;
+/// The most the buffer ever holds, so that a phone's audio thread never waits for memory.
+const CAPACITY: usize = TRIM + FRAME + 2 * HOP;
 
 fn mel(frequency: f64) -> f64 {
     1127.0 * (frequency / 700.0).ln_1p()
@@ -31,9 +33,9 @@ pub struct Fbank {
     real: [f64; FFT],
     imaginary: [f64; FFT],
     buffer: Vec<f32>,
-    /// Absolute sample index of `buffer[0]`.
-    start: usize,
-    frames: usize,
+    /// Absolute sample index of `buffer[0]`. 64 bits: 32 run out after a day and a half.
+    start: u64,
+    frames: u64,
 }
 
 impl Default for Fbank {
@@ -69,7 +71,7 @@ impl Fbank {
             filters,
             real: [0.0; FFT],
             imaginary: [0.0; FFT],
-            buffer: Vec::new(),
+            buffer: Vec::with_capacity(CAPACITY),
             start: 0,
             frames: 0,
         };
@@ -86,28 +88,34 @@ impl Fbank {
 
     /// Calls `out` once for every 20 ms frame the new samples complete.
     pub fn append(&mut self, pcm: &[i16], mut out: impl FnMut(&[f32; MEL_BINS])) {
-        self.buffer.extend(pcm.iter().map(|&s| (f64::from(s) / 32767.0) as f32));
-        while self.start + self.buffer.len() >= self.frames * HOP + FRAME / 2 + HOP / 2 {
-            let feature = self.frame();
-            self.frames += 1;
-            out(&feature);
-        }
-        let unread = (self.frames * HOP).saturating_sub(LOOKBACK);
-        if unread >= self.start + TRIM {
-            self.buffer.drain(..unread - self.start);
-            self.start = unread;
+        for part in pcm.chunks(HOP) {
+            self.buffer.extend(part.iter().map(|&s| (f64::from(s) / 32767.0) as f32));
+            while self.start + self.buffer.len() as u64 >= self.hop() + (FRAME / 2 + HOP / 2) as u64 {
+                let feature = self.frame();
+                self.frames += 1;
+                out(&feature);
+            }
+            let unread = self.hop().saturating_sub(LOOKBACK as u64);
+            if unread >= self.start + TRIM as u64 {
+                self.buffer.drain(..(unread - self.start) as usize);
+                self.start = unread;
+            }
         }
     }
 
+    fn hop(&self) -> u64 {
+        self.frames * HOP as u64
+    }
+
     fn frame(&mut self) -> [f32; MEL_BINS] {
-        let from = (self.frames * HOP) as isize - LOOKBACK as isize;
+        let from = self.hop() as i64 - LOOKBACK as i64;
         self.real.fill(0.0);
         self.imaginary.fill(0.0);
         for i in 0..FRAME {
-            let at = from + i as isize;
+            let at = from + i as i64;
             // The first frame reaches back before the sound: mirror it there.
-            let at = if at < 0 { -at - 1 } else { at } as usize;
-            self.real[i] = f64::from(self.buffer[at - self.start]);
+            let at = if at < 0 { -at - 1 } else { at } as u64;
+            self.real[i] = f64::from(self.buffer[(at - self.start) as usize]);
         }
         let mean = self.real[..FRAME].iter().sum::<f64>() / FRAME as f64;
         self.real[..FRAME].iter_mut().for_each(|v| *v -= mean);
