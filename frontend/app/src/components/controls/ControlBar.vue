@@ -235,9 +235,9 @@ function closeMenu(restoreFocus = false): void {
   if (restoreFocus) menuButtonRef.value?.focus()
 }
 
-// 選了一項就收起來；調鏡頭大小的滑桿要能一直拖，不收。
+// 選了一項就收起來，焦點交回三點鈕（被收掉的按鈕不能留著焦點）；調鏡頭大小的滑桿要能一直拖，不收。
 function handleMenuClick(event: MouseEvent): void {
-  if ((event.target as Element).closest("button")) closeMenu()
+  if ((event.target as Element).closest("button")) closeMenu(true)
 }
 
 function handleOutsidePointer(event: PointerEvent): void {

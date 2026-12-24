@@ -222,6 +222,8 @@ const asrButtonLabel = computed(() => {
 })
 // 手機右下角只有一個位置：平常是麥克風，打了字換成送出，虛擬人在回答時換成打斷。
 const phoneAction = computed(() => {
+  // 要再按一次才會送的收音方式，收音中一定留著麥克風；打了字就換成送出的話，會沒有鈕可以結束收音。
+  if (props.asrListening && props.asrInputMode === "push-to-talk") return "mic"
   if (inputText.value.trim()) return "send"
   if (props.responding) return "stop"
   return props.asrSupported === false ? "send" : "mic"

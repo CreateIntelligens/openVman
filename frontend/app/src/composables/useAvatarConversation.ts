@@ -227,6 +227,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     return {
       provider,
       voice: switched ? "" : settings.ttsVoice,
+      reuse: false,
       extraBody: {
         project_id: settings.projectId,
         language_routes: languageRoutes.active.value.join(","),
@@ -382,6 +383,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     beginReply({ source: "text", speechLanguage: null });
     chat.beginLocalPlayback();
     if (greeting.voice && replySpeakOptions) replySpeakOptions.voice = greeting.voice;
+    if (replySpeakOptions) replySpeakOptions.reuse = true;
     streamedText = greeting.text;
     spokenReply.value = greeting.text;
     replySpeech.speak(greeting.text);
