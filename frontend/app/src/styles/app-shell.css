@@ -370,6 +370,59 @@
   }
 }
 
+/* 手機：整頁剛好一個螢幕，輸入列固定在最下面，訊息在自己的框裡捲。人物多是直式全身，照原比例
+   放會縮成中間一小條、兩側留黑，所以填滿寬度、從頭部往下裁。
+   打字時不套用：鍵盤會蓋住下半部，要讓舞台縮小、輸入列往上移。 */
+@media (max-width: 30rem) {
+  .app-shell {
+    padding: 0.625rem;
+  }
+
+  .kiosk-layout {
+    gap: 0.625rem;
+  }
+
+  .app-shell:not(.immersive) .chat-area {
+    overflow: hidden;
+  }
+
+  .app-shell:not(.composing, .immersive) {
+    height: 100dvh;
+  }
+
+  .app-shell:not(.composing, .immersive) .kiosk-layout {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .app-shell:not(.composing, .immersive) .stage-panel {
+    flex: 0 1 clamp(12rem, 52svh, 34rem);
+    min-height: 9rem;
+  }
+
+  .app-shell:not(.composing, .immersive) .stage-card {
+    flex: 1;
+    height: auto;
+  }
+
+  .app-shell:not(.composing, .immersive) .chat-area {
+    flex: 1 1 0;
+    min-height: 14rem;
+  }
+
+  .app-shell:not(.composing, .immersive) .stage-frame :deep(.avatar-display),
+  .app-shell:not(.composing, .immersive) .stage-frame :deep(.avatar-motion-held) {
+    object-fit: cover;
+    object-position: 50% 0;
+  }
+}
+
+@media (max-width: 30rem) and (max-height: 44rem) {
+  .app-shell:not(.composing, .immersive) .stage-panel {
+    flex-basis: clamp(10rem, 42svh, 20rem);
+  }
+}
+
 /* 手機橫放高度不夠上下疊，舞台和對話改成左右並排。 */
 @media (min-width: 48.0625rem) and (max-width: 68.75rem) and (max-height: 30rem) {
   .app-shell {

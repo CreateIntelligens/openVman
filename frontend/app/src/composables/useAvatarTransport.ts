@@ -22,8 +22,6 @@ interface TransportContext {
        /** Socket opened; the caller sends client_init. */
        onOpen: () => void
        onJsonMessage: (data: Record<string, unknown>) => void
-       /** First thing done when the socket closes, before reconnect scheduling. */
-       onClose: () => void
 }
 
 export function useAvatarTransport(context: TransportContext) {
@@ -80,7 +78,6 @@ export function useAvatarTransport(context: TransportContext) {
                      }
 
                      socket.onclose = () => {
-                            context.onClose()
                             console.log('[AvatarChat] WebSocket disconnected')
                             const disconnectError = new Error('WebSocket disconnected before initialization')
                             rejectPendingConnect(disconnectError)

@@ -50,3 +50,17 @@ test("visitor mode hides settings and unlocks only on a long press of the title"
   assert.match(source, /emit\("unlockRequest"\)/);
   assert.doesNotMatch(source, /titleTap/);
 });
+
+test("phones fold every button into one labelled menu that closes itself", () => {
+  // 展示模式、設定各佔一整排時，手機上半部都是按鈕（2026-12-24 使用者回報）。
+  const button = source.match(/<button\s+ref="menuButtonRef"[\s\S]*?>/)?.[0] ?? "";
+  assert.match(button, /aria-label="更多功能"/);
+  assert.match(button, /aria-controls="control-menu"/);
+  assert.match(button, /:aria-expanded="menuOpen"/);
+  const menu = source.slice(source.indexOf('id="control-menu"'), source.indexOf("</template>"));
+  for (const label of ["開鏡頭", "系統設定", "全螢幕", "展示模式", "登出"]) {
+    assert.ok(menu.includes(label), `${label} is in the menu`);
+  }
+  assert.match(source, /@keydown\.esc="closeMenu\(true\)"/);
+  assert.match(source, /document\.removeEventListener\("pointerdown", handleOutsidePointer\)/);
+});

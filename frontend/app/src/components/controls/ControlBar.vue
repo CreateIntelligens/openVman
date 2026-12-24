@@ -1,5 +1,5 @@
 <template>
-  <div class="control-bar">
+  <div ref="barRef" class="control-bar" :class="{ 'control-bar--menu-open': menuOpen }" @keydown.esc="closeMenu(true)">
     <div class="control-bar__left">
       <div class="control-bar__title">
         <!-- 訪客模式下長按標題叫出解鎖，給現場人員用，所以不做成按鈕外觀。 -->
@@ -32,7 +32,34 @@
       <SessionLabel v-if="settingsVisible !== false" />
     </div>
 
-    <div class="control-bar__right">
+    <!-- 手機只留一顆三點，其他按鈕收進下拉選單；較寬的畫面照樣攤開，這兩顆不出現。 -->
+    <button
+      v-if="immersive"
+      type="button"
+      class="control-btn control-phone"
+      aria-label="結束全螢幕"
+      @click="$emit('toggleImmersive')"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/>
+      </svg>
+    </button>
+    <button
+      ref="menuButtonRef"
+      type="button"
+      class="control-btn control-phone"
+      aria-label="更多功能"
+      aria-controls="control-menu"
+      :aria-expanded="menuOpen"
+      @click="menuOpen = !menuOpen"
+    >
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="12" cy="5" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="12" cy="19" r="1.75"/>
+      </svg>
+    </button>
+
+    <div id="control-menu" class="control-bar__right" @click="handleMenuClick">
+      <SessionLabel v-if="settingsVisible !== false" class="control-menu__account" />
       <button
         v-if="cameraAvailable"
         class="control-btn"
@@ -154,7 +181,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useSessionLogout } from "../../composables/useSessionLogout";
 import { createHold } from "../../composables/holdToUnlock";
 import SessionLabel from "../auth/SessionLabel.vue";
@@ -197,6 +224,28 @@ const emit = defineEmits<{
   cameraPreviewScaleChange: [scale: number]
   enterKiosk: []
 }>()
+
+const barRef = ref<HTMLElement>()
+const menuButtonRef = ref<HTMLButtonElement>()
+const menuOpen = ref(false)
+
+function closeMenu(restoreFocus = false): void {
+  if (!menuOpen.value) return
+  menuOpen.value = false
+  if (restoreFocus) menuButtonRef.value?.focus()
+}
+
+// 選了一項就收起來；調鏡頭大小的滑桿要能一直拖，不收。
+function handleMenuClick(event: MouseEvent): void {
+  if ((event.target as Element).closest("button")) closeMenu()
+}
+
+function handleOutsidePointer(event: PointerEvent): void {
+  if (!barRef.value?.contains(event.target as Node)) closeMenu()
+}
+
+onMounted(() => document.addEventListener("pointerdown", handleOutsidePointer))
+onUnmounted(() => document.removeEventListener("pointerdown", handleOutsidePointer))
 
 const confirmingKiosk = ref(false)
 watch(() => props.kioskSwitchable, (switchable) => {
@@ -446,49 +495,79 @@ function handleCameraPreviewScaleInput(event: Event): void {
   }
 }
 
-/* 手機兩行：標題和登出一行，其餘按鈕一行。按鈕容器攤平，才能把登出排到標題旁邊。 */
+.control-phone,
+.control-menu__account {
+  display: none;
+}
+
+/* 手機：上面只留一行（標題＋三點），其餘收進選單，高度留給虛擬人與對話。 */
 @media (max-width: 30rem) {
   .control-bar {
-    gap: 0.5rem;
-    padding: 0.75rem;
+    position: relative;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    padding: 0.375rem 0.375rem 0.375rem 0.875rem;
   }
 
   .control-bar__left {
-    flex: 1 1 calc(100% - 6rem);
+    flex: 1 1 0;
+    min-width: 0;
   }
 
-  .control-bar:not(:has(.control-btn--logout)) .control-bar__left {
-    flex-basis: 100%;
+  .control-bar__left > :not(.control-bar__title) {
+    display: none;
+  }
+
+  .control-phone {
+    display: inline-flex;
+    flex: none;
+    justify-content: center;
+    width: 2.75rem;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
   }
 
   .control-bar__right {
-    display: contents;
+    position: absolute;
+    top: calc(100% + 0.375rem);
+    right: 0;
+    z-index: 30;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.125rem;
+    min-width: 13rem;
+    padding: 0.375rem;
+    border: var(--hairline) solid var(--line);
+    border-radius: 0.75rem;
+    background: var(--bg-soft);
+    box-shadow: 0 0.5rem 1.5rem rgb(var(--ov-color-content) / 0.18);
   }
 
-  .camera-size-control {
-    order: 2;
+  .control-bar--menu-open .control-bar__right {
+    display: flex;
+  }
+
+  .control-bar__right .control-btn {
+    justify-content: flex-start;
+    gap: 0.75rem;
+    min-height: 2.75rem;
+    padding-inline: 0.75rem;
+    border-color: transparent;
+    background: transparent;
+    font-size: 0.95rem;
+  }
+
+  .control-menu__account {
+    display: block;
+    padding: 0.375rem 0.75rem;
   }
 
   .error-banner,
   .kiosk-confirm {
-    order: 3;
     flex-basis: 100%;
-  }
-
-  /* 手機也留文字：只有圖示的鏡頭和全螢幕，很多人看不出來是什麼。 */
-  .control-btn {
-    order: 2;
-    flex: 1 1 28%;
-    justify-content: center;
-    min-width: 0;
-    padding-inline: 0.5rem;
-    font-size: 0.8rem;
-  }
-
-  .control-btn--logout {
-    order: 1;
-    flex: none;
-    padding-inline: 0.85rem;
+    margin: 0.25rem 0.5rem 0.375rem 0;
   }
 }
 </style>

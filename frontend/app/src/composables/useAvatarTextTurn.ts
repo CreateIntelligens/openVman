@@ -9,7 +9,6 @@
  */
 import type { Ref } from 'vue'
 import { apiFetch } from '../api/http'
-import { parseDecisionDebug, type DecisionDebug } from '../components/debug/decisionDebug'
 import { readSseEvents } from './chatSseStream'
 import {
        CONNECT_TIMEOUT_MS,
@@ -37,8 +36,6 @@ interface TextTurnContext {
        state: Ref<AvatarState>
        messages: Ref<ChatMessage[]>
        sessionId: Ref<string | null>
-       decisionDebugEnabled: Ref<boolean>
-       decisionDebug: Ref<DecisionDebug | null>
        projectId: () => string
        personaId: () => string
        applyResponseMedia: (data: ChatResponse) => void
@@ -75,7 +72,7 @@ function streamErrorFrom(data: unknown): ChatStreamError {
 }
 
 export function useAvatarTextTurn(context: TextTurnContext) {
-       const { options, state, messages, sessionId, decisionDebugEnabled, decisionDebug } = context
+       const { options, state, messages, sessionId } = context
        // AbortController for in-flight text-mode fetch
        let textAbortController: AbortController | null = null
        let textRequestId = 0
@@ -139,7 +136,6 @@ export function useAvatarTextTurn(context: TextTurnContext) {
                                    turn_revision: revision,
                                    mode: options.replyMode?.() ?? '',
                                    ...(requestLanguage ? { language: requestLanguage } : {}),
-                                   decision_debug: decisionDebugEnabled.value,
                                    ...(speechLanguage ? { metadata: { speech_language: speechLanguage } } : {}),
                             }),
                             signal: abort.signal,
@@ -220,7 +216,6 @@ export function useAvatarTextTurn(context: TextTurnContext) {
                             if (requestId !== textRequestId || abort.signal.aborted) return
                      }
                      if (data.session_id) sessionId.value = data.session_id
-                     if (decisionDebugEnabled.value) decisionDebug.value = parseDecisionDebug(data.decision_debug)
                      state.value = 'IDLE'
                      if (spokenSentences > 0) {
                             context.attachStreamedMedia(data, userMessageIndex)

@@ -5,9 +5,11 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(__dirname, "../ChatPanel.vue"), "utf8");
+const panel = readFileSync(resolve(__dirname, "../ChatPanel.vue"), "utf8");
+const source = panel;
+const messageList = readFileSync(resolve(__dirname, "../ChatMessageList.vue"), "utf8");
 
-function cssBlock(selector) {
+function cssBlock(selector, source = panel) {
   const start = source.indexOf(`${selector} {`);
   assert.notEqual(start, -1, `missing CSS block for ${selector}`);
   const bodyStart = source.indexOf("{", start);
@@ -16,7 +18,7 @@ function cssBlock(selector) {
   return source.slice(bodyStart + 1, bodyEnd);
 }
 
-function cssBlockAfter(marker, selector) {
+function cssBlockAfter(marker, selector, source = panel) {
   const markerStart = source.indexOf(marker);
   assert.notEqual(markerStart, -1, `missing marker ${marker}`);
   const start = source.indexOf(`${selector} {`, markerStart);
@@ -29,7 +31,7 @@ function cssBlockAfter(marker, selector) {
 
 test("chat panel fills the console column while messages scroll internally", () => {
   assert.match(cssBlock(".chat-panel"), /flex:\s*1;/);
-  assert.match(cssBlock(".chat-messages"), /overflow-y:\s*auto;/);
+  assert.match(cssBlock(".chat-messages", messageList), /overflow-y:\s*auto;/);
 });
 
 test("chat chrome does not shrink when messages grow", () => {
@@ -44,20 +46,20 @@ test("stacked RWD chat caps the message viewport instead of growing the page", (
 
   assert.match(cssBlockAfter(mobileMarker, ".chat-panel"), /flex:\s*none;/);
   assert.match(cssBlockAfter(mobileMarker, ".chat-panel"), /height:\s*auto;/);
-  assert.match(cssBlockAfter(mobileMarker, ".chat-messages"), /flex:\s*none;/);
-  assert.match(cssBlockAfter(mobileMarker, ".chat-messages"), /max-height:\s*40svh;/);
+  assert.match(cssBlockAfter(mobileMarker, ".chat-messages", messageList), /flex:\s*none;/);
+  assert.match(cssBlockAfter(mobileMarker, ".chat-messages", messageList), /max-height:\s*40svh;/);
   assert.match(
-    cssBlockAfter(mobileMarker, ".chat-messages:has(.chat-messages__content:empty)"),
+    cssBlockAfter(mobileMarker, ".chat-messages:has(.chat-messages__content:empty)", messageList),
     /padding-block:\s*0;/,
   );
 });
 
 test("assistant media is responsive and served from the active project", () => {
-  assert.match(source, /msg\.imageId/);
-  assert.match(source, /project_id: message\.projectId \|\| "default"/);
-  assert.match(source, /開啟相關連結/);
-  assert.match(cssBlock(".chat-msg__media img"), /max-width:\s*100%;/);
-  assert.match(cssBlock(".chat-msg__media img"), /object-fit:\s*contain;/);
+  assert.match(messageList, /msg\.imageId/);
+  assert.match(messageList, /project_id: message\.projectId \|\| "default"/);
+  assert.match(messageList, /開啟相關連結/);
+  assert.match(cssBlock(".chat-msg__media img", messageList), /max-width:\s*100%;/);
+  assert.match(cssBlock(".chat-msg__media img", messageList), /object-fit:\s*contain;/);
 });
 
 test("send button styles do not leak into the microphone child component", () => {
@@ -70,7 +72,7 @@ test("the composer says whether the microphone is live, and how to send", () => 
   // 使用者回報過「點了看不到反饋，不知道有沒有收音」。提示寫在輸入框裡，
   // 那是按下麥克風後眼睛會看的地方。
   assert.match(source, /:placeholder="composerPlaceholder"/);
-  assert.match(source, /請說話，說完按麥克風/);
+  assert.match(source, /說完再按麥克風/);
   assert.match(source, /請直接說話/);
   assert.match(source, /辨識中，請稍候…/);
   // 操作方式不同，提示要跟著走：push-to-talk 要提醒再按一次才會送。
@@ -95,7 +97,7 @@ test("the composer does not claim to be listening while the VAD is still startin
 });
 
 test("quick questions sit left of the input and toggle from there (VH-455)", () => {
-  const bar = source.slice(source.indexOf('<div class="chat-input-bar">'), source.indexOf("</template>"));
+  const bar = source.slice(source.indexOf('class="chat-input-bar"'), source.indexOf("</template>"));
   const button = bar.indexOf('class="quick-qa-btn"');
   assert.ok(button !== -1, "the quick questions button belongs in the input bar");
   assert.ok(button < bar.indexOf('class="composer-shell"'), "it comes before the input");
@@ -119,6 +121,35 @@ test("phones and the immersive card show only the quick questions icon", () => {
 });
 
 test("assistant media shows the QA image and source link independently", () => {
-  assert.match(source, /v-if="msg\.imageId && !failedImages\[mediaKey\(i, msg\)\]"\s+:src="qaImageUrl\(msg\)"/);
-  assert.match(source, /v-if="safeHttpUrl\(msg\.url\)"/);
+  assert.match(messageList, /v-if="msg\.imageId && !failedImages\[mediaKey\(i, msg\)\]"\s+:src="qaImageUrl\(msg\)"/);
+  assert.match(messageList, /v-if="safeHttpUrl\(msg\.url\)"/);
+});
+
+test("the single phone button is mic, send or stop depending on the state", () => {
+  const body = source.match(/const phoneAction = computed\((\(\) => \{[\s\S]*?\n\})\)/)?.[1];
+  assert.ok(body, "phoneAction is defined");
+  const action = (draft, props) => new Function("inputText", "props", `return (${body})()`)({ value: draft }, props);
+  const idle = { responding: false, asrSupported: true };
+  assert.equal(action("", idle), "mic");
+  assert.equal(action("  ", idle), "mic");
+  assert.equal(action("你好", idle), "send");
+  assert.equal(action("", { ...idle, responding: true }), "stop");
+  assert.equal(action("你好", { ...idle, responding: true }), "send");
+  assert.equal(action("", { ...idle, asrSupported: false }), "send");
+  assert.match(source, /class="chat-input-bar" :data-action="phoneAction"/);
+});
+
+test("pressing an input bar button keeps focus until the tap lands", () => {
+  // 失焦會讓手機版面跳動，按鈕從手指底下移走就按不到。
+  const bar = source.match(/<div class="chat-input-bar"[^>]*>/)[0];
+  assert.match(bar, /@mousedown="keepFocusOnPress"/);
+  assert.match(bar, /@click="releaseFocusOnPress"/);
+  const fn = source.slice(source.indexOf("function keepFocusOnPress"), source.indexOf('const inputText = ref("")'));
+  assert.match(fn, /preventDefault\(\)/);
+  assert.match(fn, /inputRef\.value\?\.blur\(\)/);
+});
+
+test("the immersive message list outranks the phone rules", () => {
+  // 只寫一個 class 會被後面手機寬度的 .chat-messages 蓋掉，全螢幕的對話卡就被限高。
+  assert.match(cssBlock(".chat-messages.chat-messages--compact", messageList), /max-height:\s*none;/);
 });

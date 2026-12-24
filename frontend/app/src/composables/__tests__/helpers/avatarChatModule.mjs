@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs'
 import ts from 'typescript'
-import { decisionDebugModuleUrl } from './decisionDebugModule.mjs'
 
 // useAvatarChat is split across sibling modules; tests read and load them as
 // one unit. Listed leaves first so each module's imports are already built.
@@ -35,7 +34,6 @@ export async function loadAvatarChat(apiFetchStub = 'const apiFetch = (...args) 
     const compiled = ts.transpileModule(read(name), {
       compilerOptions: { module: ts.ModuleKind.ES2022, target: ts.ScriptTarget.ES2022 },
     }).outputText
-      .replace(/from ['"]\.\.\/components\/debug\/decisionDebug['"]/, `from "${decisionDebugModuleUrl}"`)
       .replace(/import\s*\{[^}]*\}\s*from\s*['"]vue['"];?/, VUE_STUB)
       .replace(/import\s*\{\s*apiFetch\s*\}\s*from\s*['"][^'"]+['"];?/, apiFetchStub)
       .replace(/from ['"]\.\/(\w+)['"]/g, (_match, dep) => {
