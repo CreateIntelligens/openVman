@@ -365,3 +365,49 @@ test("403 project scope fallback triggers onFallback carrying voice field direct
     fetchMock.restore();
   }
 });
+
+function wavResponse(samples, headers = {}) {
+  const bytes = new Uint8Array(44 + samples.length * 2);
+  bytes.set(new Uint8Array(new Int16Array(samples).buffer), 44);
+  return new Response(bytes, { status: 200, headers: { "Content-Type": "audio/wav", ...headers } });
+}
+
+async function speakTwice(respond, speakOptions, text = ["歡迎光臨", "歡迎光臨"]) {
+  let requests = 0;
+  const fetchMock = installFetch(() => { requests += 1; return respond(requests); });
+  const heard = [];
+  let ended = 0;
+  try {
+    const streamer = useTtsStreamer({ onPcmChunk: (pcm) => { heard.push(...pcm); }, onEnd: () => { ended += 1; } });
+    await streamer.speak(text[0], speakOptions);
+    const first = heard.splice(0);
+    await streamer.speak(text[1], speakOptions);
+    return { requests, first, second: heard, ended };
+  } finally {
+    fetchMock.restore();
+  }
+}
+
+test("a fixed line is synthesized once and replayed", async () => {
+  // 展示機每換一位來賓都念一次開場白，以前每次都重新合成。
+  const result = await speakTwice(() => wavResponse([1, 2, 3, 4]), { provider: "indextts", reuse: true });
+  assert.equal(result.requests, 1);
+  assert.deepEqual(result.first, [1, 2, 3, 4]);
+  assert.deepEqual(result.second, result.first);
+  assert.equal(result.ended, 2);
+});
+
+test("ordinary replies, other text and other project settings are never replayed", async () => {
+  assert.equal((await speakTwice(() => wavResponse([1, 2]), { provider: "indextts" })).requests, 2);
+  const reuse = { provider: "indextts", reuse: true };
+  assert.equal((await speakTwice(() => wavResponse([1, 2]), reuse, ["歡迎光臨", "Welcome"])).requests, 2);
+});
+
+test("fallback voices and failed syntheses are not kept", async () => {
+  const reuse = { provider: "indextts", reuse: true };
+  const fallback = await speakTwice(() => wavResponse([1, 2], { "X-TTS-Fallback": "true" }), reuse);
+  assert.equal(fallback.requests, 2);
+  const failed = await speakTwice((n) => (n === 1 ? new Response("", { status: 503 }) : wavResponse([5, 6])), reuse);
+  assert.equal(failed.requests, 2);
+  assert.deepEqual(failed.second, [5, 6]);
+});

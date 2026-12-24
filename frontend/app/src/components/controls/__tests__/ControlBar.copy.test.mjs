@@ -62,5 +62,7 @@ test("phones fold every button into one labelled menu that closes itself", () =>
     assert.ok(menu.includes(label), `${label} is in the menu`);
   }
   assert.match(source, /@keydown\.esc="closeMenu\(true\)"/);
+  // 選完一項也要把焦點還給三點鈕，不然鍵盤使用者會掉到頁面開頭。
+  assert.match(source, /closest\("button"\)\) closeMenu\(true\)/);
   assert.match(source, /document\.removeEventListener\("pointerdown", handleOutsidePointer\)/);
 });

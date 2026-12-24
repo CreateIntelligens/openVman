@@ -470,6 +470,7 @@ Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`�
 - `DELETE /api/v1/projects/{project_id}/assignments/{resource_type}/{resource_id}`：**僅限 ROOT**（非 ROOT 回 403）。解除指派特定資源，不存在回 404。
 - 專案刪除保護：專案被刪除時，其專案專屬資源不會連帶刪除檔案或資料庫記錄，而是將 `owner_project_id` 置 NULL，成為只有 ROOT 可見的「孤兒資源」；指派關聯表記錄自動 CASCADE 刪除。
 - 靜態檔案授權（`/static/characters/`、`/static/backgrounds/`）：驗證呼叫者具備該資源所屬專案或任一指派專案的 `ResourceAccess.READ` 權限；Embed key 僅限綁定專案。
+- 人物檔案的快取：非公開人物回 `Cache-Control: private, no-cache` 與 ETag，瀏覽器可以留檔，但每次使用前都要回來問，權限照樣檢查；檔案沒變回 304，被收回權限回 403。公開人物為 `public, max-age=3600`。
 - `/api/v1/avatar` 及其子路徑由 Backend 處理。未匹配的子路徑不轉送 Brain，已登入且有權限的請求會收到 404。
 - 人物與背景的改動（`DELETE`／`PATCH /api/v1/avatar/{char_id}`、`POST /api/v1/avatar/{char_id}/rename`、`DELETE`／`PATCH /api/v1/backgrounds/{background_id}`）：ROOT 與未設上限的管理員不受限；受限管理員只能改 `owner_project_id` 在上限內的素材，其餘回 404（判斷在 `app/auth/resources.py` 的 `ensure_admin_may_change`）。受限管理員上傳人物、背景與建立影片轉換工作必須帶 `project_id`，否則 403（`require_upload_project`）。影片轉換工作（`/api/v1/avatar/jobs`）的列表、查詢、刪除只給受限管理員上限內專案的工作。人物改名以 `ResourceRepository.rename` 在同一個交易裡就地改 `resources`、`resource_grants`、`admin_resource_scopes`、`project_resource_assignments` 的 ID；新 ID 已有資源列回 409，資料庫更新失敗時把檔案改回原名並回 500。上傳人物時，同 ID 的殘留資源列屬於別的專案（或全域）回 409。
 

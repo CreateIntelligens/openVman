@@ -82,7 +82,7 @@ describe("nginx default config", () => {
     }
   });
 
-  it("compresses the SDK and runtime downloads, and nothing else", () => {
+  it("compresses the SDK, the runtime and the question tree, and nothing else", () => {
     for (const path of [
       "/static/sdk/openvman-avatar-sdk.js",
       "/static/sdk/runtime/OpenVmanAvatarRuntime.js",
@@ -99,7 +99,12 @@ describe("nginx default config", () => {
     expect(engine).toContain("gzip on;");
     expect(engine).toMatch(/gzip_types[^;]*application\/wasm/);
     // API 與 SSE 不能被壓縮緩衝住。
-    expect(source.match(/gzip on;/g)).toHaveLength(4);
+    const questions = locationBody("= /api/v1/knowledge/qa/nodes");
+    expect(questions).toContain("gzip on;");
+    expect(questions).toMatch(/gzip_types application\/json;/);
+    expect(questions).toContain("gzip_proxied any;");
+    expect(locationBody("/api/")).not.toContain("gzip");
+    expect(source.match(/gzip on;/g)).toHaveLength(5);
   });
 
   it("proxies public and authorized character files without unsafe shared caching", () => {
