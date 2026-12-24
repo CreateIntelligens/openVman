@@ -99,6 +99,10 @@ INNER_PAIRS = tuple((k, 20 - k) for k in range(1, 10))
 SEAM_WIDTH = 0.04
 # This many inner pairs showing an opening make the whole mouth open.
 OPEN_PAIRS = 3
+# Between shut lips the middle is redder than the lips themselves (1.0 to 2.1 times over 23
+# characters); between lips parted over teeth it is about half as red, warm light included.
+PALE_MIDDLE = 0.75
+MIDDLE_PAIRS = slice(2, 7)
 # Frames voting on whether the mouth is open, and the crease's smoothing in frames.
 OPEN_WINDOW = 5
 CREASE_SMOOTHING = 2.5
@@ -146,6 +150,7 @@ def measure_inner_creases(points, rgb):
     steps = 96
     fractions = np.linspace(0, 1, steps)[:, None]
     opened_pairs = 0
+    lengths, paleness = np.zeros(len(INNER_PAIRS)), np.ones(len(INNER_PAIRS))
     for pair, (upper_k, lower_k) in enumerate(INNER_PAIRS):
         upper, lower = inner[upper_k], inner[lower_k]
         span = lower - upper
@@ -162,6 +167,9 @@ def measure_inner_creases(points, rgb):
         lip_red = np.median(_redness(lip))
         colour = _sample(rgb, upper + span * fractions)
         luma = _luma(colour)
+        lengths[pair] = length
+        if lip_red > 0.1:
+            paleness[pair] = np.median(_redness(colour)) / lip_red
         dark = luma < 0.6 * lip_luma
         if lip_red > 0.1:
             teeth = (luma > 0.6 * lip_luma) & (_redness(colour) < 0.5 * lip_red)
@@ -182,6 +190,13 @@ def measure_inner_creases(points, rgb):
             if curve > 0:
                 position += 0.5 * (left - right) / curve
         offsets[pair] = span * (position / (steps - 1) - 0.5)
+    # Teeth in warm light keep some red, so pair by pair a bared row read half open and half
+    # shut, and closing only the shut half drew the lip as a zigzag. Seen as a whole it is plain.
+    if (
+        np.median(paleness[MIDDLE_PAIRS]) < PALE_MIDDLE
+        and np.median(lengths[MIDDLE_PAIRS]) >= SEAM_WIDTH * mouth_width
+    ):
+        opened_pairs = len(INNER_PAIRS)
     return opened_pairs, offsets
 
 
@@ -251,6 +266,35 @@ def refine_inner_track(track, measurements):
                 smoothed[pair] = (window[valid, pair] * weights[valid, None]).sum(0) / weights[valid].sum()
         refined.append(_apply_creases(track[index], smoothed))
     return refined
+
+
+# Footage the engine can play but not play well, by what 24 characters looked like in it.
+SMALL_MOUTH_PIXELS = 40
+TURNED_HEAD = 0.25
+MIXED_MOUTH = (0.1, OPEN_CLIP)
+# FaceMesh outline points beside each ear, and the nose tip between them.
+FACE_SIDES = (234, 454)
+NOSE_TIP = 1
+
+
+def footage_warnings(track, measurements):
+    """What to tell the person who chose this clip, before the character is in use."""
+    points = np.asarray(track, dtype=np.float64)
+    if not len(points):
+        return []
+    found = []
+    mouth = np.median(np.linalg.norm(points[:, OUTER_LIP[10]] - points[:, OUTER_LIP[0]], axis=1))
+    if mouth < SMALL_MOUTH_PIXELS:
+        found.append(f"嘴巴在畫面裡只有約 {mouth:.0f} 像素寬，說話時會糊，請用臉更大或解析度更高的影片")
+    left, right = (np.linalg.norm(points[:, side] - points[:, NOSE_TIP], axis=1) for side in FACE_SIDES)
+    if np.median(np.abs(left - right) / np.maximum(left + right, 1e-6)) > TURNED_HEAD:
+        found.append("臉大部分時間側向一邊，嘴型會歪，請用正面的影片")
+    parted = np.mean([opened >= OPEN_PAIRS for opened, _ in measurements])
+    if parted >= MIXED_MOUTH[1]:
+        found.append("整段影片都露齒或張嘴，說話時表情會和待機時不同，建議改用閉嘴的影片")
+    elif parted >= MIXED_MOUTH[0]:
+        found.append(f"影片有 {parted:.0%} 的時間露齒或張嘴、其他時間閉著，說話時嘴唇容易變形，建議整段閉嘴")
+    return found
 
 
 def _video_stream(video: Path):
@@ -434,8 +478,11 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
             yield points
 
 
-def generate_video_lips(video: Path, *, progress=None):
-    """Track every 25 fps frame; a missing face fails the complete operation."""
+def generate_video_lips(video: Path, *, progress=None, warnings: list | None = None):
+    """Track every 25 fps frame; a missing face fails the complete operation.
+
+    Advice about the footage is appended to ``warnings``; it never stops the work.
+    """
     import mediapipe as mp
 
     video = Path(video)
@@ -470,6 +517,8 @@ def generate_video_lips(video: Path, *, progress=None):
         close = getattr(iterator, "close", None)
         if close is not None:
             close()
+    if warnings is not None:
+        warnings.extend(footage_warnings(track, measurements))
     for points in refine_inner_track(track, measurements):
         frames.append(contours_from_landmarks(points, width, height))
     if not frames:
@@ -518,7 +567,8 @@ def main():
     args = parser.parse_args()
     if args.video.resolve() == args.output.resolve():
         parser.error("Output must not overwrite the input video")
-    payload = generate_video_lips(args.video)
+    warnings: list[str] = []
+    payload = generate_video_lips(args.video, warnings=warnings)
     write_video_lips(args.output, payload)
     print(json.dumps({
         "schema": payload["schema"],
@@ -526,7 +576,8 @@ def main():
         "frameSize": payload["frameSize"],
         "provenance": payload["provenance"],
         "output": str(args.output),
-    }, indent=2))
+        "warnings": warnings,
+    }, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

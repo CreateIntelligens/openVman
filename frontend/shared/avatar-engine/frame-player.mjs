@@ -1,4 +1,4 @@
-import { repairFrameSyncCorner } from "./frame-sync.mjs";
+import { coverFrameMarker, createMarkerReader, frameOnScreen } from "./frame-sync.mjs";
 import { CharacterBinding, MouthDynamics, decodeMouthPose } from "./character-adapter.mjs";
 import { SurfaceRenderer } from "./renderer.mjs";
 
@@ -8,13 +8,14 @@ export class FramePlayer {
     this.canvas = canvas;
     this.video = video;
     this.character = character;
-    // Deliberately CPU-backed: with a GPU-backed canvas and a 4x CPU slowdown, speech
-    // fell to about 36 paints a second against 56 before.
-    this.context = canvas.getContext("2d", { willReadFrequently: true });
+    // Left on the GPU, and never read back: either would convert every video frame to
+    // pixels on the CPU.
+    this.context = canvas.getContext("2d");
+    this.readMarker = createMarkerReader();
     // Clean pixels of the mouth region of the current video frame, so a paint on the
     // same frame restores only that region instead of converting the whole video again.
     this.clean = document.createElement("canvas");
-    this.cleanContext = this.clean.getContext("2d", { willReadFrequently: true });
+    this.cleanContext = this.clean.getContext("2d");
     // The mesh lives in 180 units, but its pixels must outnumber the video's or the
     // whole crop visibly softens the moment a large character starts speaking.
     const side = Math.max(...character.frames.map(({ region }) => region[2] - region[0]));
@@ -56,7 +57,9 @@ export class FramePlayer {
     if (fresh) {
       ctx.globalCompositeOperation = "copy";
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      this.readFrameMarker(video);
+      // After a seek the last reported time may still be the old frame's; the marker is not.
+      this.videoFrame = frameOnScreen(video, force ? undefined : this.mediaTime, this.readMarker);
+      coverFrameMarker(ctx, video, canvas.width, canvas.height);
       this.lastPresented = presented;
     }
     const geometry = this.binding.update(this.videoFrame, this.controls, pose);
@@ -97,33 +100,17 @@ export class FramePlayer {
     if (this.watchedVideo !== video) {
       if (this.watchedVideo) this.watchedVideo.cancelVideoFrameCallback?.(this.frameCallback);
       this.watchedVideo = video;
-      this.presented = undefined;
+      this.presented = this.mediaTime = undefined;
       const watch = (_, metadata) => {
         if (this.watchedVideo !== video) return;
         this.presented = metadata.presentedFrames;
+        this.mediaTime = metadata.mediaTime;
         this.frameCallback = video.requestVideoFrameCallback(watch);
       };
       this.frameCallback = video.requestVideoFrameCallback(watch);
     }
     // Until the first callback lands we cannot tell frames apart, so every paint is fresh.
     return this.presented;
-  }
-
-  /** Decode the modulo-seven frame marker, then repair the corner it occupies. */
-  readFrameMarker(video) {
-    const { context: ctx, canvas } = this;
-    const marker = ctx.getImageData(canvas.width - 2, 0, 2, 2).data;
-    let sum = 0;
-    for (let i = 0; i < marker.length; i += 4)
-      sum += marker[i] + marker[i + 1] + marker[i + 2];
-    const phase = Math.round(sum / 12 / 40);
-    const estimate = Math.floor(video.currentTime * 25);
-    const matches = Array.from(
-      { length: 7 },
-      (_, i) => estimate + i - 3,
-    ).filter((n) => n >= 0 && n % 7 === phase);
-    this.videoFrame = matches[0] ?? estimate;
-    repairFrameSyncCorner(ctx, canvas);
   }
 
   keepCleanRegion(left, top, right, bottom) {

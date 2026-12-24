@@ -36,13 +36,17 @@ const MAX_JAW = 0.26;
 const REST_SEAM = 0.03;
 // The narrowest a mouth is drawn, in rig units: what is left between lips that touch.
 const SHUT_GAP = 0.3;
-// Openings are sized in mouth widths, but a smile stretches the width without giving
-// the jaw any more travel, so they are rescaled to the face. With the measured eye
-// span the reference is a mouth this wide relative to it; older data without the eye
-// span falls back to lip thickness, since a smile also thins the lips.
+// Openings are sized in mouth widths, but it is the jaw that opens a mouth, so they are
+// rescaled to how long this person's lower face is: nose base to chin, in mouth widths,
+// against the face the lip table was judged on. Judged by the eyes alone, a man with a wide
+// mouth and a long jaw read as smiling and opened a quarter less; of eight face proportions
+// this one follows the original engine's openings best over 24 characters. Data without face
+// points falls back to the eye span, and older data still to lip thickness (a smile thins it).
+const LOWER_FACE = 1.14;
 const MOUTH_TO_EYES = 0.47;
 const NEUTRAL_THICKNESS = 0.14;
 const OPENING_SCALE = [0.55, 1.15];
+const LOWER_FACE_SCALE = [0.7, 1.2];
 // As in the original engine, the lower incisors fill a large share of the opening
 // (LOWER_TEETH_SHARE of it, from narrow to wide, within these limits in mouth widths); the upper row
 // stays behind the upper lip and the dark mouth lies between them.
@@ -317,6 +321,8 @@ export function repairTrackingJumps(frames, maximumRun = 3) {
 // Render data `face` holds every MediaPipe FaceMesh point; these are the ones used.
 const FACE = {
   jaw: [172, 136, 150, 149, 176, 148, 152, 377, 400, 378, 379, 365, 397],
+  noseBase: 2,
+  chin: 152,
   nose: [2, 164, 167, 393, 97, 326, 98, 327],
   // Corner folds beside the mouth, both sides; split by which side of the midline.
   folds: [216, 206, 207, 205, 436, 426, 427, 425],
@@ -493,7 +499,7 @@ export class CharacterBinding {
       originalGap: Math.max(0.3, innerLocal[3 * SEGMENTS / 4][1] - innerLocal[SEGMENTS / 4][1]),
       bend: (cornerY - seam) / width / Math.max(0.1, cornerSide * cornerSide),
       thickness: innerLocal.map((point, i) => Math.abs(point[1] - outerLocal[i][1])),
-      openingScale: clamp(f.eyeSpan
+      openingScale: this.clipReach() ?? clamp(f.eyeSpan
         // Measured across the characters, a straight ratio still left wide smiling
         // mouths opening more than the original engine, hence the power.
         ? (f.eyeSpan * MOUTH_TO_EYES / width) ** 1.5
@@ -890,6 +896,24 @@ export class CharacterBinding {
       };
     }
     return this.grinOfClip;
+  }
+
+  /**
+   * How far this person's jaw opens the mouth, against its width: one number for the whole
+   * clip, since a nod shortens the measured face and must not shrink the opening with it.
+   * Null when the data carries no face points.
+   */
+  clipReach() {
+    if (this.reachOfClip === undefined) {
+      const lengths = this.asset.frames.filter(({ face }) => face).map(({ face, outer }) => {
+        const [nose, chin] = [FACE.noseBase * 2, FACE.chin * 2];
+        return Math.hypot(face[chin] - face[nose], face[chin + 1] - face[nose + 1])
+          / Math.hypot(outer[20] - outer[0], outer[21] - outer[1]);
+      }).sort((a, b) => a - b);
+      this.reachOfClip = lengths.length
+        ? clamp(lengths[Math.floor(lengths.length / 2)] / LOWER_FACE, ...LOWER_FACE_SCALE) : null;
+    }
+    return this.reachOfClip;
   }
 
   region(frameIndex) {

@@ -1,28 +1,60 @@
-/** Reconstruct the encoded corner from clean left/bottom boundaries. */
-export function reconstructFrameSyncCorner(samples, size) {
-  const stride = size + 1;
-  const result = new Uint8ClampedArray(size * size * 4);
-  const bottomLeft = size * stride * 4;
-  const feather = Math.min(4, Math.max(0, size - 2));
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const target = (y * size + x) * 4;
-    const original = (y * stride + x + 1) * 4;
-    const left = y * stride * 4;
-    const bottom = bottomLeft + (x + 1) * 4;
-    const distance = Math.max(size - 1 - x, y);
-    const blend = feather ? Math.min(1, (size - 1 - distance) / feather) : 1;
-    for (let channel = 0; channel < 4; channel++) {
-      const background = samples[left + channel] + samples[bottom + channel] - samples[bottomLeft + channel];
-      result[target + channel] = Math.round(samples[original + channel] * (1 - blend) + background * blend);
-    }
-  }
-  return result;
+const FRAME_RATE = 25;
+
+/** The frame whose index has this marker phase, nearest the playback position. */
+export function frameFromMarker(phase, seconds) {
+  const estimate = Math.floor(seconds * FRAME_RATE);
+  for (let frame = estimate - 3; frame <= estimate + 3; frame++)
+    if (frame >= 0 && frame % 7 === phase) return frame;
+  return estimate;
 }
-export function repairFrameSyncCorner(context, canvas, read = context.getImageData) {
-  const size = Math.min(16, canvas.width - 1, canvas.height - 1);
+
+/**
+ * Which frame of the clip is on screen, from the timestamp the browser reports for it
+ * (`requestVideoFrameCallback`), or from the marker in the clip's corner where it reports
+ * none. The timestamp is both cheaper and more often right: reading the marker makes the
+ * browser hand the whole frame to the CPU, and video compression often leaves that small
+ * patch unchanged for a frame or more. On a clip with numbered frames the timestamp named
+ * the right one 92 to 97 times in 100, the marker 41 to 78.
+ */
+export function frameOnScreen(video, mediaTime, readMarker) {
+  return mediaTime === undefined
+    ? frameFromMarker(readMarker(video), video.currentTime)
+    : Math.max(0, Math.round(mediaTime * FRAME_RATE));
+}
+
+/** A marker reader with a two-pixel canvas of its own, so the visible one is never read. */
+export function createMarkerReader(canvas = document.createElement("canvas")) {
+  canvas.width = canvas.height = 2;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  return (video) => {
+    context.drawImage(video, video.videoWidth - 2, 0, 2, 2, 0, 0, 2, 2);
+    const { data } = context.getImageData(0, 0, 2, 2);
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
+    return Math.round(sum / 12 / 40);
+  };
+}
+
+const CORNER = 16;
+const STRIPS = 4;
+
+/**
+ * Paint over the marker from the clean pixels beside and below it: the column to its left
+ * drawn across, then the row under it blended in towards the bottom, so neither edge shows.
+ * Drawn from the video, because reading pixels back is what this file exists to avoid.
+ */
+export function coverFrameMarker(context, video, width, height) {
+  const size = Math.min(CORNER, width - 1, height - 1);
   if (size <= 0) return;
-  const samples = read.call(context, canvas.width - size - 1, 0, size + 1, size + 1);
-  const repaired = context.createImageData(size, size);
-  repaired.data.set(reconstructFrameSyncCorner(samples.data, size));
-  context.putImageData(repaired, canvas.width - size, 0);
+  const across = video.videoWidth / width, down = video.videoHeight / height, left = width - size;
+  context.clearRect(left, 0, size, size);
+  context.globalCompositeOperation = "source-over";
+  context.globalAlpha = 1;
+  context.drawImage(video, (left - 1) * across, 0, across, size * down, left, 0, size, size);
+  for (let strip = 0; strip < STRIPS; strip++) {
+    context.globalAlpha = (strip + 0.5) / STRIPS;
+    context.drawImage(video, left * across, size * down, size * across, down,
+      left, strip * size / STRIPS, size, size / STRIPS);
+  }
+  context.globalAlpha = 1;
 }
