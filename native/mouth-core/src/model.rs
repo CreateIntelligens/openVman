@@ -10,6 +10,8 @@ const KERNEL: usize = 3;
 const DILATIONS: [usize; 3] = [1, 2, 4];
 /// How many silent steps the running mean of the input starts from.
 const PRIOR: f64 = 25.0;
+/// Log-mel features stay within about 40 of each other; divided by this they are still far from overflowing.
+const LEAST_DEVIATION: f32 = 1e-6;
 
 const BLOCK_WEIGHTS: usize = HIDDEN * HIDDEN * KERNEL + HIDDEN + HIDDEN * HIDDEN + HIDDEN;
 /// Number of 32-bit floats `Model::new` expects.
@@ -24,7 +26,7 @@ pub const WEIGHTS: usize = 2 * INPUT + 1
 pub enum WeightsError {
     Length(usize),
     NotFinite,
-    /// The input would be divided by zero, which the network hides behind a frozen mouth.
+    /// The input would be divided by next to nothing, which the network hides behind a frozen mouth.
     Deviation,
 }
 
@@ -33,7 +35,7 @@ impl fmt::Display for WeightsError {
         match self {
             Self::Length(n) => write!(f, "expected {WEIGHTS} weights, got {n}"),
             Self::NotFinite => write!(f, "weights hold a value that is not a finite number"),
-            Self::Deviation => write!(f, "a standard deviation is not above zero"),
+            Self::Deviation => write!(f, "a standard deviation is below {LEAST_DEVIATION}"),
         }
     }
 }
@@ -146,7 +148,7 @@ impl Model {
         if !weights.iter().all(|w| w.is_finite()) {
             return Err(WeightsError::NotFinite);
         }
-        if weights[INPUT..2 * INPUT].iter().any(|&d| d < f32::MIN_POSITIVE) {
+        if weights[INPUT..2 * INPUT].iter().any(|&d| d < LEAST_DEVIATION) {
             return Err(WeightsError::Deviation);
         }
         let mut from = Reader(weights);
