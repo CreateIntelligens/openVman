@@ -1,4 +1,4 @@
-"""Language categories and the two-level category limit of the quick Q&A tree.
+"""Language categories and the three-level category limit of the quick Q&A tree.
 
 從 qa_nodes 拆出來：分類樹的讀寫留在 qa_nodes，這裡只放「哪些是語言分類、分類在第幾層」
 的判斷，匯入檢查與建立／搬移分類共用同一套規則。
@@ -19,8 +19,8 @@ LANGUAGE_LABELS: dict[str, str] = {
     "한국어": "ko",
 }
 
-QA_CATEGORY_DEPTH_LIMIT = 2
-QA_CATEGORY_DEPTH_ERROR = "快速回覆最多兩層分類（語言分類不計），放到這裡會超過限制。"
+QA_CATEGORY_DEPTH_LIMIT = 3
+QA_CATEGORY_DEPTH_ERROR = "快速回覆最多三層分類（語言分類不計），放到這裡會超過限制。"
 
 
 def language_label_code(label: str) -> str | None:

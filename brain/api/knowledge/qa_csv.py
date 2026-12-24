@@ -83,6 +83,7 @@ _FIELD_ALIASES: dict[str, list[str]] = {
     "path": ["path", "路徑", "路径", "分類", "分类"],
     "level1": ["level1", "第一層", "第一层"],
     "level2": ["level2", "第二層", "第二层"],
+    "level3": ["level3", "第三層", "第三层"],
 }
 
 _ROW_LANGUAGES: dict[str, str] = {
@@ -472,22 +473,25 @@ def _split_path(raw: str | None) -> list[str]:
     return [part.strip() for part in _PATH_SEPARATORS.split(raw or "") if part.strip()]
 
 
-def qa_csv_row_categories(file_bytes: bytes) -> list[tuple[str, list[str], str, str]]:
-    """Return ``(question, path_parts, level1, level2)`` for every row with a question."""
+_LEVEL_FIELDS = ("level1", "level2", "level3")
+
+
+def _row_levels(row: dict[str, Any]) -> list[str]:
+    """The category columns as filled in, blanks included."""
+    return [(row.get(field) or "").strip() for field in _LEVEL_FIELDS]
+
+
+def qa_csv_row_categories(file_bytes: bytes) -> list[tuple[str, list[str], list[str]]]:
+    """Return ``(question, path_parts, levels)`` for every row with a question; blank levels stay in place."""
     parsed = _parse_csv_rows(file_bytes)
     if parsed is None:
         return []
-    result: list[tuple[str, list[str], str, str]] = []
+    result: list[tuple[str, list[str], list[str]]] = []
     for row in parsed[1]:
         question = (row.get("q") or "").strip()
         if not question:
             continue
-        result.append((
-            question,
-            _split_path(row.get("path")),
-            (row.get("level1") or "").strip(),
-            (row.get("level2") or "").strip(),
-        ))
+        result.append((question, _split_path(row.get("path")), _row_levels(row)))
     return result
 
 
@@ -500,11 +504,9 @@ def qa_csv_row_extras(file_bytes: bytes) -> dict[str, dict[str, Any]]:
     for row in parsed[1]:
         question = (row.get("q") or "").strip()
         if question:
-            level1 = (row.get("level1") or "").strip()
-            level2 = (row.get("level2") or "").strip()
             extras[question] = {
                 "path": _split_path(row.get("path")),
-                "levels": [level for level in (level1, level2) if level],
+                "levels": [level for level in _row_levels(row) if level],
                 "language": (row.get("language") or "").strip(),
             }
     return extras
