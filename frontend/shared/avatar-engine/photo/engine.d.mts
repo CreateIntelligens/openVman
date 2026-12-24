@@ -1,6 +1,7 @@
 import type { AvatarEngine, EngineOptions } from "../index.mjs";
 
-export interface PhotoTuning { opening?: number; rounding?: number; teeth?: number; speed?: number; }
+/** The v2 mouth's settings. lips and relax are accepted and do nothing: they would change the photo itself. */
+export interface PhotoTuning { opening: number; lips: number; rounding: number; relax: number; teeth: number; speed: number; }
 export interface PhotoEngineOptions extends EngineOptions {
   /** Imports three.js; called when the first character is loaded. */
   loadThree: () => Promise<unknown>;
@@ -10,5 +11,5 @@ export interface PhotoEngineOptions extends EngineOptions {
 export class PhotoEngine extends AvatarEngine {
   static create(options: PhotoEngineOptions): Promise<PhotoEngine>;
   loadCharacter(base: string, options?: { signal?: AbortSignal; payload?: Uint8Array }): Promise<void>;
-  setTuning(values: PhotoTuning): Required<PhotoTuning> | PhotoTuning;
+  setTuning(values: Partial<PhotoTuning>): PhotoTuning;
 }

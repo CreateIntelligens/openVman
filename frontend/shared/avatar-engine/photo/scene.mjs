@@ -319,6 +319,7 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
 
   const view = stage();
   let head = null, textures = [];
+  const drop = texture => { texture.dispose(); texture.image?.close?.(); };
   const clear = () => {
     if (!head) return;
     view.scenes.inside.remove(head.inside);
@@ -330,26 +331,30 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       head.around.geometry.dispose();
       head.around.material.dispose();
     }
-    textures.forEach(texture => texture.dispose());
+    textures.forEach(drop);
     head = null;
     textures = [];
   };
   return {
     /** pictures: decoded person, matte, teeth and, for a photo with its own room, ground. */
     show(character, pictures) {
-      clear();
-      const texture = (picture, colour = true) => {
+      const mine = [], texture = (picture, colour = true) => {
         const made = Object.assign(new THREE.Texture(picture), { flipY: false, needsUpdate: true });
         if (colour) made.colorSpace = THREE.SRGBColorSpace;
-        textures.push(made);
+        mine.push(made);
         return made;
       };
       const person = texture(pictures.person), matte = texture(pictures.matte, false), teeth = texture(pictures.teeth);
       const ground = pictures.ground ? texture(pictures.ground) : null, [w, h] = character.size, { uniforms, camera, scenes } = view;
+      let next;
+      try { next = buildHead(character, person, teeth); } catch (error) { mine.forEach(drop); throw error; }
+      // Nothing can fail from here on: only now does the character before leave the picture.
+      clear();
+      textures = mine;
+      head = next;
       view.resize(w, h);
       camera.projectionMatrix.fromArray(projection(character.intrinsics, character.size)).transpose();
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-      head = buildHead(character, person, teeth);
       scenes.inside.add(head.inside);
       scenes.skin.add(head.skin);
       if (head.around) scenes.around.add(head.around);
@@ -358,6 +363,7 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       uniforms.ground.value = ground;
       uniforms.solid.value = ground ? 1 : 0;
       uniforms.box.value.set(...head.box);
+      for (const eye of uniforms.eyes.value) eye.set(0, 0, 0, 0);
       (character.eyes ?? []).forEach(({ x, upper, lower, lash, lid }, e) => {
         uniforms.eyes.value[e].set(...x, lash, lid);
         uniforms.upper.value[e].fromArray(upper);

@@ -13,7 +13,7 @@ const engine = await PhotoEngine.create({
 await engine.loadCharacter("/static/characters/<人物>");
 ```
 
-`loadThree` 必填，載入第一個人物時才呼叫，沒有照片人物的頁面不必下載 three.js（以 r170 測試）。`appendPcm()`、`finishAudio()`、`stop()`、`prepare()`、`dispose()` 與 `AvatarEngine` 相同。`setTuning({ opening, rounding, teeth, speed })` 調整張嘴、嘟嘴、牙齒露出與快慢；`opening` 預設 1.3，其餘 1。
+`loadThree` 必填，載入第一個人物時才呼叫，沒有照片人物的頁面不必下載 three.js（以 r170 測試）。`appendPcm()`、`finishAudio()`、`stop()`、`prepare()`、`dispose()` 與 `AvatarEngine` 相同。`setTuning({ opening, rounding, teeth, speed })` 調整張嘴、嘟嘴、牙齒露出與快慢；`opening` 預設 1.3，其餘 1；超出範圍會收到上下限，不是數字就用預設。v2 的 `lips`、`relax` 收下但沒有作用，因為會改到照片本人的樣子。
 
 畫布只能給 WebGL 用，不能和用 2D 畫的引擎共用同一個 `<canvas>`。畫布像素依頁面上的顯示大小調整，每 0.5 秒檢查一次。
 
@@ -38,7 +38,7 @@ await engine.loadCharacter("/static/characters/<人物>");
 | 嘴唇內側明暗 | uint8 |
 | 圖片：`person`、`matte`、`teeth`，選用 `ground` | JPEG／PNG |
 
-沒有 `ground` 時背景透明。檔頭的 `eyes` 是上下眼瞼的曲線，缺少就不眨眼；`soften` 讓側臉人物減輕指定通道。`data.mjs` 會先核對長度、索引與圖片類型，不符就拒絕載入。
+沒有 `ground` 時背景透明。檔頭的 `eyes` 是上下眼瞼的曲線，缺少就不眨眼；`soften` 讓側臉人物減輕指定通道。`data.mjs` 會先核對長度、索引與圖片類型，不符就拒絕載入，畫面上原本的人物照常運作。
 
 ## 限制
 

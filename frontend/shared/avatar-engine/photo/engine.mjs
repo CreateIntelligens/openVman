@@ -4,7 +4,7 @@
  */
 import { AvatarEngine } from "../index.mjs";
 import { PHOTO_FILENAME, decodePhoto } from "./data.mjs";
-import { PhotoPlayer } from "./player.mjs";
+import { PhotoPlayer, resolvePhotoTuning } from "./player.mjs";
 
 const cancelled = () => new DOMException("播放已取消", "AbortError");
 
@@ -45,9 +45,11 @@ export class PhotoEngine extends AvatarEngine {
       const names = Object.keys(character.pictures);
       const decoded = await Promise.all(names.map(name => createImageBitmap(character.pictures[name], { imageOrientation: "flipY", premultiplyAlpha: "none" })));
       const pictures = Object.fromEntries(names.map((name, i) => [name, decoded[i]])), THREE = await three;
-      check();
-      this.player?.dispose();
-      this.player = new PhotoPlayer(THREE, this.canvas, character, pictures, this.tuning, { keepPicture: this.options.keepPicture });
+      try { check(); } catch (error) { decoded.forEach(picture => picture.close()); throw error; }
+      // Shown on the scene already there. If that fails, the character on screen goes on as before.
+      const before = this.player;
+      this.player = new PhotoPlayer(THREE, this.canvas, character, pictures, this.tuning, { keepPicture: this.options.keepPicture, scene: before?.scene });
+      before?.pause();
       this.player.draw();
       this.player.start();
     } finally {
@@ -57,8 +59,8 @@ export class PhotoEngine extends AvatarEngine {
   }
 
   setTuning(values) {
-    this.tuning = values;
-    this.player?.setTuning(values);
-    return this.player?.tuning ?? values;
+    this.tuning = resolvePhotoTuning(values);
+    this.player?.setTuning(this.tuning);
+    return this.tuning;
   }
 }

@@ -8,8 +8,19 @@ const FADE_SECONDS = 0.07;
 const FIT_EVERY = 0.5;
 const BLINK_SECONDS = 0.09;
 
+// Default, least and most, as the v2 mouth allows them.
+const TUNING = { opening: [1.3, 0.8, 2], lips: [1, 0.7, 1.5], rounding: [1, 0, 2.5], relax: [1, 0, 1], teeth: [1, 0, 1.8], speed: [1, 0.4, 2.5] };
+
+/** A complete, bounded set: what is missing or not a number keeps its default. */
+export function resolvePhotoTuning(values) {
+  return Object.fromEntries(Object.entries(TUNING).map(([name, [initial, least, most]]) => {
+    const value = values?.[name];
+    return [name, Number.isFinite(value) ? Math.max(least, Math.min(most, value)) : initial];
+  }));
+}
+
 export class PhotoPlayer {
-  constructor(THREE, canvas, character, pictures, tuning = {}, options = {}) {
+  constructor(THREE, canvas, character, pictures, tuning, options = {}) {
     this.canvas = canvas;
     this.character = character;
     this.scene = options.scene ?? createScene(THREE, canvas, options);
@@ -26,7 +37,8 @@ export class PhotoPlayer {
     this.running = false;
   }
 
-  setTuning(values = {}) { this.tuning = { opening: 1.3, rounding: 1, teeth: 1, speed: 1, ...values }; }
+  /** Takes the v2 mouth's settings; lips and relax would change the photo itself and do nothing here. */
+  setTuning(values) { this.tuning = resolvePhotoTuning(values); }
 
   /**
    * The model's step on show and the one after it. Each is solved once, in order, as the sound reaches it. Steps are

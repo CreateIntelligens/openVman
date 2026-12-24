@@ -7,6 +7,22 @@ const PICTURES = ["person", "matte", "ground", "teeth"];
 
 const refuse = (why) => { throw new Error(`照片人物資料不符（${why}），請重新產製角色素材`); };
 const whole = (value, most) => Number.isInteger(value) && value >= 0 && value <= most;
+const numbers = (value, count) => Array.isArray(value) && value.length === count && value.every(Number.isFinite);
+const PARTS = ["photo", "mouth", "teeth", "gums", "tongue"];
+
+/** What the picture is drawn from. Checked here, because a character that fails while being shown is too late. */
+function checkShape({ head, skin, intrinsics, groups, teeth, eyes, soften, around, moveScale, flowScale, indices }) {
+  if (!numbers(head, 4) || !numbers(skin, 3) || !Number.isFinite(moveScale) || !Number.isFinite(flowScale)) refuse("臉部位置");
+  if (!Array.isArray(intrinsics) || intrinsics.length !== 3 || !intrinsics.every(row => numbers(row, 3))) refuse("相機");
+  const spans = Object.values(groups ?? {});
+  if (!PARTS.every(name => groups?.[name]?.count > 0)) refuse("網格分組");
+  if (!spans.every(({ start, count }) => whole(start, indices) && whole(count, indices - start) && start % 3 === 0 && count % 3 === 0)) refuse("網格分組");
+  if (!whole(teeth?.rows, 256) || !whole(teeth?.columns, 256) || !numbers(teeth.points, teeth.rows * teeth.columns * 3)) refuse("牙齒");
+  if (around.box !== undefined && !numbers(around.box, 4)) refuse("位移表");
+  if (eyes !== undefined && !(Array.isArray(eyes) && eyes.length === 2 && eyes.every(eye =>
+    numbers(eye?.x, 2) && numbers(eye.upper, 5) && numbers(eye.lower, 5) && Number.isFinite(eye.lash) && Number.isFinite(eye.lid)))) refuse("眼瞼");
+  if (soften !== undefined && !Object.values(soften ?? { none: NaN }).every(v => Number.isFinite(v) && v >= 0 && v <= 1)) refuse("通道比例");
+}
 
 /** Row-major WebGL projection of an OpenCV pinhole camera (points in WebGL camera space). */
 export function projection(k, [width, height], near = 0.01, far = 20) {
@@ -46,6 +62,7 @@ export function unpackPhoto(buffer) {
   if (!Array.isArray(channels) || !channels.length || channels.length > 64) refuse("通道");
   if (!Array.isArray(info.size) || info.size.length !== 2 || !info.size.every(v => whole(v, 8192) && v > 0)) refuse("尺寸");
   if (!around || !whole(around.rows, 512) || !whole(around.columns, 512) || !whole(around.channels, channels.length)) refuse("位移表");
+  checkShape(info);
   let offset = 4 + size;
   const take = (Type, count) => {
     if (offset + count * Type.BYTES_PER_ELEMENT > buffer.byteLength) refuse("長度");

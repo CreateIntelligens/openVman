@@ -4,7 +4,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { CHANNELS } from '../photo/channel-table.mjs';
 import { PHOTO_SCHEMA, decodePhoto } from '../photo/data.mjs';
 import { createMotion } from '../photo/motion.mjs';
-import { PhotoPlayer } from '../photo/player.mjs';
+import { PhotoPlayer, resolvePhotoTuning } from '../photo/player.mjs';
 
 const bytes = (...arrays) => Buffer.concat(arrays.map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)));
 
@@ -12,7 +12,9 @@ const bytes = (...arrays) => Buffer.concat(arrays.map(a => Buffer.from(a.buffer,
 function pack(change = {}, arrays = {}) {
   const pictures = [['person', 'image/jpeg', 3], ['matte', 'image/png', 2], ['teeth', 'image/png', 4]].map(([name, type, size]) => ({ name, type, bytes: size }));
   const info = { schema: PHOTO_SCHEMA, vertices: 3, moving: 1, indices: 3, channels: ['jawOpen'], size: [100, 200],
-    around: { channels: 1, rows: 2, columns: 2 }, moveScale: 0.5, flowScale: 0.25, pictures, ...change };
+    around: { channels: 1, rows: 2, columns: 2 }, moveScale: 0.5, flowScale: 0.25, pictures, head: [0.5, 0.5, 0.3, 0.4], skin: [200, 170, 150],
+    intrinsics: [[500, 0, 50], [0, 500, 100], [0, 0, 1]], teeth: { rows: 1, columns: 1, points: [0, 0, -1] },
+    groups: Object.fromEntries(['photo', 'mouth', 'teeth', 'gums', 'tongue'].map(name => [name, { start: 0, count: 3 }])), ...change };
   let header = JSON.stringify(info);
   header += ' '.repeat((4 - Buffer.byteLength(header) % 4) % 4);
   const { index = [0, 1, 2], moving = [2], positions = Array(9).fill(1) } = arrays;
@@ -42,6 +44,11 @@ for (const [name, file] of [
   ['a missing picture', () => pack({ pictures: [] })],
   ['something else than a picture', () => pack({ pictures: [{ name: 'person', type: 'text/html', bytes: 9 }] })],
   ['an unknown picture', () => pack({ pictures: [{ name: 'script', type: 'image/png', bytes: 9 }] })],
+  ...['head', 'skin', 'intrinsics', 'groups', 'teeth', 'moveScale'].map(name => [`a file without ${name}`, () => pack({ [name]: undefined })]),
+  ['a part that reaches past the triangles', () => pack({ groups: Object.fromEntries(['photo', 'mouth', 'teeth', 'gums', 'tongue'].map(name => [name, { start: 0, count: 6 }])) })],
+  ['a face without a mouth', () => pack({ groups: { photo: { start: 0, count: 3 } } })],
+  ['half an eye', () => pack({ eyes: [{ x: [0, 1] }] })],
+  ['a share above one', () => pack({ soften: { jawOpen: 3 } })],
   ['a header that is not JSON', () => Buffer.concat([bytes(new Uint32Array([8])), Buffer.from('not json')])],
 ]) {
   test(`refuses ${name}`, () => assert.rejects(decodePhoto(new Uint8Array(file())), /照片人物資料不符/));
@@ -111,4 +118,21 @@ test('someone standing still never jumps', () => {
     for (const name of ['turn', 'nod', 'tilt', 'lean', 'breath']) assert.ok(Math.abs(now[name] - before[name]) < 0.01, `${name} at ${i}`);
     before = now;
   }
+});
+
+test('settings stay within what a mouth can do', () => {
+  const wild = resolvePhotoTuning({ opening: 99, teeth: -5, speed: NaN, rounding: '2', other: 1 });
+  assert.deepEqual(wild, { opening: 2, lips: 1, rounding: 1, relax: 1, teeth: 0, speed: 1 });
+  const { made, paint } = player();
+  made.setTuning({ opening: NaN });
+  for (let i = 0; i < 20; i++) { made.setControls([...OPEN], null, 0); paint(); }
+  assert.ok(Object.values(paint()).every(Number.isFinite));
+});
+
+test('a character that cannot be shown leaves the player before it alone', () => {
+  const { made, paint } = player(), scene = made.scene;
+  scene.show = () => { throw new Error('no such picture'); };
+  assert.throws(() => new PhotoPlayer(null, {}, { channels: CHANNELS }, {}, undefined, { scene }), /no such picture/);
+  for (let i = 0; i < 20; i++) { made.setControls([...OPEN], null, 0); paint(); }
+  assert.ok(paint().jawOpen > 0.1);
 });
