@@ -14,6 +14,10 @@
 - **[2026-12-24]** **前台開頁下載量變小**：前台的 JS 與 CSS 在[建 image 時先壓好](frontend/app/Dockerfile)，[nginx](frontend/app/nginx/default.conf) 直接送壓縮檔；之前 `/assets/` 是原樣送出。不收 gzip 的用戶端照舊拿到原檔。
 - **[2026-12-24]** **前端 image 建置不再模擬 arm64**：[admin](frontend/admin/Dockerfile) 與[前台](frontend/app/Dockerfile)的 node 階段固定在原生架構跑，amd64 與 arm64 共用同一份產出；之前 arm64 那份在模擬器裡重建，admin 的 `pnpm build` 要 345 秒（原生 43 秒）。
 
+### Security
+
+- **[2026-12-24]** **有漏洞的套件升級**：[向量服務](brain/embedding/requirements.txt)的 `transformers` 升到 5.25.0（內建 `serve` 可載入任意模型，我們沒有使用），連帶 `sentence-transformers` 6.2.0、`huggingface_hub` 2.8.0；admin 的 `postcss-selector-parser` 用 `pnpm.overrides` 固定到 6.1.6，只在建置時用到。同一批 240 段文字的新舊向量相似度都在 0.99999 以上，檢索前 5 名相同，既有索引不用重做。
+
 ### Fixed
 
 - **[2026-12-24]** **帶著微笑的人物，實驗嘴型說話時不再變成月牙形的開口**：說話時[嘴角先放鬆](frontend/shared/avatar-engine/README.md)，停下來再回到影片的笑容；之前只有露齒笑的人物會這樣。既有人物不用重新產生資料。
