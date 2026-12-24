@@ -13,6 +13,8 @@
 | `frontend/shared/speech` | 無框架的語音核心（ASR、VAD、TTS 串流、音訊處理、偏好儲存），路徑別名 `@shared/speech`，前台與後台共用。 |
 | `frontend/shared/avatar` | 前台與後台共用的角色工具：動作片段播放器與解碼器快取（`motion/`）、畫面同步標記修補（`avatarFrameSyncRepair.ts`）、後台試用交接（`adminHandoff.ts`）。 |
 
+三個專案使用 Vite 8 與 Rolldown。執行 `pnpm build` 時，JavaScript 目標維持 Vite 6 的 ES2020、Chrome 87、Edge 88、Firefox 78、Safari 14。前台的建置指令先跑 `vue-tsc --noEmit`，開發伺服器由 `vite-plugin-checker` 即時檢查。前後台開發環境都透過 `server.ws` 使用 WSS，連接埠沿用瀏覽器網址，前台路徑為 `/@vite/hmr`，後台為 `/admin/`。
+
 前台入口分工：`Root.vue` 負責登入狀態與權限不足畫面；`App.vue` 只做畫面組裝與事件綁定，流程交給各 composable：
 
 | Composable | 職責 |

@@ -1,4 +1,4 @@
-import { inflate } from "pako";
+import { inflate } from "pako/lib/inflate.js"; // 只要解壓縮；從 "pako" 匯入會連壓縮程式一起打包
 
 import {
   installFrameSyncMarkerRepair,
