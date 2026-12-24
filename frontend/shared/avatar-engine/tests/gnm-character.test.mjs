@@ -328,3 +328,34 @@ test('a load cancelled at the last moment changes nothing', () => onPage(async (
   assert.equal(engine.player, video);
   assert.equal(held.size, 0);
 }));
+
+test('whoever was suspended stays still when the next character fails to load, by either way', () => onPage(async () => {
+  const failing = { loadThree: async () => { throw new Error('no three.js'); } };
+  const ways = {
+    gnm: engine => engine.loadGnmCharacter('', { payload: new Uint8Array(pack()) }),
+    v2: engine => engine.loadCharacter('', { payload: new Uint8Array([1]) }),
+  };
+  for (const [name, load] of Object.entries(ways)) {
+    const hidden = bareEngine(failing), shown = bareEngine(failing);
+    for (const engine of [hidden, shown]) engine.player = onScreen();
+    hidden.suspend();
+    // Twice: the first failure must not wake it for the second.
+    for (let i = 0; i < 2; i++) await assert.rejects(load(hidden));
+    await assert.rejects(load(shown));
+    assert.ok(!hidden.player.calls.includes('start'), `${name}: painting while hidden`);
+    assert.equal(shown.player.calls.at(-1), 'start', `${name}: frozen on screen`);
+  }
+}));
+
+test('a character that loads after a suspension is on screen again', () => onPage(async () => {
+  const { THREE } = countingThree();
+  let works = true;
+  const engine = bareEngine({ loadThree: async () => { if (!works) throw new Error('no three.js'); return THREE; } }), load = () => engine.loadGnmCharacter('', { payload: new Uint8Array(pack()) });
+  engine.player = onScreen();
+  engine.suspend();
+  await load();
+  assert.ok(engine.player.running);
+  works = false;
+  await assert.rejects(load());
+  assert.ok(engine.player.running);
+}));

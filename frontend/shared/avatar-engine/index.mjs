@@ -85,6 +85,7 @@ export class AvatarEngine {
     this.state = "ready";
     this.error = null;
     this.disposed = false;
+    this.suspended = false;
     this.speaking = false;
     this.handle = null;
     this.controller = new StreamingPlaybackController({
@@ -179,9 +180,10 @@ export class AvatarEngine {
       // A paused video still holds its decoder.
       this.video.removeAttribute("src");
       this.video.load();
+      this.suspended = false;
       player.start();
     } catch (error) {
-      if (revision === this.loadGeneration && !this.disposed) this.player?.start();
+      if (revision === this.loadGeneration && !this.disposed && !this.suspended) this.player?.start();
       throw error;
     } finally {
       signal?.removeEventListener("abort", cancel);
@@ -194,8 +196,9 @@ export class AvatarEngine {
     return this.player?.scene ? null : this.video;
   }
 
-  /** Stops speaking and painting while something else is on screen. The next character loaded paints again. */
+  /** Stops speaking and painting while something else is on screen. The next character that loads paints again; one that fails does not wake this one. */
   suspend() {
+    this.suspended = true;
     this.stop();
     this.player?.pause();
     this.video.pause();
@@ -264,7 +267,7 @@ export class AvatarEngine {
       player.start();
     } catch (error) {
       // A failed switch keeps the character already on screen alive, not frozen.
-      if (revision === this.loadGeneration && !this.disposed) this.player?.start();
+      if (revision === this.loadGeneration && !this.disposed && !this.suspended) this.player?.start();
       throw error;
     } finally {
       signal?.removeEventListener("abort", cancel);
@@ -279,6 +282,7 @@ export class AvatarEngine {
     [this.canvas.width, this.canvas.height] = data.frameSize;
     this.player = new FramePlayer(this.canvas, this.video, character, this.tuning);
     this.player.videoSource = this.options.videoSource;
+    this.suspended = false;
     this.player.start();
   }
 
