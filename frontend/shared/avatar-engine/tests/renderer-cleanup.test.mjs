@@ -52,7 +52,7 @@ test('render flushes GL work so the 2D copy never picks up an older snapshot', (
   const { g } = graphics();
   const order = [];
   for (const name of ['viewport', 'useProgram', 'disable', 'pixelStorei', 'activeTexture',
-    'uniform1i', 'uniform1f', 'uniform2f', 'uniform4f', 'clearColor', 'clear']) g[name] = () => {};
+    'uniform1i', 'uniform1f', 'uniform2f', 'uniform3f', 'uniform4f', 'clearColor', 'clear']) g[name] = () => {};
   g.getUniformLocation = () => ({});
   g.drawArrays = () => order.push('draw');
   g.drawElements = () => order.push('draw');
