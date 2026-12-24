@@ -496,6 +496,8 @@ async function loadRuntimeScript(src: string): Promise<void> {
     const script = document.createElement("script");
     script.async = true;
     script.dataset.openvmanRuntime = "true";
+    // 播放程式有中文；宿主網頁不是 UTF-8 時，沒指定就會照宿主的編碼讀。
+    script.charset = "utf-8";
     script.src = src;
     script.onload = () => resolve();
     script.onerror = () => reject(new OpenVmanAvatarError(
