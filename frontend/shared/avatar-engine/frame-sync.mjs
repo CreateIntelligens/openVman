@@ -35,7 +35,9 @@ export function createMarkerReader(canvas = document.createElement("canvas")) {
   };
 }
 
-const CORNER = 16;
+// The marker is 4 pixels wide and compression spreads it to 8 at most (24 clips). Covering
+// more replaced clean background, and showed as a square where a pattern crossed it.
+const CORNER = 8;
 const STRIPS = 4;
 
 /**

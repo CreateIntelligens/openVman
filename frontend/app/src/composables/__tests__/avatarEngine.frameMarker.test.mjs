@@ -52,7 +52,7 @@ test('every new video frame has its marked corner painted over, inside the corne
   const f = fixture({ frame: 3 })
   f.player.draw()
   assert.ok(f.patches.length > 0)
-  for (const [x, y, w, h] of f.patches) assert.ok(x >= 48 && x + w <= 64 && y >= 0 && y + h <= 16)
+  for (const [x, y, w, h] of f.patches) assert.ok(x >= 56 && x + w <= 64 && y >= 0 && y + h <= 8)
 })
 
 test('player drawing uses full opacity and restores the host canvas state', () => {

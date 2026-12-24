@@ -54,10 +54,10 @@ function painted(width, height, scale, markerSize) {
 }
 
 test('the marked corner is painted over from its surroundings and nothing else changes', () => {
-  for (const scale of [1, 2]) for (const marker of [4, 8, 12]) {
+  for (const scale of [1, 2]) for (const marker of [4, 8]) {
     const { pixels, ground } = painted(64, 40, scale, marker);
     for (let y = 0; y < 40; y++) for (let x = 0; x < 64; x++) {
-      if (x >= 48 && y < 16) assert.ok(Math.abs(pixels[y][x] - ground(x, y)) <= 20, `${x},${y}: ${pixels[y][x]} vs ${ground(x, y)}`);
+      if (x >= 56 && y < 8) assert.ok(Math.abs(pixels[y][x] - ground(x, y)) <= 10, `${x},${y}: ${pixels[y][x]} vs ${ground(x, y)}`);
       else assert.equal(pixels[y][x], ground(x, y), `${x},${y}`);
     }
   }
