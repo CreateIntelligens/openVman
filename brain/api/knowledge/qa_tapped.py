@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import Any
 
 from knowledge.qa_nodes import _get_nodes_file_path, list_nodes
@@ -50,3 +51,37 @@ def tapped_question(text: str, project_id: str = "default") -> TappedQuestion | 
     except (OSError, ValueError):  # 沒有分類檔或檔案損壞：當成一般問題，不影響回答
         return None
     return cached[1].get(text.strip())
+
+
+def tapped_record(text: str, project_id: str = "default") -> dict[str, Any] | None:
+    """The tapped question's own row, shaped like a search result, or None for any other turn.
+
+    題名很短（「DPI」）或跟別題相近時，語意檢索會查到別題而漏掉它自己；已經知道是哪一題，就直接讀文件。
+    """
+    tapped = tapped_question(text, project_id)
+    if tapped is None or not tapped.source_path:
+        return None
+    from knowledge.chunking import _format_qa_chunk
+    from knowledge.doc_meta import list_disabled_document_paths
+    from knowledge.qa_csv import extract_image_id
+    from knowledge.qa_merged import MergedSaveError, read_question
+
+    if tapped.source_path in list_disabled_document_paths(project_id):
+        return None
+    try:
+        row = read_question(tapped.source_path, tapped.question, project_id)
+    except (MergedSaveError, OSError, ValueError):  # 文件剛被改掉或刪掉：照一般檢索
+        return None
+    title = PurePosixPath(tapped.source_path).stem
+    record = {
+        "text": _format_qa_chunk(title, tapped.question, str(row.get("a") or "").splitlines()),
+        "path": tapped.source_path,
+        "title": title,
+        "chunk_id": f"tapped:{tapped.source_path}:{tapped.question}",
+        "_distance": 0.0,
+    }
+    if image_id := extract_image_id(row.get("img") or ""):
+        record["image_id"] = image_id
+    if url := str(row.get("url") or "").strip():
+        record["url"] = url
+    return record

@@ -612,6 +612,28 @@ def test_taiwanese_category_does_not_count_as_a_level_like_the_admin_ui(
     assert qa_nodes.find_language_category("nan") is None
 
 
+def test_a_tapped_question_brings_its_own_row_whatever_the_search_finds(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    root = _configure_workspace(monkeypatch, tmp_path)
+    qa_nodes = _import("knowledge.qa_nodes")
+    tapped_record = _import("knowledge.qa_tapped").tapped_record
+    source = root / "knowledge" / "qa" / "quick.csv"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("q,a,img,url\nDPI,DPI 是變頻驅動器。,dpi.webp,https://example.com/dpi\n公司簡介,台灣製造。,,\n", encoding="utf-8")
+    qa_nodes.create_node("dig", "數位壓力控制")
+    for question in ("DPI", "公司簡介", "改掉的題目"):
+        qa_nodes.add_qa_entry_to_node("dig", {"question": question, "source_path": "knowledge/qa/quick.csv"})
+
+    record = tapped_record("數位壓力控制 DPI")
+    assert record["text"] == "主題：quick\n問題：DPI\n回答：DPI 是變頻驅動器。"
+    assert (record["path"], record["image_id"], record["url"]) == ("knowledge/qa/quick.csv", "dpi.webp", "https://example.com/dpi")
+    assert not {"image_id", "url"} & set(tapped_record("數位壓力控制 公司簡介"))
+    assert tapped_record("DPI 是什麼") is None
+    assert tapped_record("數位壓力控制 改掉的題目") is None
+
+    _import("knowledge.doc_meta").upsert_document_meta("knowledge/qa/quick.csv", enabled=False)
+    assert tapped_record("數位壓力控制 DPI") is None
+
+
 def test_a_tapped_question_is_told_from_its_category_and_wording(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     _configure_workspace(monkeypatch, tmp_path)
     qa_nodes = _import("knowledge.qa_nodes")
