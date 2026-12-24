@@ -411,6 +411,7 @@ async def patch_project_features_route(
         memory_enabled=payload.memory_enabled,
         graph_enabled=payload.graph_enabled,
         no_answer_judge_enabled=payload.no_answer_judge_enabled,
+        links_only_when_specific=payload.links_only_when_specific,
     ))
 
 

@@ -26,6 +26,8 @@ _FEATURE_FIELDS = ("memory_enabled", "graph_enabled")
 # 有引用時再問一次「回覆是不是在說查不到」。整合方靠它決定要不要播拒答句，所以跟上面兩項
 # 相反：只有明確寫 false 才關，缺欄位、檔案損壞或值不對都照舊判斷。
 _NO_ANSWER_JUDGE = "no_answer_judge_enabled"
+# 只有問到特定項目才附連結；預設關，明確寫 true 才開，其他專案照舊每題都附。
+_SPECIFIC_LINKS = "links_only_when_specific"
 
 
 def _path(project_id: str) -> Path:
@@ -54,6 +56,7 @@ def _normalize_settings(raw: dict[str, Any] | None) -> dict[str, Any]:
         # 舊專案缺欄位時沿用開啟，讀不到有效設定或明寫非布林值時關閉。
         **{field: raw is not None and values.get(field, True) is True for field in _FEATURE_FIELDS},
         _NO_ANSWER_JUDGE: values.get(_NO_ANSWER_JUDGE) is not False,
+        _SPECIFIC_LINKS: values.get(_SPECIFIC_LINKS) is True,
     }
 
 
@@ -114,9 +117,10 @@ def save_project_features(
     memory_enabled: bool | None = None,
     graph_enabled: bool | None = None,
     no_answer_judge_enabled: bool | None = None,
+    links_only_when_specific: bool | None = None,
 ) -> dict[str, Any]:
-    fields = (*_FEATURE_FIELDS, _NO_ANSWER_JUDGE)
-    values = (memory_enabled, graph_enabled, no_answer_judge_enabled)
+    fields = (*_FEATURE_FIELDS, _NO_ANSWER_JUDGE, _SPECIFIC_LINKS)
+    values = (memory_enabled, graph_enabled, no_answer_judge_enabled, links_only_when_specific)
     return _update_settings(project_id, {
         field: value for field, value in zip(fields, values) if value is not None
     })
@@ -128,6 +132,10 @@ def memory_enabled(project_id: str = "default") -> bool:
 
 def no_answer_judge_enabled(project_id: str = "default") -> bool:
     return load_kb_settings(project_id)[_NO_ANSWER_JUDGE]
+
+
+def links_only_when_specific(project_id: str = "default") -> bool:
+    return load_kb_settings(project_id)[_SPECIFIC_LINKS]
 
 
 def reply_seconds(project_id: str = "default") -> int:
