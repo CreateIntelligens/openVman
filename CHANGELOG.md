@@ -8,6 +8,7 @@
 - **[2026-12-24]** **照片人物引擎（尚未啟用）**：[`PhotoEngine`](frontend/shared/avatar-engine/photo/README.md) 讓一張正面照片做成的人物開口說話，沿用實驗嘴型引擎的聲音播放與嘴型模型，不需要影片。前台、SDK、後台與素材產製都還沒接上，現有人物不受影響。
 - **[2026-12-24]** **產生實驗嘴型資料時會提醒素材問題**：[`python -m pipeline.video_lips`](avatar-pipeline/README.md) 的輸出多了 `warnings`，指出嘴巴太小、臉側向一邊、整段露齒，或有時露齒有時閉嘴。只提醒，不擋下產生。
 - **[2026-12-24]** **實驗嘴型引擎已使用 [Rust 核心](native/mouth-core/README.md)**。網頁將聲音直接交給 WebAssembly 計算特徵與嘴型，超過一秒的音訊會自動分批。瀏覽器不支援 WebAssembly SIMD 時，前台與 SDK 會退回原版引擎。手機尚未實測。
+- **[2026-12-24]** **專案可以關掉「檢查回答是否查無資料」**：後台[回答功能](brain/README.md)多一個開關，關掉後每題少等約 0.2 秒，`no_answer` 只看知識庫有沒有命中。預設開啟，既有專案與新專案的行為都不變。
 
 ### Changed
 

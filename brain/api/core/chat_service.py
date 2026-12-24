@@ -36,7 +36,7 @@ from core.turn_decisions import (
 from core.reference_media import ReplyMediaChoice, choose_reference_media, earlier_pictures
 from core.turn_reads import vendor_turn_decision, without_disabled_recall
 from infra.learnings import record_error_event
-from knowledge.kb_settings import memory_enabled
+from knowledge.kb_settings import memory_enabled, no_answer_judge_enabled
 from knowledge.qa_images import qa_image_kind
 from memory.memory import (
     append_session_message_with_id,
@@ -386,7 +386,7 @@ def answer_source_fields(
 
     只看 search_knowledge 的引用：網路、記憶的引用不是知識庫命中。整合方拿
     ``no_answer`` 決定要不要把回答換成固定的拒答句。有引用時再問決策鏈回覆是否
-    其實在說查不到；判斷不了就只看引用。
+    其實在說查不到；判斷不了，或專案關掉這一問（每輪省約 0.2 秒）時就只看引用。
     """
     knowledge_steps = [
         step for step in tool_steps
@@ -404,7 +404,10 @@ def answer_source_fields(
         ) else "knowledge"
     searched = bool(knowledge_steps)
     no_answer = searched and not uris
-    if searched and uris and _reply_says_no_answer(question, reply):
+    if (
+        searched and uris and no_answer_judge_enabled(project_id)
+        and _reply_says_no_answer(question, reply)
+    ):
         no_answer = True
     return {
         "answer_source": source,
