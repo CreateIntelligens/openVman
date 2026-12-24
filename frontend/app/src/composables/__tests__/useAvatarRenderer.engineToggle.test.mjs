@@ -139,17 +139,19 @@ test("switching back hands the screen to the original video again", async () => 
   assert.equal(renderer.activeEngine.value, "original");
 });
 
-test("a character the engine cannot load is shown by the original runtime", async (t) => {
-  t.mock.method(console, "warn", () => {});
-  const { renderer, original, engine, originalVideo } = setup({ hero: "experimental" });
-  engine.loadCharacter = async () => { throw new Error("Refused to create a worker"); };
-  await renderer.loadCharacter("hero", undefined, "p1", {});
-  assert.equal(renderer.activeEngine.value, "original");
-  assert.deepEqual(original.calls.at(-1), ["load", "hero"]);
-  assert.deepEqual(engine.calls, [["suspend"]]);
-  assert.equal(activeAvatarVideo(), originalVideo);
-  assert.equal(renderer.engineAudio(), null, "replies are heard through the original again");
-});
+for (const reason of ["Refused to create a worker", "Init error: This browser does not support WebAssembly SIMD"]) {
+  test(`the original runtime takes over after ${reason}`, async (t) => {
+    t.mock.method(console, "warn", () => {});
+    const { renderer, original, engine, originalVideo } = setup({ hero: "experimental" });
+    engine.loadCharacter = async () => { throw new Error(reason); };
+    await renderer.loadCharacter("hero", undefined, "p1", {});
+    assert.equal(renderer.activeEngine.value, "original");
+    assert.deepEqual(original.calls.at(-1), ["load", "hero"]);
+    assert.deepEqual(engine.calls, [["suspend"]]);
+    assert.equal(activeAvatarVideo(), originalVideo);
+    assert.equal(renderer.engineAudio(), null, "replies are heard through the original again");
+  });
+}
 
 test("motion-profile characters always use the original runtime", async () => {
   const { renderer, engine } = setup({ "hciot-motion": "experimental" });

@@ -19,7 +19,7 @@ test('the shipped mouth model reproduces the reference outputs from a fresh stat
   for (const { x, y } of fixture.runs[0]) {
     input.set(x);
     m.step();
-    y.forEach((value, i) => assert.ok(Math.abs(output[i] - value) < 1e-3, `output ${i}: ${output[i]} vs ${value}`));
+    y.forEach((value, i) => assert.ok(Math.abs(output[i] - value) < 1e-4, `output ${i}: ${output[i]} vs ${value}`));
   }
 });
 
@@ -30,7 +30,7 @@ test('init restores the weights once, however often it is called', async () => {
   m.reset();
   input.set(fixture.runs[0][0].x);
   m.step();
-  assert.ok(Math.abs(output[0] - fixture.runs[0][0].y[0]) < 1e-3, 'a second init must not scramble the weights again');
+  assert.ok(Math.abs(output[0] - fixture.runs[0][0].y[0]) < 1e-4, 'a second init must not scramble the weights again');
 });
 
 test('no plaintext ONNX model ships with the engine', async () => {

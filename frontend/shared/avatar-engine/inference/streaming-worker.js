@@ -1,41 +1,17 @@
-/**
- * streaming-worker.js
- *
- * Dedicated Web Worker for streaming feature extraction & mouth-model inference.
- * - Single worker path; avoids holding an idle model on the main thread.
- * - Extracts 80-dim log-mel features incrementally via StreamingFbank.
- * - Executes mouth-model.wasm 40ms recurrent inference steps as pairs of 20ms features.
- *   The module carries its own weights, encrypted, restores them in its memory and keeps
- *   the recurrent state itself; each output belongs to the sound three steps earlier.
- * - Enforces monotonic generation isolation and strict FIFO pump:
- *   - Drops any processing or output from stale generations.
- *   - Guarantees chunk order is never inverted when generations switch during in-flight inference.
- *   - Bounded queues to prevent unbounded memory growth.
- */
-
-/* global importScripts, self */
+// Rust owns the incremental log-mel features and recurrent state. Each 40 ms
+// output belongs to the sound three steps earlier.
+/* global self */
 
 const assetBase = self.AVATAR_ENGINE_BASE || self.location?.href?.replace(/[^/]*$/, '') || './';
 
-if (typeof importScripts === 'function') {
-  try {
-    importScripts(assetBase + 'streaming-fbank.js');
-  } catch (e) {
-    // In mock/test environments scripts may be injected via context
-  }
-}
-
 const SPEAKING = 6; // bsVec slot that tells speech with shut lips from the controller's all-zero stop
-const MEL_BINS = 80;
+const COEFFICIENTS = 6;
 const MAX_PCM_CAPACITY = 2000; // Hard safety boundary
 const MAX_UNCONSUMED_PCM_SAMPLES = 160000; // 10.0s bounded capacity limit (160k samples at 16kHz)
 let totalQueuedPcmSamples = 0;
 
 let model = null;
 let activeGeneration = -1;
-let activeUtteranceId = null;
-let fbank = typeof self !== 'undefined' && self.StreamingFbank ? new self.StreamingFbank() : null;
-let featureQueue = [];
 let currentStep = 0;
 let nextExpectedSequence = 0;
 let isPumpRunning = false;
@@ -43,26 +19,31 @@ let isDraining = false;
 const pcmQueue = []; // FIFO of { generation, sequence, pcm }
 
 async function initSession(modelPath) {
-  if (!fbank && typeof self !== 'undefined' && self.StreamingFbank) {
-    fbank = new self.StreamingFbank();
-  }
-  if (!fbank) throw new Error('Feature extractor unavailable');
   if (model) return 0;
+  // Minimal module with (drop (i8x16.splat (i32.const 0))). Probe separately
+  // so corrupt model downloads are not reported as unsupported browsers.
+  const simd = Uint8Array.of(
+    0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 96, 0, 0, 3, 2, 1, 0,
+    10, 9, 1, 7, 0, 65, 0, 253, 15, 26, 11,
+  );
+  if (!globalThis.WebAssembly?.validate?.(simd)) {
+    throw new Error('This browser does not support WebAssembly SIMD, required by the experimental mouth engine.');
+  }
   const started = performance.now();
-  const response = await fetch(modelPath || assetBase + '../models/mouth-model.wasm');
+  // The model may be cached for a day, while this worker is always current: ask whether it still matches.
+  const response = await fetch(modelPath || assetBase + '../models/mouth-model.wasm', { cache: 'no-cache' });
   if (!response.ok) throw new Error(`Mouth model unavailable: HTTP ${response.status}`);
   const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
     env: { abort() { throw new Error('Mouth model aborted'); } },
   });
   const exports = instance.exports;
+  for (const name of ['init', 'reset', 'append', 'pcmCapacity', 'pcmPtr', 'stepsPtr']) {
+    if (typeof exports[name] !== 'function') throw new Error('Mouth model missing ' + name);
+  }
   exports.init();
-  const view = (pointer, length) => new Float32Array(exports.memory.buffer, pointer, length);
-  model = {
-    step: exports.step,
-    reset: exports.reset,
-    input: view(exports.inputPtr(), 160),
-    output: view(exports.outputPtr(), 6),
-  };
+  const capacity = exports.pcmCapacity();
+  if (!Number.isInteger(capacity) || capacity <= 0) throw new Error('Invalid mouth model PCM capacity');
+  model = { ...exports, capacity };
   return performance.now() - started;
 }
 
@@ -75,16 +56,8 @@ function discardPcm(item) {
   totalQueuedPcmSamples = Math.max(0, totalQueuedPcmSamples - pcmLength(item.pcm));
 }
 
-function resetUtteranceState(generation, utteranceId) {
+function resetUtteranceState(generation) {
   activeGeneration = generation;
-  activeUtteranceId = utteranceId;
-  if (!fbank && typeof self !== 'undefined' && self.StreamingFbank) {
-    fbank = new self.StreamingFbank();
-  }
-  if (fbank) {
-    fbank.reset();
-  }
-  featureQueue = [];
   model?.reset();
   currentStep = 0;
   nextExpectedSequence = 0;
@@ -97,159 +70,58 @@ function resetUtteranceState(generation, utteranceId) {
   }
 }
 
-function finiteCopy(view, name) {
-  if (!view.every(Number.isFinite)) throw new Error(`Invalid mouth model output ${name}`);
-  return new Float32Array(view);
-}
-
-/** One recurrent step. The state lives in the model and starts afresh with every utterance. */
-function runStep(pair) {
-  model.input.set(pair);
-  model.step();
-  return { coefficients: finiteCopy(model.output, 'pose') };
-}
-
-async function pump() {
-  if (isPumpRunning) return;
-  isPumpRunning = true;
-
-  try {
-    while (true) {
-      const gen = activeGeneration;
-      if (gen < 0) {
-        // No active generation
-        break;
-      }
-
-      // Step 1: Ingest pending PCM for the active generation
-      while (pcmQueue.length > 0) {
-        const item = pcmQueue.shift();
-        if (item.generation !== activeGeneration) {
-          discardPcm(item);
-          continue;
-        }
-
-        if (item.sequence !== nextExpectedSequence) {
-          if (typeof self !== 'undefined' && self.postMessage) {
-            self.postMessage({
-              type: 'WARN',
-              generation: activeGeneration,
-              message: `Sequence mismatch in worker: expected ${nextExpectedSequence}, got ${item.sequence}`,
-            });
-          }
-        }
-        nextExpectedSequence = item.sequence + 1;
-
-        const int16 = item.pcm instanceof Int16Array ? item.pcm : new Int16Array(item.pcm.buffer || item.pcm);
-        totalQueuedPcmSamples = Math.max(0, totalQueuedPcmSamples - int16.length);
-        if (fbank) {
-          const newFrames = fbank.append(int16);
-          for (let i = 0; i < newFrames.length; i += 1) {
-            featureQueue.push(newFrames[i]);
-          }
-        }
-
-        // If we accumulated enough features for at least one inference step, run it
-        if (featureQueue.length >= 2) {
-          break;
-        }
-      }
-
-      // If active generation changed or was invalidated, loop back
-      if (activeGeneration !== gen || activeGeneration < 0) {
+function appendPcm(pcm, generation) {
+  for (let offset = 0; offset < pcm.length && generation === activeGeneration; offset += model.capacity) {
+    const batch = pcm.subarray(offset, offset + model.capacity);
+    const start = performance.now();
+    new Int16Array(model.memory.buffer, model.pcmPtr(), batch.length).set(batch);
+    const count = model.append(batch.length);
+    if (!count) continue;
+    const inferDurationMs = (performance.now() - start) / count;
+    const steps = new Float32Array(model.memory.buffer, model.stepsPtr(), count * COEFFICIENTS);
+    for (let i = 0; i < count && generation === activeGeneration; i++) {
+      const stepIndex = currentStep++;
+      const coefficients = Array.from(steps.subarray(i * COEFFICIENTS, (i + 1) * COEFFICIENTS));
+      if (!coefficients.every(Number.isFinite)) {
+        self.postMessage({ type: 'ERROR', generation, error: 'Invalid mouth model output pose' });
         continue;
       }
-
-      // Step 2: Run recurrent inference if at least 2 features are available
-      if (featureQueue.length >= 2) {
-        const targetGen = activeGeneration;
-        const f0 = featureQueue.shift();
-        const f1 = featureQueue.shift();
-        const pair = new Float32Array(160);
-        pair.set(f0);
-        pair.set(f1, MEL_BINS);
-
-        const stepIndex = currentStep;
-        currentStep += 1;
-
-        const inferStart = performance.now();
-        let outputs;
-        try {
-          outputs = runStep(pair);
-        } catch (inferErr) {
-          // Strictly attribute inference error to targetGen (the generation that executed)
-          if (typeof self !== 'undefined' && self.postMessage) {
-            self.postMessage({
-              type: 'ERROR',
-              generation: targetGen,
-              error: inferErr.message || String(inferErr),
-            });
-          }
-          continue;
-        }
-        const inferDuration = performance.now() - inferStart;
-
-        // CRITICAL CHECK: Did generation change or cancel during await?
-        if (activeGeneration !== targetGen) {
-          // Discard output: it belongs to sound that is no longer wanted.
-          continue; // Loop back: pump will now cleanly process the new generation!
-        }
-
-        const { coefficients } = outputs;
-
-        const bsVec = new Float32Array(12);
-        bsVec.set(coefficients);
-        bsVec[SPEAKING] = 1;
-
-        if (typeof self !== 'undefined' && self.postMessage) {
-          self.postMessage({
-            type: 'BS_FRAME',
-            generation: targetGen,
-            stepIndex,
-            bsVec: Array.from(bsVec),
-            coefficients: Array.from(coefficients),
-            inferDurationMs: inferDuration,
-          });
-        }
-
-        // Continue loop to process further features or PCM
-        continue;
-      }
-
-      // Step 3: Check if there is still unconsumed PCM for active generation
-      if (pcmQueue.length > 0 && pcmQueue[0].generation === activeGeneration) {
-        continue;
-      }
-
-      // Step 4: If stream is draining and all features and PCM are drained, emit STREAM_DRAINED
-      if (isDraining && pcmQueue.length === 0 && featureQueue.length < 2) {
-        if (typeof self !== 'undefined' && self.postMessage) {
-          self.postMessage({
-            type: 'STREAM_DRAINED',
-            generation: activeGeneration,
-            totalSteps: currentStep,
-          });
-        }
-        isDraining = false;
-      }
-
-      break;
+      const bsVec = new Array(12).fill(0);
+      bsVec.splice(0, COEFFICIENTS, ...coefficients);
+      bsVec[SPEAKING] = 1;
+      self.postMessage({ type: 'BS_FRAME', generation, stepIndex, bsVec, coefficients, inferDurationMs });
     }
-  } catch (err) {
-    if (activeGeneration >= 0 && typeof self !== 'undefined' && self.postMessage) {
-      self.postMessage({
-        type: 'ERROR',
-        generation: activeGeneration,
-        error: err.message || String(err),
-      });
+  }
+}
+
+function pump() {
+  if (isPumpRunning || activeGeneration < 0) return;
+  isPumpRunning = true;
+  try {
+    while (pcmQueue.length) {
+      const item = pcmQueue.shift();
+      discardPcm(item);
+      const { generation, sequence, pcm } = item;
+      if (generation !== activeGeneration) continue;
+      if (sequence !== nextExpectedSequence) {
+        self.postMessage({
+          type: 'WARN', generation,
+          message: `Sequence mismatch in worker: expected ${nextExpectedSequence}, got ${sequence}`,
+        });
+      }
+      nextExpectedSequence = sequence + 1;
+      try {
+        appendPcm(pcm instanceof Int16Array ? pcm : new Int16Array(pcm.buffer || pcm), generation);
+      } catch (err) {
+        self.postMessage({ type: 'ERROR', generation, error: err.message || String(err) });
+      }
+    }
+    if (isDraining) {
+      isDraining = false;
+      self.postMessage({ type: 'STREAM_DRAINED', generation: activeGeneration, totalSteps: currentStep });
     }
   } finally {
     isPumpRunning = false;
-  }
-
-  // Re-check if new work arrived while in finally
-  if (activeGeneration >= 0 && (pcmQueue.length > 0 || (isDraining && featureQueue.length < 2))) {
-    pump();
   }
 }
 
@@ -271,7 +143,7 @@ if (typeof self !== 'undefined') {
 
       case 'BEGIN_STREAM': {
         const { generation, utteranceId } = data;
-        resetUtteranceState(generation, utteranceId);
+        resetUtteranceState(generation);
         self.postMessage({ type: 'STREAM_BEGUN', generation, utteranceId });
         pump();
         break;
@@ -315,7 +187,6 @@ if (typeof self !== 'undefined') {
           activeGeneration = -1;
           pcmQueue.length = 0;
           totalQueuedPcmSamples = 0;
-          featureQueue.length = 0;
           isDraining = false;
           self.postMessage({ type: 'STREAM_STOPPED', generation });
         }
@@ -326,7 +197,6 @@ if (typeof self !== 'undefined') {
         activeGeneration = -1;
         pcmQueue.length = 0;
         totalQueuedPcmSamples = 0;
-        featureQueue.length = 0;
         currentStep = 0;
         isDraining = false;
         break;

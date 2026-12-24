@@ -11,7 +11,7 @@
 | iOS ARM64 | aarch64-apple-ios | staticlib | libmouth_core.a |
 | Android ARM64（供 JNI 連結） | aarch64-linux-android | staticlib | libmouth_core.a |
 
-網頁版另外用一個不公開的外層包裝編成 WebAssembly，帶加密權重，匯出介面與現有的 `mouth-model.wasm` 相同；這個目錄單獨編成 wasm 沒有配置記憶體的介面，不能直接用。
+網頁的[實驗嘴型引擎](../../frontend/shared/avatar-engine/README.md) 已使用這份 Rust 核心。Worker 直接將 PCM 交給 `mouth-model.wasm` 的 `append(n)`，由模組完成聲音特徵與嘴型推論。網頁版需要 WebAssembly SIMD，外層包裝提供輸入輸出緩衝區與加密權重。包裝程式未公開，單獨編譯這個目錄無法產生可直接替換的網頁模組。
 
 手機的函式庫只驗證過交叉編譯，沒有在實機或模擬器執行。Android 還要用 NDK 連結成 `.so` 並加上 JNI；上架 Google Play 需要 16 KB 分頁的連結設定。
 
