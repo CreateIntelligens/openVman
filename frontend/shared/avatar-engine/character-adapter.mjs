@@ -3,6 +3,8 @@
  * landmarks; topology, masks, displacement fields and dental shading are generated
  * here. No extracted runtime mesh, template, morph table or atlas is read.
  */
+import { DEFAULT_TUNING } from './tuning.mjs';
+
 const SIZE = 180;
 const SEGMENTS = 80;
 const HALF = SEGMENTS / 2;
@@ -127,18 +129,17 @@ const DECODE = Object.freeze({
 });
 const GAP_SHARE = 0.8;
 // People rated the model's own openings a little small. Only a mouth already open is opened
-// further: scaling everything also parted the lips on m, b and p.
-const OPENING_GAIN = 1.3;
+// further (`opening` in tuning.mjs, 1.3): scaling everything also parted the lips on m, b and p.
 const OPENING_GAIN_FROM = [0.02, 0.07];
 
 /** Signed anatomy for one latent vector, in mouth widths (round is -1..1 after gain). */
-export function decodeMouthPose(coefficients) {
+export function decodeMouthPose(coefficients, { opening } = DEFAULT_TUNING) {
   const channel = (gains, latent) => gains.reduce((sum, gain, k) => sum + gain * latent[k], 0);
   // speaking: 1 in speech, 0 at the all-zero stop sentinel; eased like the rest.
   const speaking = smooth(coefficients[SPEAKING] ?? 0);
   const raw = Array.from({ length: 6 }, (_, k) => coefficients[k]);
   const [from, to] = OPENING_GAIN_FROM;
-  const gain = 1 + (OPENING_GAIN - 1) * smooth((channel(DECODE.open, raw) - from) / (to - from));
+  const gain = 1 + (opening - 1) * smooth((channel(DECODE.open, raw) - from) / (to - from));
   const latent = raw.map(value => value * gain);
   const gap = GAP_SHARE * channel(DECODE.open, latent), jaw = channel(DECODE.jaw, latent);
   return { gap, jaw, round: channel(DECODE.round, latent), dentalGap: gap, dentalJaw: jaw, speaking, latent };
@@ -372,7 +373,8 @@ export function smoothTracking(frames) {
 
 /** Authored anatomical fields driven by the decoded signed pose. */
 export class CharacterBinding {
-  constructor(asset) {
+  constructor(asset, tuning = DEFAULT_TUNING) {
+    this.tuning = tuning;
     if (asset.profile !== 'openvman.procedural-mouth.v1' || !asset.frames?.length)
       throw new Error('Video-derived character frames required');
     this.asset = asset;
@@ -525,8 +527,8 @@ export class CharacterBinding {
       || coefficients.length < 6 || !Array.from(coefficients).every(Number.isFinite))
       throw new Error('Invalid mouth controls or frame');
     const rest = this.restFrame(frameIndex);
-    const { width, ex, ey } = rest;
-    const controls = pose || decodeMouthPose(coefficients);
+    const { width, ex, ey } = rest, { tuning } = this;
+    const controls = pose || decodeMouthPose(coefficients, tuning);
     const zero = Array.from(coefficients).every(value => value === 0);
     // Easing approaches zero but never reaches it; stop once the motion is invisible.
     const settled = Math.abs(controls.gap) + Math.abs(controls.jaw) + Math.abs(controls.round)
@@ -548,7 +550,8 @@ export class CharacterBinding {
     const speaking = restOpen * talking;
     // A grin speaking from its neutral mouth lets its corners work as the original's do:
     // held still and pinched to a slit they looked glued shut while the middle opened.
-    const loosen = this.clipGrin().weight * talking;
+    const relaxed = this.clipGrin().weight * talking * tuning.relax;
+    const loosen = relaxed;
     const cornerHold = CORNER_HOLD * (1 - GRIN_CORNER_LOOSEN * loosen);
     const cornerTaper = CORNER_TAPER * (1 - GRIN_CORNER_LOOSEN * loosen);
     // A smile's smaller opening scale holds while it is kept; shut and opened afresh
@@ -562,7 +565,7 @@ export class CharacterBinding {
     // upper lip barely moves, and the corners drop and draw in a little.
     // Speech stays within about 32 latent units of rest (a wide 'ai' is about 30);
     // beyond that the reach eases off so a stray model output cannot fold the lips.
-    const decoded = controls.latent ?? decodeMouthPose(coefficients).latent;
+    const decoded = controls.latent ?? decodeMouthPose(coefficients, tuning).latent;
     const reachOut = Math.hypot(...decoded);
     const tame = reachOut > LATENT_REACH ? (LATENT_REACH + soft(reachOut - LATENT_REACH, 4)) / reachOut : 1;
     const latent = decoded.map(value => value * tame);
@@ -590,7 +593,9 @@ export class CharacterBinding {
       // jaw turned a smile's corners down and folded the thin lip beside them.
       const cornerY = ((own[1] + other[1]) / 2 - own[1]) * s2 * s2 - cornerHold * s2 * s2 * (own[1] + other[1]) / 2;
       // Model outputs far outside speech must not drag the mesh off the face.
-      return [soft((x + cornerX) * scale, 0.12), soft((y + cornerY) * scale, 0.32)];
+      // Only drawing in is rounding; a spread mouth (i, e) is left as it is.
+      const inward = (x + cornerX) * side < 0 ? tuning.rounding : 1;
+      return [soft((x + cornerX) * inward * scale, 0.12), soft((y + cornerY) * scale, 0.32)];
     };
     const open = Math.max(0, field('lower', 0)[1] - field('upper', 0)[1]);
     // Pauses in speech are shut, as the original's rest is; the video's own slight
@@ -631,7 +636,7 @@ export class CharacterBinding {
       // A grin's neutral mouth narrows from the middle out, an almond like the
       // original's: holding full height to the taper above left it square, its upper
       // edge humped either side of the middle into an 'm'.
-      const almond = this.clipGrin().weight * talking * GRIN_ALMOND;
+      const almond = relaxed * GRIN_ALMOND;
       for (let i = 1; i < HALF; i++) {
         const lower = SEGMENTS - i, side = Math.abs(sideOf(rest.innerLocal[i][0]));
         const parting = innerShift[lower * 2 + 1] - innerShift[i * 2 + 1];
@@ -717,7 +722,7 @@ export class CharacterBinding {
         const thickness = rest.thickness[i] + Math.max(0, rounded - rest.thickness[i]) * GRIN_ROUNDING * speaking
           + Math.abs(sealShift[i]) * (1 - SEAL_OUTER_FOLLOW) * SEAL_STRETCH_KEPT;
         const kept = clamp(upper ? innerY - outerY : outerY - innerY,
-          thickness * LIP_THICKNESS_KEPT[0], thickness * LIP_THICKNESS_KEPT[1]);
+          thickness * LIP_THICKNESS_KEPT[0], thickness * LIP_THICKNESS_KEPT[1]) * (1 + (tuning.lips - 1) * talking);
         outerShift[i * 2 + 1] = (upper ? innerY - kept : innerY + kept) - rest.outerLocal[i][1];
       }
       // That limit follows each lip's own outer edge; when both outer edges close in hard
@@ -752,7 +757,7 @@ export class CharacterBinding {
     // A grin speaks from a neutral mouth of our own: the mouth and the skin around it
     // draw in and its raised corners come down, by one smooth field over the whole
     // patch, so lips and cheek move together.
-    const grin = this.clipGrin(), settle = neutral ? 0 : grin.weight * talking;
+    const grin = this.clipGrin(), settle = neutral ? 0 : relaxed;
     const neutralShift = (x, y, reach) => {
       if (!(settle > 0) || !(reach > 0)) return [0, 0];
       const along = clamp((x - midline) / (width / 2), -1.5, 1.5);
@@ -841,7 +846,7 @@ export class CharacterBinding {
     // below the lip, as people's do when they talk.
     // The row hangs from the skull, eased like the rest of the teeth: tied to the lip it
     // slid with every syllable.
-    const upperShowing = UPPER_TEETH_SHOWING
+    const upperShowing = tuning.teeth * UPPER_TEETH_SHOWING
       * smooth(((controls.dentalGap ?? controls.gap) - UPPER_TEETH_FROM) / 0.1);
     const upperEdge = Math.min(skullEdge, upperLipEdge) + upperShowing;
     // A narrow opening is nearly all lower teeth; a wide one shows the mouth above them.
@@ -863,7 +868,7 @@ export class CharacterBinding {
         // A wide opening shows a full row; a narrow one keeps interior above it.
         // Rows meet where the skull holds the upper row, so a lifted edge leaves them apart.
         lowerEdge: Math.max(skullEdge + 0.01, lowerLipEdge - Math.max(
-          clamp(teethShare * (lowerLipEdge - upperLipEdge), LOWER_TEETH_SHOWING[0], LOWER_TEETH_SHOWING[1]),
+          tuning.teeth * clamp(teethShare * (lowerLipEdge - upperLipEdge), LOWER_TEETH_SHOWING[0], LOWER_TEETH_SHOWING[1]),
           (rest.innerLocal[3 * SEGMENTS / 4][1] - rest.seam) / width * (1 - speaking))),
         bend: rest.bend, tilt: rest.tilt,
         // How far a mouth resting open is held shut, for the crease where its lips meet.

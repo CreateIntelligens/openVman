@@ -9,7 +9,7 @@ const target = resolve(app, 'public/avatar-engine');
 await rm(target, { recursive: true, force: true });
 await mkdir(resolve(target, 'core/inference'), { recursive: true });
 await mkdir(resolve(target, 'inference'), { recursive: true });
-for (const name of ['index.mjs', 'renderer.mjs', 'character-adapter.mjs', 'frame-player.mjs', 'frame-sync.mjs']) {
+for (const name of ['index.mjs', 'renderer.mjs', 'character-adapter.mjs', 'frame-player.mjs', 'frame-sync.mjs', 'tuning.mjs']) {
   await cp(resolve(source, name), resolve(target, 'core', name));
 }
 await cp(resolve(source, 'inference/streaming-playback.mjs'), resolve(target, 'core/inference/streaming-playback.mjs'));

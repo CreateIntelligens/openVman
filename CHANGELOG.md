@@ -4,6 +4,7 @@
 
 ### Added
 
+- **[2026-12-24]** **實驗嘴型引擎可以即時調整畫法**：[`setTuning()`](frontend/shared/avatar-engine/README.md) 開放張嘴大小、嘴唇厚度、嘟嘴、放鬆笑容、牙齒與速度六項，各有上下限與建議範圍；不呼叫時畫面不變。前台與後台還沒有接上。
 - **[2026-12-24]** **產生實驗嘴型資料時會提醒素材問題**：[`python -m pipeline.video_lips`](avatar-pipeline/README.md) 的輸出多了 `warnings`，指出嘴巴太小、臉側向一邊、整段露齒，或有時露齒有時閉嘴。只提醒，不擋下產生。
 
 ### Changed

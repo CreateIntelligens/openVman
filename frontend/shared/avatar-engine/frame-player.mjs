@@ -1,10 +1,11 @@
 import { coverFrameMarker, createMarkerReader, frameOnScreen } from "./frame-sync.mjs";
 import { CharacterBinding, MouthDynamics, decodeMouthPose } from "./character-adapter.mjs";
 import { SurfaceRenderer } from "./renderer.mjs";
+import { DEFAULT_TUNING, resolveTuning } from "./tuning.mjs";
 
 /** Video decoding and compositing use DOM coordinates, independently of GPU coordinates. */
 export class FramePlayer {
-  constructor(canvas, video, character) {
+  constructor(canvas, video, character, tuning) {
     this.canvas = canvas;
     this.video = video;
     this.character = character;
@@ -25,7 +26,7 @@ export class FramePlayer {
     this.skinContext = this.skin.getContext("2d");
     this.surface = document.createElement("canvas");
     this.surface.width = this.surface.height = this.surfaceSize;
-    this.binding = new CharacterBinding(character);
+    this.binding = new CharacterBinding(character, resolveTuning(tuning));
     this.renderer = new SurfaceRenderer(this.surface, character);
     this.controls = new Float32Array(12);
     this.dynamics = new MouthDynamics();
@@ -51,7 +52,8 @@ export class FramePlayer {
     // Paint rate varies, so the pose eases by elapsed time rather than per paint.
     const elapsed = Math.min(0.1, (started - (this.lastDraw ?? started)) / 1000);
     this.lastDraw = started;
-    const pose = this.dynamics.step(decodeMouthPose(this.controls), elapsed);
+    const tuning = this.binding.tuning ?? DEFAULT_TUNING;
+    const pose = this.dynamics.step(decodeMouthPose(this.controls, tuning), elapsed * tuning.speed);
     ctx.save();
     ctx.globalAlpha = 1;
     if (fresh) {
@@ -143,6 +145,9 @@ export class FramePlayer {
     }
   }
 
+  /** Takes effect on the next paint, mid-sentence included. */
+  setTuning(values) { this.binding.tuning = resolveTuning(values); }
+
   /** Stop speaking: the mouth eases shut while painting, or at once when it is not. */
   releaseControls() {
     this.controls.fill(0);
@@ -152,7 +157,7 @@ export class FramePlayer {
   /** Pose a frozen frame directly; live playback eases through draw() instead. */
   holdControls(vector) {
     this.controls.set(vector);
-    this.dynamics.snap(decodeMouthPose(this.controls));
+    this.dynamics.snap(decodeMouthPose(this.controls, this.binding?.tuning));
   }
 
   start() {
