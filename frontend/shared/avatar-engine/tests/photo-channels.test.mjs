@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { LATENT_REST, decodeMouthPose } from '../character-adapter.mjs';
-import { COST, FIELD, GRAM, TO_CHANNELS } from '../photo/channel-table.mjs';
+import { LATENT_REST } from '../character-adapter.mjs';
+import { COST, GRAM, TO_CHANNELS } from '../photo/channel-table.mjs';
 import { CHANNELS, ChannelSolver, lipField } from '../photo/channels.mjs';
 
 const fixture = JSON.parse(await readFile(new URL('./fixtures/photo-channels.json', import.meta.url)));
@@ -13,18 +13,8 @@ const correlation = (a, b) => {
   return both / Math.sqrt(one * two);
 };
 
-test('the lip table is the one the v2 mouth is drawn with', () => {
-  // LIP_FIELD is private to the v2 adapter; what it decodes from each control gives a changed table away.
-  for (let k = 0; k < FIELD.length; k++) {
-    const controls = [...LATENT_REST];
-    controls[k] = 1;
-    const pose = decodeMouthPose(controls), rest = decodeMouthPose(LATENT_REST);
-    assert.ok(Math.abs((pose.jaw - rest.jaw) - FIELD[k][15] * 0.5) < 2e-4, `control ${k}: jaw ${pose.jaw - rest.jaw}, table ${FIELD[k][15] * 0.5}`);
-  }
-});
-
 test('the tables fit together', () => {
-  assert.deepEqual([FIELD.length, FIELD[0].length, TO_CHANNELS.length, TO_CHANNELS[0].length, GRAM.length, GRAM[0].length, COST.length], [6, 20, 20, 14, 14, 14, 14]);
+  assert.deepEqual([TO_CHANNELS.length, TO_CHANNELS[0].length, GRAM.length, GRAM[0].length, COST.length], [20, 14, 14, 14, 14]);
   assert.deepEqual(CHANNELS, fixture.channels);
   GRAM.forEach((row, i) => row.forEach((value, j) => assert.ok(Math.abs(value - GRAM[j][i]) < 1e-4)));
 });

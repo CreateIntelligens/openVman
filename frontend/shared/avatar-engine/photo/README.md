@@ -15,11 +15,11 @@ await engine.loadCharacter("/static/characters/<人物>");
 
 `loadThree` 必填，載入第一個人物時才呼叫，沒有照片人物的頁面不必下載 three.js（以 r170 測試）。`appendPcm()`、`finishAudio()`、`stop()`、`prepare()`、`dispose()` 與 `AvatarEngine` 相同。`setTuning({ opening, rounding, teeth, speed })` 調整張嘴、嘟嘴、牙齒露出與快慢；`opening` 預設 1.3，其餘 1；超出範圍會收到上下限，不是數字就用預設。v2 的 `lips`、`relax` 收下但沒有作用，因為會改到照片本人的樣子。
 
-畫布只能給 WebGL 用，不能和用 2D 畫的引擎共用同一個 `<canvas>`。畫布像素依頁面上的顯示大小調整，每 0.5 秒檢查一次。
+畫布只能給 WebGL 用，不能和用 2D 畫的引擎共用同一個 `<canvas>`。畫布像素依頁面上的顯示大小調整，每 0.5 秒檢查一次。每個 CSS 像素最多畫 2 個像素，避免手機的高倍螢幕用掉太多記憶體。
 
 ## 嘴型
 
-模型每 40ms 給六個控制值。`channels.mjs` 用 `LIP_FIELD` 的同一張表換成上下唇的位置，再求出最接近的 14 個臉部通道（每個 0～1，並貼近前一步）。每步約 0.1ms，和看完整句才求解的結果相關 0.99 以上。模型或 `LIP_FIELD` 更換時，`channel-table.mjs` 要一起重產；`tests/photo-channels.test.mjs` 會比對兩邊的下巴係數。
+模型每 40ms 給六個控制值。`channels.mjs` 用 `LIP_FIELD` 的同一張表換成上下唇的位置，再求出最接近的 14 個臉部通道（每個 0～1，並貼近前一步）。每步約 0.1ms，和看完整句才求解的結果相關 0.99 以上。嘴型的係數表、張嘴的門檻與可調整的範圍都直接取自 v2（`LIP_FIELD`、`OPENING_GAIN_FROM`、`tuning.mjs`），v2 改了這裡就跟著改；`channel-table.mjs` 只剩臉部網格本身的係數，換 3D 臉時才要重產。通道以名稱對應，素材少了某個通道或順序不同都可以。
 
 說話中的停頓由模型的「說話中」旗標分辨；停止時嘴型在約 0.25 秒內淡出。
 

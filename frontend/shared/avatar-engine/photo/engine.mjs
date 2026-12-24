@@ -4,7 +4,7 @@
  */
 import { AvatarEngine } from "../index.mjs";
 import { PHOTO_FILENAME, decodePhoto } from "./data.mjs";
-import { PhotoPlayer, resolvePhotoTuning } from "./player.mjs";
+import { PhotoPlayer } from "./player.mjs";
 
 const cancelled = () => new DOMException("播放已取消", "AbortError");
 
@@ -43,12 +43,19 @@ export class PhotoEngine extends AvatarEngine {
       const character = await decodePhoto(bytes);
       // Turned over here: the texture coordinates count from the bottom, and WebGL cannot turn a bitmap.
       const names = Object.keys(character.pictures);
-      const decoded = await Promise.all(names.map(name => createImageBitmap(character.pictures[name], { imageOrientation: "flipY", premultiplyAlpha: "none" })));
-      const pictures = Object.fromEntries(names.map((name, i) => [name, decoded[i]])), THREE = await three;
-      try { check(); } catch (error) { decoded.forEach(picture => picture.close()); throw error; }
-      // Shown on the scene already there. If that fails, the character on screen goes on as before.
+      // Every picture is waited for, also after one has failed: what was decoded is held until it is closed.
+      const decoded = await Promise.allSettled(names.map(name => createImageBitmap(character.pictures[name], { imageOrientation: "flipY", premultiplyAlpha: "none" })));
       const before = this.player;
-      this.player = new PhotoPlayer(THREE, this.canvas, character, pictures, this.tuning, { keepPicture: this.options.keepPicture, scene: before?.scene });
+      try {
+        for (const { status, reason } of decoded) if (status === "rejected") throw reason;
+        const pictures = Object.fromEntries(names.map((name, i) => [name, decoded[i].value])), THREE = await three;
+        check();
+        // Shown on the scene already there. If that fails, the character on screen goes on as before.
+        this.player = new PhotoPlayer(THREE, this.canvas, character, pictures, this.tuning, { keepPicture: this.options.keepPicture, scene: before?.scene });
+      } catch (error) {
+        decoded.forEach(({ value }) => value?.close());
+        throw error;
+      }
       before?.pause();
       this.player.draw();
       this.player.start();
@@ -56,11 +63,5 @@ export class PhotoEngine extends AvatarEngine {
       signal?.removeEventListener("abort", cancel);
       if (this.loadAbort === operation) this.loadAbort = null;
     }
-  }
-
-  setTuning(values) {
-    this.tuning = resolvePhotoTuning(values);
-    this.player?.setTuning(this.tuning);
-    return this.tuning;
   }
 }

@@ -63,7 +63,7 @@ const LOWER_TEETH_SHARE = [0.4, 0.2];
 // principal components over four speakers. Each line is a curve symmetric across the mouth,
 // with s from -1 at one corner to 1 at the other: [y0, y2, y4, x1, x3] for
 // y = y0 + y2·s² + y4·s⁴ (down positive) and x = x1·s + x3·s³.
-const LATENT_REACH = 32;
+export const LATENT_REACH = 32;
 const CORNER_REACH = 0.05;
 const CORNER_TAPER = 0.8;
 const SEAL_OUTER_FOLLOW = 1;
@@ -106,7 +106,7 @@ const LIP_OVERLAP = 0.02;
 // hung the middle down as an 'm' over the opening; measured on screen, the original
 // adds no such sag to the video's own lip line.
 const UPPER_LIP_BEND = [0.4, 0.8];
-const LIP_FIELD = Object.freeze({
+export const LIP_FIELD = Object.freeze({
   upper: [[-0.00525, 0.00127, 0.00425, 0.00904, -0.00311], [-0.00119, -0.00013, 0.00124, 0.00839, 0.00025],
     [-0.00388, 0.0035, 0.00071, -0.00526, -0.00056], [-0.00407, 0.00442, -0.0002, 0.00037, 0.00035],
     [-0.00029, -0.0001, 0.00041, 0.00032, -0.00001], [-0.00068, 0.00037, 0.00054, 0.00032, 0.00093]],
@@ -130,7 +130,7 @@ const DECODE = Object.freeze({
 const GAP_SHARE = 0.8;
 // People rated the model's own openings a little small. Only a mouth already open is opened
 // further (`opening` in tuning.mjs, 1.3): scaling everything also parted the lips on m, b and p.
-const OPENING_GAIN_FROM = [0.02, 0.07];
+export const OPENING_GAIN_FROM = Object.freeze([0.02, 0.07]);
 
 /** Signed anatomy for one latent vector, in mouth widths (round is -1..1 after gain). */
 export function decodeMouthPose(coefficients, { opening } = DEFAULT_TUNING) {

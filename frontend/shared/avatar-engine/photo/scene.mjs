@@ -110,7 +110,7 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       mouth: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 9000 }),
       photo: face,
     });
-    return { inside, skin, box, channels: portrait.channels, around: buildAround(portrait),
+    return { inside, skin, sheet, box, channels: portrait.channels, around: buildAround(portrait),
       /** 1: as fitted. Less lets the lips cover the teeth, more brings both rows into the opening. */
       showTeeth(share) {
         const less = Math.max(0, 1 - share), more = Math.max(0, share - 1);
@@ -174,22 +174,33 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       vec2 breath = vec2(0.0, shift.y) * smoothstep(-0.25, 0.25, below / head.w);
       return p - (move * held + breath) / vec2(aspect, 1.0);
     }
-    // A blink slides the lid the photo has, lashes and all, down to the lower one: which pixel of the skin that shows.
-    vec2 lidded(vec2 p, out float shut) {
-      shut = 0.0;
-      if (blink <= 0.0) return p;
+    // A blink slides the lid the photo has, lashes and all, down to the lower one. On the way the lashes turn: upright
+    // on the lid while the eye is open, hanging below its edge once it is shut.
+    vec4 lids(vec2 p, vec4 cover) {
+      if (blink <= 0.0) return cover;
       for (int e = 0; e < 2; e++) {
         float t = (p.x - eyes[e].x) / (eyes[e].y - eyes[e].x) * 2.0 - 1.0;
         if (abs(t) >= 1.0) continue;
         vec4 powers = vec4(1.0, t, t * t, t * t * t);
         vec2 four = e == 0 ? fourth.xy : fourth.zw;
         float top = dot(upper[e], powers) + four.x * t * t * t * t, bottom = dot(lower[e], powers) + four.y * t * t * t * t;
-        float edge = mix(top, min(top, bottom), blink), lash = eyes[e].z, crease = top + lash + eyes[e].w;
-        if (p.y >= crease || p.y < edge) continue;
-        shut = smoothstep(0.0, 1.5 * fwidth(p.y), p.y - edge);
-        return vec2(p.x, p.y < edge + lash ? top + p.y - edge : crease - (crease - p.y) / (crease - edge - lash) * eyes[e].w);
+        float edge = mix(top, min(top, bottom), blink), lash = eyes[e].z, lid = eyes[e].w, crease = top + lash + lid;
+        float turned = smoothstep(0.45, 1.0, blink), up = p.y - edge, soft = 1.25 * fwidth(p.y);
+        if (p.y >= crease) continue;
+        if (turned > 0.0 && up > -lash && up < soft) {            // right up to the edge, or a pale line parts lashes and lid
+          const vec3 light = vec3(0.3, 0.59, 0.11);
+          float hair = dot(textureLod(skin, vec2(p.x, top + max(-up, 0.12 * lash)), 0.0).rgb, light) / max(dot(textureLod(skin, vec2(p.x, crease - 0.4 * lid), 1.0).rgb, light), 0.01);
+          cover.rgb *= mix(1.0, clamp(hair, 0.2, 1.0), turned * 0.8);
+        }
+        if (up > -soft) {
+          vec4 upright = textureLod(skin, vec2(p.x, up < lash ? top + max(up, 0.0) : crease - (crease - p.y) / (crease - edge - lash) * lid), 0.0);
+          vec4 bare = textureLod(skin, vec2(p.x, crease - (crease - p.y) / (crease - edge) * lid), 0.0);
+          vec4 rim = textureLod(skin, vec2(p.x, top + 0.12 * lash), 0.0);
+          bare = mix(bare, rim, 1.0 - smoothstep(0.10 * lash, 0.32 * lash, up));
+          cover = mix(cover, mix(upright, bare, turned), smoothstep(-soft, soft, up));
+        }
       }
-      return p;
+      return cover;
     }
     float hole(vec2 p, float lod) { return 1.0 - textureLod(skin, p, lod).a; }
     float wide(vec2 p, float r, float lod) {
@@ -253,9 +264,7 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
         float unit = box.z / texel.x;
         cover *= 1.0 - smoothstep(0.02, 0.40, outline(at, unit * 0.075, clamp(log2(unit * 0.045), 0.0, 5.0)));
       }
-      float shut;
-      vec2 lid = lidded(at, shut);
-      if (shut > 0.0) cover = mix(cover, textureLod(skin, lid, 0.0), shut);
+      if (cover.a > 0.0) cover = lids(at, cover);
       vec3 person = cover.rgb + behind * (1.0 - cover.a);
       gl_FragColor = solid > 0.5 ? vec4(mix(room, person, them), 1.0) : vec4(person, them);
       #include <colorspace_fragment>
@@ -269,6 +278,10 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
     scene.add(key);
     return scene;
   }
+
+  // Pixels drawn per CSS pixel at most. The layers take 16 bytes for each: at a phone's 3 x 1.25 they alone came to
+  // some 160 MB, for detail a photo of this size does not have.
+  const SHARPEST = 2;
 
   function stage() {
     // No multisampling: with it NVIDIA's OpenGL ES driver on Linux drops the skin or the teeth from about one
@@ -293,7 +306,7 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       fit() {
         const [w, h] = photo, box = renderer.domElement.getBoundingClientRect(), cover = getComputedStyle(renderer.domElement).objectFit === 'cover';
         const across = (cover ? Math.max : Math.min)(box.width, box.height * w / h), most = Math.min(2, 1620 / w);
-        const wanted = across > 1 ? Math.min(most, Math.max(0.35, across * devicePixelRatio * 1.25 / w)) : most;
+        const wanted = across > 1 ? Math.min(most, Math.max(0.35, across * Math.min(devicePixelRatio * 1.25, SHARPEST) / w)) : most;
         if (Math.abs(wanted / scale - 1) > 0.12 || (wanted === most && scale < most)) this.resize(w, h, wanted);
       },
       resize(w, h, SCALE = Math.min(2, 1620 / w)) {
@@ -325,6 +338,8 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
     view.scenes.inside.remove(head.inside);
     view.scenes.skin.remove(head.skin);
     head.skin.geometry.dispose();
+    head.sheet?.geometry.dispose();
+    head.sheet?.material.dispose();
     for (const mesh of [head.inside, head.skin]) for (const material of mesh.material) if (material !== HIDDEN) material.dispose();
     if (head.around) {
       view.scenes.around.remove(head.around);

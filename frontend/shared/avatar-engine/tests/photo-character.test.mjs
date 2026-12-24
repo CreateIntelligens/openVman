@@ -4,7 +4,9 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { CHANNELS } from '../photo/channel-table.mjs';
 import { PHOTO_SCHEMA, decodePhoto } from '../photo/data.mjs';
 import { createMotion } from '../photo/motion.mjs';
-import { PhotoPlayer, resolvePhotoTuning } from '../photo/player.mjs';
+import { PhotoEngine } from '../photo/engine.mjs';
+import { PhotoPlayer } from '../photo/player.mjs';
+import { createScene } from '../photo/scene.mjs';
 
 const bytes = (...arrays) => Buffer.concat(arrays.map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)));
 
@@ -121,8 +123,6 @@ test('someone standing still never jumps', () => {
 });
 
 test('settings stay within what a mouth can do', () => {
-  const wild = resolvePhotoTuning({ opening: 99, teeth: -5, speed: NaN, rounding: '2', other: 1 });
-  assert.deepEqual(wild, { opening: 2, lips: 1, rounding: 1, relax: 1, teeth: 0, speed: 1 });
   const { made, paint } = player();
   made.setTuning({ opening: NaN });
   for (let i = 0; i < 20; i++) { made.setControls([...OPEN], null, 0); paint(); }
@@ -135,4 +135,93 @@ test('a character that cannot be shown leaves the player before it alone', () =>
   assert.throws(() => new PhotoPlayer(null, {}, { channels: CHANNELS }, {}, undefined, { scene }), /no such picture/);
   for (let i = 0; i < 20; i++) { made.setControls([...OPEN], null, 0); paint(); }
   assert.ok(paint().jawOpen > 0.1);
+});
+
+test('a small file that unpacks into a huge one is stopped on the way', async () => {
+  const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024));
+  assert.ok(bomb.length < 1024 * 1024);
+  const before = process.memoryUsage().arrayBuffers;
+  await assert.rejects(decodePhoto(new Uint8Array(bomb)), /檔案大小/);
+  assert.ok(process.memoryUsage().arrayBuffers - before < 100 * 1024 * 1024);
+});
+
+test('a channel is found by its name, whatever the character holds and in which order', () => {
+  const heard = character => {
+    const { made } = player(character);
+    for (let i = 0; i < 20; i++) made.setControls([...OPEN], null, 0);
+    return made.wanted;
+  };
+  const usual = heard();
+  assert.ok(usual.jawOpen > 0.2);
+  assert.deepEqual(heard({ channels: [...CHANNELS].reverse() }), usual);
+  assert.equal(heard({ channels: CHANNELS.slice(3) }).mouthPucker, usual.mouthPucker);
+});
+
+/** Loads the smallest character with stand-ins for the browser; returns what was decoded and how it ended. */
+async function load({ spoil, loadThree = async () => ({}) }) {
+  const decoded = [], before = globalThis.createImageBitmap;
+  globalThis.createImageBitmap = async blob => {
+    if (blob.size === spoil) throw new Error('bad picture');
+    // The others are still being read when one fails.
+    await new Promise(resolve => setTimeout(resolve, 5));
+    const picture = { closed: false, close() { this.closed = true; } };
+    decoded.push(picture);
+    return picture;
+  };
+  const engine = Object.assign(Object.create(PhotoEngine.prototype), { options: { loadThree }, loadGeneration: 0, stop() {} });
+  try {
+    return { decoded, error: await engine.loadCharacter('', { payload: new Uint8Array(pack()) }).then(() => null, error => error) };
+  } finally { globalThis.createImageBitmap = before; }
+}
+
+test('pictures already decoded are let go when the character cannot be shown', async () => {
+  for (const [why, message, count] of [
+    [{ spoil: 2 }, /bad picture/, 2],
+    [{ loadThree: async () => { throw new Error('no three.js'); } }, /no three/, 3],
+    [{ loadThree: async () => ({}) }, /./, 3],                // three.js without what the scene needs
+  ]) {
+    const { decoded, error } = await load(why);
+    assert.match(String(error), message);
+    assert.equal(decoded.length, count);
+    assert.ok(decoded.every(picture => picture.closed), String(error));
+  }
+});
+
+/** Just enough of three.js to build a head, keeping count of what still holds memory on the GPU. */
+function countingThree() {
+  const held = new Set();
+  const loose = () => new Proxy(function () {}, { get: (own, key) => (key === Symbol.toPrimitive ? () => 1 : own[key] ??= loose()), apply: () => loose(), set: (own, key, value) => { own[key] = value; return true; } });
+  const kinds = new Map();
+  const THREE = new Proxy({}, { get: (_, kind) => {
+    if (!kinds.has(kind)) kinds.set(kind, class {
+      constructor(first, second) {
+        const own = { kind, children: [], userData: {}, position: loose(), morphAttributes: {}, dispose: () => held.delete(own) };
+        if (kind === 'Mesh') Object.assign(own, { geometry: first, material: second, morphTargetInfluences: [] });
+        if (kind === 'Texture') own.image = first;
+        if (/Geometry$|Material$|^Texture$/.test(kind)) held.add(own);
+        return new Proxy(own, { get: (_, key) => {
+          if (key in own) return own[key];
+          if (key === 'add') return (...parts) => { own.children.push(...parts); return own; };
+          return own[key] = loose();
+        } });
+      }
+    });
+    return kinds.get(kind);
+  } });
+  return { THREE, held };
+}
+
+test('changing the character frees everything the one before it held', async () => {
+  const { THREE, held } = countingThree(), before = globalThis.document;
+  const pixels = { data: new Uint8ClampedArray(80) };
+  globalThis.document = { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => pixels }) }) };
+  try {
+    const character = await decodePhoto(new Uint8Array(pack())), scene = createScene(THREE, {});
+    const empty = held.size;
+    scene.show(character, { person: {}, matte: {}, teeth: {} });
+    const one = held.size;
+    assert.ok(one > empty + 6);
+    for (let i = 0; i < 3; i++) scene.show(character, { person: {}, matte: {}, teeth: {} });
+    assert.equal(held.size, one, [...held].slice(one).map(({ kind }) => kind).join(', '));
+  } finally { globalThis.document = before; }
 });
