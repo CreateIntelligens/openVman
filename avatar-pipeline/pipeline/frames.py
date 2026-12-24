@@ -165,6 +165,10 @@ def count_frames(path: Path, width: int, height: int) -> int:
 
 def flatten_for_detection(frame: np.ndarray) -> np.ndarray:
     """BGR for MediaPipe: transparent pixels become a flat grey, not black noise."""
+    if np.all(frame[:, :, 3] == 255):
+        # MediaPipe needs a packed BGR buffer independent of the decoder.
+        return cv2.cvtColor(frame, cv2.COLOR_BGRA2BGR)
+
     bgr = frame[:, :, :3].astype(np.float32)
     alpha = frame[:, :, 3:4].astype(np.float32) / 255.0
     flat = bgr * alpha + DETECTION_BACKGROUND * (1.0 - alpha)
