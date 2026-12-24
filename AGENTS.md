@@ -60,6 +60,14 @@ pnpm type-check     # vue-tsc --noEmit only
 pnpm test           # node --test
 ```
 
+### Full Python suites in a throwaway container
+```bash
+scripts/run_python_tests.sh backend                       # whole backend suite
+scripts/run_python_tests.sh brain                         # whole Brain suite, integration tests left out
+scripts/run_python_tests.sh backend tests/tts -k voice    # any pytest arguments
+```
+Runs in parallel in the image production uses, with temp files in memory. The suites spend much of their time waiting on SQLite, and the host's disk is mechanical, so this is noticeably faster than running them in a service container.
+
 ## Contract Generation
 
 Protocol contracts (TypeScript + Python) are generated from JSON schemas. **CI will fail if generated files are stale.**

@@ -131,7 +131,11 @@ def test_client_disconnect_cancels_the_pending_brain_request(caplog) -> None:
     assert response.status_code == brain_proxy.CLIENT_CLOSED_REQUEST
     assert upstream.cancelled.is_set()
     assert elapsed < 1.5
-    disconnect_logs = [r for r in caplog.records if "client disconnected" in r.getMessage()]
+    # upstream_attempt 也會記一筆同樣原因的紀錄，這裡只數 proxy 自己的。
+    disconnect_logs = [
+        r for r in caplog.records
+        if r.name == "backend.brain_proxy" and "client disconnected" in r.getMessage()
+    ]
     assert len(disconnect_logs) == 1
 
 
