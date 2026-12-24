@@ -80,14 +80,6 @@
               :visual-state="chat.visualState.value"
             />
           </div>
-
-          <DecisionDebugPanel
-            v-if="visitor.settingsVisible.value && canSeeDecisionDebug"
-            :enabled="chat.decisionDebugEnabled.value"
-            :report="chat.decisionDebug.value"
-            :waiting="chat.state.value === 'THINKING'"
-            @toggle="chat.setDecisionDebug"
-          />
         </div>
       </section>
 
@@ -111,7 +103,7 @@
         :responding="avatarResponding"
         :mic-level="micLevel"
         :suggestions="suggestions"
-        :show-sources="canSeeDecisionDebug"
+        :show-sources="canSeeSources"
         :quick-qa-open="showQuickQa"
         @quick-qa-toggle="showQuickQa = !showQuickQa"
         @suggest="handleSuggestion"
@@ -213,7 +205,6 @@ import { computed, onMounted, ref } from "vue";
 import { BROWSER_ASR } from "@shared/speech";
 import AvatarCanvas from "./components/avatar/AvatarCanvas.vue";
 import AvatarMotionControls from "./components/avatar/AvatarMotionControls.vue";
-import DecisionDebugPanel from "./components/debug/DecisionDebugPanel.vue";
 import CameraPreview from "./components/avatar/CameraPreview.vue";
 import ChatPanel from "./components/chat/ChatPanel.vue";
 import ControlBar from "./components/controls/ControlBar.vue";
@@ -325,9 +316,8 @@ const { immersive, controlsRevealed, revealControls, handleToggleImmersive } = u
 const controlsHidden = computed(() => immersive.value && !controlsRevealed.value && !rendererErrorMessage.value);
 const visitor = useVisitorMode();
 const { account } = useAuth();
-// 判讀面板會顯示「模型判定你：挫折 97%」與模型名稱，展場訪客用的一般／臨時帳號不該看到。
-// 伺服器端（Brain）也只對 admin／root 回傳判讀，這裡只是不顯示用不到的按鈕。
-const canSeeDecisionDebug = computed(() => {
+// 回答下方的資料來源（檔名、段落）是給管理者核對用的，展場訪客用的一般／臨時帳號不顯示。
+const canSeeSources = computed(() => {
   const role = account.value?.role;
   return role === "admin" || role === "root";
 });

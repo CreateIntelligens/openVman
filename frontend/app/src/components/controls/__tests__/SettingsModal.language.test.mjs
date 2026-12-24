@@ -36,7 +36,7 @@ test("chat requests and the greeting read the language with URL priority", () =>
 });
 
 test("the reply bubble shows the QA source link only for http(s) urls, in a new tab", () => {
-  const panel = read("../../chat/ChatPanel.vue");
+  const panel = read("../../chat/ChatMessageList.vue");
   assert.match(panel, /v-if="safeHttpUrl\(msg\.url\)"/);
   assert.match(panel, /:href="safeHttpUrl\(msg\.url\) \|\| undefined"\s+target="_blank"\s+rel="noopener noreferrer"\s*>\s*開啟相關連結/);
 });

@@ -94,6 +94,7 @@ async function injectCandidate() {
   for (const [selector, file, sfc] of [
     ['.app-shell', 'src/styles/app-shell.css', false],
     ['.chat-panel', 'src/components/chat/ChatPanel.vue', true],
+    ['.chat-messages__content', 'src/components/chat/ChatMessageList.vue', true],
   ]) {
     const scope = await page.locator(selector).evaluate((node, parentScope) => node.getAttributeNames()
       .find((name) => name.startsWith('data-v-') && (node.matches('.app-shell') || name !== parentScope)), appScope);
