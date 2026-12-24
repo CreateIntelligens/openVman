@@ -7,6 +7,7 @@
 - **[2026-12-24]** **實驗嘴型引擎可以即時調整畫法**：[`setTuning()`](frontend/shared/avatar-engine/README.md) 開放張嘴大小、嘴唇厚度、嘟嘴、放鬆笑容、牙齒與速度六項，各有上下限與建議範圍；不呼叫時畫面不變。前台與後台還沒有接上。
 - **[2026-12-24]** **照片人物引擎（尚未啟用）**：[`PhotoEngine`](frontend/shared/avatar-engine/photo/README.md) 讓一張正面照片做成的人物開口說話，沿用實驗嘴型引擎的聲音播放與嘴型模型，不需要影片。前台、SDK、後台與素材產製都還沒接上，現有人物不受影響。
 - **[2026-12-24]** **產生實驗嘴型資料時會提醒素材問題**：[`python -m pipeline.video_lips`](avatar-pipeline/README.md) 的輸出多了 `warnings`，指出嘴巴太小、臉側向一邊、整段露齒，或有時露齒有時閉嘴。只提醒，不擋下產生。
+- **[2026-12-24]** **實驗嘴型核心的 Rust 版（還沒有地方使用）**：[`native/mouth-core`](native/mouth-core/README.md) 把聲音特徵與嘴型模型的運算改寫成一份函式庫，之後網頁與手機 App 可以共用。輸出與現有引擎相差 0.00001 以內，桌機測速約快 3 倍；手機還沒測。模型權重不在 repo 裡。
 
 ### Changed
 

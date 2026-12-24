@@ -1,0 +1,16 @@
+[package]
+name = "mouth-core"
+version = "0.1.0"
+edition = "2021"
+description = "Audio to mouth controls, shared by the browser (WebAssembly) and mobile apps"
+publish = false
+
+[lib]
+# 不列 cdylib：iOS 連結不了動態庫。網頁由外層包裝成 wasm。
+crate-type = ["rlib", "staticlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
