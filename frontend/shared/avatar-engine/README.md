@@ -1,12 +1,12 @@
 # 實驗嘴型引擎
 
-`AvatarEngine` 以同一 WebAudio 取樣時鐘驅動嘴型推論及 WebGL 渲染。它是可選的實驗引擎：原版 Avatar runtime 仍是每個人物的預設，管理者在後台把人物的「嘴型」切成「實驗」且人物有 `render_data.json.gz` 時，Vue 前台（含 Admin「試用」）才改用這裡，由 `frontend/app/src/composables/useAvatarRenderer.ts` 依人物選擇、`useAvatarEngineRuntime.ts` 按需載入。[Avatar SDK](../../avatar-sdk/README.md) 透過 `/static/sdk/engine/` 按需載入同一份引擎。獨立 Live2D widget 不使用此引擎。
+`AvatarEngine` 以同一 WebAudio 取樣時鐘驅動嘴型推論及 WebGL 渲染。它是可選的實驗引擎：原版 Avatar runtime 仍是每個人物的預設，管理者在後台把人物的「嘴型」切成 v2（人物要有 `render_data.json.gz`）或 gnm（要有 `gnm_face.vman.gz`）時，Vue 前台（含 Admin「試用」）才改用這裡，由 `frontend/app/src/composables/useAvatarRenderer.ts` 依人物選擇、`useAvatarEngineRuntime.ts` 按需載入。[Avatar SDK](../../avatar-sdk/README.md) 透過 `/static/sdk/engine/` 按需載入同一份引擎。獨立 Live2D widget 不使用此引擎。
 
 `create({canvas, video?, runtimeBaseUrl, audioOutput?, onSpeakingChange?, onError?})` 初始化；`loadCharacter(base)` 載入受原資源授權保護的 `render_data.json.gz` 及 `01.webm`；`prepare()` 在使用者手勢內恢復音訊；`appendPcm(Int16Array)` 接收16kHz單聲道並等待背壓；`finishAudio()` 宣告EOS且等待真正播完；`stop()` 取消世代與待播工作並歸零；`dispose()` 回收Worker、音源與GPU資源。外層播放器不得另行排程同份PCM。
 
 `openvman.render.v2` 包含 frameRate=25、frameSize、geometrySource=`mediapipe-video`，每幀為 `region`（原影片裁切框xyxy）、`outer`／`inner`（各20點、40個180單位局部xy）。產製端直接從人物影片以MediaPipe追蹤，不讀原模板、姿態、密集參考或rig。瀏覽器依量測的嘴唇環建立程序網格，解剖位移、牙冠輪廓、口腔著色與融合範圍均由本專案程式產生，沒有抽出的二進位資產下載。追蹤器可能在影片開頭短暫偏移，載入時會以前後穩定的量測替換這類孤立跳點，真實的頭部移動不受影響。這個引擎只讀v2；沒有 `render_data.json.gz` 的人物不能切到實驗，照常由原版 runtime 播放（後台的「嘴型」選單會停用）。
 
-`loadGnmCharacter(base)` 改顯示[照片人物（gnm）](gnm/README.md)：聲音、worker 與嘴型模型是同一份，只換畫面，所以在兩種人物之間切換不必再點一次畫面。照片人物沒有影片，這時 `visibleVideo` 是 `null`，頁面不能等影片播放；`suspend()` 停止說話與繪圖，直到成功載入下一個人物；載入失敗時仍保持停止。目前還沒有地方選用照片人物。
+`loadGnmCharacter(base)` 改顯示[照片人物（gnm）](gnm/README.md)：聲音、worker 與嘴型模型是同一份，只換畫面，所以在兩種人物之間切換不必再點一次畫面。照片人物沒有影片，這時 `visibleVideo` 是 `null`，頁面不能等影片播放；`suspend()` 停止說話與繪圖，直到成功載入下一個人物；載入失敗時仍保持停止。
 
 ## 嘴型控制
 

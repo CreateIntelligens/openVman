@@ -16,7 +16,7 @@
     <canvas
       id="canvas_video"
       class="avatar-display"
-      :class="{ 'avatar-display--off': mouthEngine === 'v2' }"
+      :class="{ 'avatar-display--off': mouthEngine !== 'original' }"
       :width="width"
       :height="height"
     />
@@ -26,6 +26,12 @@
       class="avatar-display avatar-engine-display"
       :class="{ 'avatar-display--off': mouthEngine !== 'v2' }"
       :data-mouth-engine="mouthEngine"
+    />
+    <!-- Characters made from one photo; WebGL, so not the canvas above -->
+    <canvas
+      id="canvas_gnm"
+      class="avatar-display avatar-engine-display"
+      :class="{ 'avatar-display--off': mouthEngine !== 'gnm' }"
     />
     <canvas id="avatar-motion-held" class="avatar-motion-held" aria-hidden="true" />
     <!-- WebGL canvas required by WASM engine -->
@@ -63,7 +69,7 @@ const props = withDefaults(defineProps<{
   motionState?: string | null
   motionTransitioning?: boolean
   motionPending?: number
-  mouthEngine?: "original" | "v2"
+  mouthEngine?: "original" | "v2" | "gnm"
 }>(), {
   width: 800,
   height: 800,

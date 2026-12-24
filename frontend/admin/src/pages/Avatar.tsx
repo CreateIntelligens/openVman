@@ -298,12 +298,17 @@ export default function Avatar() {
       setCharacters((prev) =>
         prev.map((item) =>
           item.char_id === character.char_id
-            ? { ...item, has_render_data: res.has_render_data, mouth_engine: res.mouth_engine }
+            ? {
+                ...item,
+                has_render_data: res.has_render_data,
+                has_gnm_data: res.has_gnm_data,
+                mouth_engine: res.mouth_engine,
+              }
             : item),
       );
       setStatus({
         type: "success",
-        message: `${character.label} 改用${engine === "v2" ? " v2 " : "原版"}嘴型`,
+        message: `${character.label} 改用${engine === "original" ? "原版" : ` ${engine} `}嘴型`,
       });
     } catch (err) {
       setStatus({ type: "error", message: errorMessage(err) });

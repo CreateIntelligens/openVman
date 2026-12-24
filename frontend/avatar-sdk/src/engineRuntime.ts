@@ -1,7 +1,7 @@
 import type { AvatarEngine } from "../../shared/avatar-engine/index.mjs";
 import { watchPlaybackClock } from "../../shared/speech/tts/playbackClockWatch";
 import { decodedAudioBufferToPcmChunks, INTERRUPTED_RESUME_MS } from "./audio";
-import type { EngineAssets } from "./avatarAssets";
+import type { EngineAssets, NewEngine } from "./avatarAssets";
 import { OpenVmanAvatarError } from "./errors";
 import { AvatarRuntime } from "./runtime";
 import type { OpenVmanAvatarAudioOutput } from "./types";
@@ -15,7 +15,7 @@ const IDLE_POLL_MS = 50;
 // slightly before that to keep the tail gapless.
 const FINISH_BELOW_SECONDS = 0.3;
 
-// The SDK creates one runtime per page. Only v2 owns both rendering and audio.
+// The SDK creates one runtime per page. Only the new engines own both rendering and audio.
 export class EngineRuntime {
   private stopWatchingVideo?: () => void;
   private stopAwaitingGesture?: () => void;
@@ -35,6 +35,7 @@ export class EngineRuntime {
 
   static async create(
     origin: string,
+    kind: NewEngine,
     audioOutput: OpenVmanAvatarAudioOutput,
     onSpeakingChange: (speaking: boolean) => void,
     onError: (error: Error) => void,
@@ -44,9 +45,14 @@ export class EngineRuntime {
     const moduleUrl = `${runtimeBaseUrl}core/index.mjs`;
     const module: typeof import("../../shared/avatar-engine/index.mjs") =
       await import(/* @vite-ignore */ moduleUrl);
-    const canvas = document.getElementById("canvas_video") as HTMLCanvasElement;
+    const visible = document.getElementById("canvas_video") as HTMLCanvasElement;
+    // One canvas is on the page and one character is shown for its lifetime. gnm needs it for WebGL, and
+    // a canvas cannot be both, so the engine's 2D one then stays off the page, unused.
+    const canvases = kind === "gnm"
+      ? { canvas: document.createElement("canvas"), gnmCanvas: visible }
+      : { canvas: visible };
     const engine = await module.AvatarEngine.create({
-      canvas, runtimeBaseUrl, audioOutput, onSpeakingChange, onError,
+      ...canvases, runtimeBaseUrl, audioOutput, onSpeakingChange, onError,
     });
     const runtime = new EngineRuntime(engine, onError);
     engine.subscribe(() => {
@@ -72,13 +78,11 @@ export class EngineRuntime {
 
   watchVideo(onStall: (state: { paused: boolean; readyState: number }) => void): void {
     this.stopWatchingVideo?.();
+    const video = this.engine.visibleVideo;
+    if (!video) return;
     this.stopWatchingVideo = AvatarRuntime.monitorVideo(
-      this.activeVideo(), () => !this.videoAwaitingGesture, onStall,
+      video, () => !this.videoAwaitingGesture, onStall,
     );
-  }
-
-  private activeVideo(): HTMLVideoElement {
-    return this.engine.video;
   }
 
   async loadCharacter(assets: EngineAssets): Promise<void> {
@@ -89,6 +93,10 @@ export class EngineRuntime {
       original.removeAttribute("src");
       original.load();
     }
+    if (!assets.video) {
+      await this.engine.loadGnmCharacter(assets.base, { payload: assets.payload });
+      return;
+    }
     this.videoUrl = URL.createObjectURL(assets.video);
     try {
       await this.engine.loadCharacter(assets.base, {
@@ -96,7 +104,7 @@ export class EngineRuntime {
       });
     } catch (error) {
       if ((error as Error)?.name !== "NotAllowedError") throw error;
-      this.stopAwaitingGesture = AvatarRuntime.retryPlayback(this.activeVideo(), () => {
+      this.stopAwaitingGesture = AvatarRuntime.retryPlayback(this.engine.video, () => {
         this.stopAwaitingGesture = undefined;
       });
     }
@@ -109,7 +117,7 @@ export class EngineRuntime {
     return () => canvas.removeEventListener("webglcontextlost", onLost);
   }
 
-  // v2 buffers on its own sample clock, independent of the legacy speech lead.
+  // The engine buffers on its own sample clock, independent of the legacy speech lead.
   expectSpeech(_text: string): void {}
 
   async playAudio(source: Blob | ArrayBuffer): Promise<void> {

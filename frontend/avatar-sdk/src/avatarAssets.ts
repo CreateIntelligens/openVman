@@ -160,19 +160,33 @@ export async function loadAvatarAssets(
   };
 }
 
+/** What each new engine needs of a character. gnm draws one photo, so it has no video. */
+const ENGINE_FILES = {
+  v2: { data: "render_data.json.gz", video: "01.webm", ready: "has_render_data" },
+  gnm: { data: "gnm_face.vman.gz", video: null, ready: "has_gnm_data" },
+} as const;
+
+export type NewEngine = keyof typeof ENGINE_FILES;
+
 export interface EngineAssets {
+  engine: NewEngine;
   base: string;
   payload: Uint8Array;
-  video: Blob;
+  video: Blob | null;
   fromCache: boolean;
   saveToCache: () => Promise<void>;
 }
 
-type EngineChoice = "v2" | "original" | "unknown";
+type EngineChoice = NewEngine | "original" | "unknown";
+
+/** The names in the site's list that this SDK can run. */
+export function knownEngines(names: string[]): NewEngine[] {
+  return (Object.keys(ENGINE_FILES) as NewEngine[]).filter((name) => names.includes(name));
+}
 
 /** "unknown" means the server could not answer, as opposed to answering "original". */
 async function engineChoice(
-  origin: string, characterId: string, embedKey?: string,
+  origin: string, characterId: string, wanted: NewEngine[], embedKey?: string,
 ): Promise<EngineChoice> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 2_000);
@@ -185,8 +199,9 @@ async function engineChoice(
     });
     if (!response.ok) return response.status >= 500 ? "unknown" : "original";
     const info = (await response.json())?.engines?.[characterId];
-    return info?.mouth_engine === "v2" && info.has_render_data === true
-      ? "v2" : "original";
+    return wanted.find(
+      (engine) => info?.mouth_engine === engine && info[ENGINE_FILES[engine].ready] === true,
+    ) ?? "original";
   } catch {
     return "unknown";
   } finally {
@@ -194,34 +209,56 @@ async function engineChoice(
   }
 }
 
+/** The character for the engine an administrator chose, if the site wants that one; otherwise the original's files. */
 export async function selectAvatarAssets(
-  origin: string, assetsBaseUrl: string, characterId: string, useCache: boolean, embedKey?: string,
+  origin: string, assetsBaseUrl: string, characterId: string, wanted: NewEngine[],
+  useCache: boolean, embedKey?: string,
 ): Promise<AvatarAssets | EngineAssets> {
   const base = `${assetsBaseUrl}/${encodeURIComponent(characterId)}`;
-  const data = `${base}/render_data.json.gz`;
-  const video = `${base}/01.webm`;
-  const group: AssetGroup = { key: `character:${data}`, urls: [data, video], fileNamespace: "v2:" };
+  const urls = (engine: NewEngine) => {
+    const { data, video } = ENGINE_FILES[engine];
+    return { data: `${base}/${data}`, video: video && `${base}/${video}` };
+  };
+  const groupOf = (engine: NewEngine): AssetGroup => {
+    const { data, video } = urls(engine);
+    return { key: `character:${data}`, urls: video ? [data, video] : [data], fileNamespace: `${engine}:` };
+  };
   const key = assetKey(origin, assetsBaseUrl, embedKey);
-  const load = async (): Promise<LoadedGroup | null> => {
-    const choice = await engineChoice(origin, characterId, embedKey);
-    if (choice === "v2") return (await loadCharacterGroup(group, useCache, key)).loaded;
-    if (choice === "original" || !useCache) return null;
-    // 伺服器暫時沒回答：這個瀏覽器上次存的是 v2，就照樣用它，跟原版斷線時一樣還能顯示。
-    for (const candidate of key ? [group, keyedGroup(group, key)] : [group]) {
-      if (await hasStoredGroup(candidate)) return loadAssetGroup(candidate, { useCache });
+  const stored = (engine: NewEngine) => (
+    key ? [groupOf(engine), keyedGroup(groupOf(engine), key)] : [groupOf(engine)]
+  );
+  const load = async (): Promise<{ engine: NewEngine; loaded: LoadedGroup } | null> => {
+    const choice = await engineChoice(origin, characterId, wanted, embedKey);
+    if (choice === "original") return null;
+    if (choice !== "unknown") {
+      const { loaded } = await loadCharacterGroup(groupOf(choice), useCache, key);
+      // 人物換過引擎：另一種的存檔不留，伺服器下次沒回答時才不會拿到舊的那種。
+      for (const other of wanted) {
+        if (other !== choice) for (const group of stored(other)) void forgetAssetGroup(group.key);
+      }
+      return { engine: choice, loaded };
+    }
+    if (!useCache) return null;
+    // 伺服器暫時沒回答：這個瀏覽器上次存的是新引擎的人物，就照樣用它，跟原版斷線時一樣還能顯示。
+    for (const engine of wanted) {
+      for (const candidate of stored(engine)) {
+        if (await hasStoredGroup(candidate)) return { engine, loaded: await loadAssetGroup(candidate, { useCache }) };
+      }
     }
     return null;
   };
   // The sidecar may have disappeared since the catalog was read.
-  const loaded = await load().catch(() => null);
-  if (!loaded) return loadAvatarAssets(origin, assetsBaseUrl, characterId, useCache, embedKey);
-  const source = pick(loaded.files, video);
+  const found = await load().catch(() => null);
+  if (!found) return loadAvatarAssets(origin, assetsBaseUrl, characterId, useCache, embedKey);
+  const { engine, loaded } = found, { data, video } = urls(engine);
+  const source = video ? pick(loaded.files, video) : null;
   const payload = pick(loaded.files, data);
   return {
+    engine,
     base,
     payload: new Uint8Array(await payload.blob.arrayBuffer()),
-    video: source.fromCache ? await inMemory(source.blob, "video/webm") : source.blob,
-    fromCache: source.fromCache && payload.fromCache,
+    video: source && (source.fromCache ? await inMemory(source.blob, "video/webm") : source.blob),
+    fromCache: payload.fromCache && (source?.fromCache ?? true),
     saveToCache: loaded.save,
   };
 }

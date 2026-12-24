@@ -1,21 +1,25 @@
 /**
- * The v2 mouth engine (frontend/shared/avatar-engine), used only for
- * characters an admin switched to it. The original runtime stays the default and
+ * The shared engine (frontend/shared/avatar-engine) behind v2 and gnm, used only for
+ * characters an admin switched to one of them. The original runtime stays the default and
  * is untouched; this module is loaded on demand so a page with only original
  * characters never downloads the engine.
  *
  * The engine owns its own AudioContext and plays the PCM it animates, so a
  * conversation hands it the reply audio through `engineAudio()` instead of the
  * generic scheduler. Motion-profile characters always stay on the original runtime.
- * Its own video is created here; useAvatarRenderer points window.characterVideo
- * at it while it is on screen, so autoplay and stall recovery follow the visible video.
+ * Its own video is created here; useAvatarRenderer tells activeAvatarVideo which video
+ * is on screen, so autoplay and stall recovery follow it. A gnm character has none.
  */
 import { readonly, ref } from "vue";
 
 import type { AvatarEngine } from "../../../shared/avatar-engine/index.mjs";
 import { isPlaybackBlocked } from "./mediaPlayback";
 
+export type SharedEngine = "v2" | "gnm";
+
 export const ENGINE_CANVAS_ID = "canvas_engine";
+/** gnm draws with WebGL, and a canvas never changes from 2D to that. */
+export const GNM_CANVAS_ID = "canvas_gnm";
 const CHARACTER_ASSETS_BASE = "/static/characters";
 const ENGINE_BASE_URL = "/avatar-engine/";
 
@@ -31,6 +35,7 @@ export interface EngineAudio {
 }
 
 interface EngineLoadOptions {
+  engine?: SharedEngine;
   onPlaybackBlocked?: (error: unknown) => void;
 }
 
@@ -50,7 +55,8 @@ async function init(): Promise<AvatarEngine> {
   if (!initPromise) {
     initPromise = (async () => {
       const canvas = document.getElementById(ENGINE_CANVAS_ID) as HTMLCanvasElement | null;
-      if (!canvas) throw new Error("v2 嘴型畫布尚未就緒");
+      const gnmCanvas = document.getElementById(GNM_CANVAS_ID) as HTMLCanvasElement | null;
+      if (!canvas || !gnmCanvas) throw new Error("v2 嘴型畫布尚未就緒");
       const { AvatarEngine } = await import("../../../shared/avatar-engine/index.mjs");
       const video = document.createElement("video");
       video.hidden = true;
@@ -60,6 +66,7 @@ async function init(): Promise<AvatarEngine> {
       try {
         const engine = await AvatarEngine.create({
           canvas,
+          gnmCanvas,
           video,
           runtimeBaseUrl: ENGINE_BASE_URL,
           onError: (failure) => {
@@ -99,8 +106,10 @@ async function loadCharacter(
   try {
     const engine = await init();
     if (revision !== latestLoad) return;
+    const base = `${CHARACTER_ASSETS_BASE}/${encodeURIComponent(charId)}`;
     try {
-      await engine.loadCharacter(`${CHARACTER_ASSETS_BASE}/${encodeURIComponent(charId)}`, { signal });
+      if (options.engine === "gnm") await engine.loadGnmCharacter(base, { signal });
+      else await engine.loadCharacter(base, { signal });
     } catch (failure) {
       if (!isPlaybackBlocked(failure)) throw failure;
       // 自動播放被擋：人物已載好，等使用者點一下畫面再播。
@@ -118,20 +127,20 @@ async function loadCharacter(
   }
 }
 
-/** Stop speaking and the video while another engine is on screen. */
+/** Stop speaking, painting and the video while the original engine is on screen. */
 function suspend(): void {
   latestLoad++;
   loadAbort?.abort();
   loadAbort = null;
   isLoading.value = false;
-  instance?.stop();
-  instance?.video.pause();
+  instance?.suspend();
   currentCharId.value = null;
   currentProjectId.value = null;
 }
 
+/** The video on screen, or null when the character has none. */
 function video(): HTMLVideoElement | null {
-  return instance?.video ?? null;
+  return instance?.visibleVideo ?? null;
 }
 
 const engineAudio: EngineAudio = {

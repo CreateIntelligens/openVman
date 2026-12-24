@@ -11,6 +11,7 @@ const options = { characterId: "demo", embedKey: "test-key", engines: ["v2"] };
 function page({ lookup = () => Response.json({ engines: { demo: setting } }), missing, storage, startError, loadError, serve } = {}) {
   const requests = [];
   const calls = [];
+  const canvases = [];
   const original = {
     pause() { calls.push("pause"); },
     removeAttribute(name) { calls.push("clear " + name); },
@@ -38,6 +39,13 @@ function page({ lookup = () => Response.json({ engines: { demo: setting } }), mi
   });
   const engine = {
     video: new EventTarget(), subscribe() {},
+    gnm: false,
+    get visibleVideo() { return this.gnm ? null : this.video; },
+    async loadGnmCharacter(base, assets) {
+      if (loadError) throw loadError;
+      this.gnm = true;
+      calls.push(["gnm", base, ...assets.payload]);
+    },
     async loadCharacter(base, assets) { if (loadError) throw loadError; calls.push([base, ...assets.payload, assets.videoUrl.startsWith("blob:")]); },
     async prepare() {},
     speaking: false, bufferedSeconds: 0,
@@ -62,6 +70,7 @@ function page({ lookup = () => Response.json({ engines: { demo: setting } }), mi
         assert.equal(config.runtimeBaseUrl, origin + "/static/sdk/engine/");
         if (startError) throw startError;
         calls.push(config.audioOutput);
+        canvases.push([config.canvas?.id, config.gnmCanvas?.id]);
         return engine;
       } } };
     },
@@ -77,7 +86,7 @@ function page({ lookup = () => Response.json({ engines: { demo: setting } }), mi
       return new Response(Uint8Array.of(31, 139), { headers: { "last-modified": "today" } });
     },
   });
-  return { sdk: window.OpenVmanAvatar, requests, calls, original, window, engine };
+  return { sdk: window.OpenVmanAvatar, requests, calls, canvases, original, window, engine };
 }
 
 test("v2 owns the video, decoded audio and PCM, and never fetches legacy assets", async () => {
@@ -241,6 +250,63 @@ test("an engine the site did not ask for is not used, whatever the character is 
   const { sdk, calls } = page({ lookup: () => Response.json({ engines: { demo: { ...setting, mouth_engine: "gnm" } } }) });
   await assert.rejects(sdk.init(options), { code: "RESOURCE_LOAD_FAILED" });
   assert.deepEqual(calls, []);
+});
+
+const gnmSetting = { mouth_engine: "gnm", has_render_data: true, has_gnm_data: true };
+const gnmLookup = () => Response.json({ engines: { demo: gnmSetting } });
+const both = { ...options, engines: ["gnm", "v2"] };
+
+test("gnm draws on the page's canvas from one file and has no video to wait for", async () => {
+  const { sdk, requests, calls, canvases } = page({ lookup: gnmLookup });
+  const avatar = await sdk.init({ ...options, engines: ["gnm"] });
+  assert.deepEqual(requests.map(r => r.url), [
+    origin + "/api/v1/public/avatar/mouth-engines",
+    origin + "/static/characters/demo/gnm_face.vman.gz",
+  ]);
+  assert.deepEqual(calls, ["speaker", "pause", "clear src", "load", ["gnm", origin + "/static/characters/demo", 31, 139]]);
+  // The canvas on the page becomes WebGL, so the engine's 2D canvas must be another one.
+  assert.deepEqual(canvases, [[undefined, "canvas_video"]]);
+  assert.equal(avatar.videoAwaitingGesture, false);
+  await avatar.pushPcm(Int16Array.of(5));
+  assert.deepEqual(calls.at(-1), [5]);
+  avatar.destroy();
+  assert.equal(calls.at(-1), "dispose");
+});
+
+test("v2 still draws on the page's canvas", async () => {
+  const { sdk, canvases } = page();
+  (await sdk.init(both)).destroy();
+  assert.deepEqual(canvases, [["canvas_video", undefined]]);
+});
+
+for (const [why, engines, config] of [
+  ["the site only turned v2 on", ["v2"], { lookup: gnmLookup }],
+  ["the site only turned gnm on but the character is v2", ["gnm"], {}],
+  ["the photo character's file is missing", ["gnm"], { lookup: () => Response.json({ engines: { demo: { ...gnmSetting, has_gnm_data: false } } }) }],
+  ["the browser cannot draw it", ["gnm"], { lookup: gnmLookup, loadError: new Error("WebGL is gone") }],
+  ["the output is silent", ["gnm"], { lookup: gnmLookup, silent: true }],
+]) {
+  test(`the original shows when ${why}`, async () => {
+    const { sdk, requests, calls } = page(config);
+    // Deliberately stop at the legacy downloads. Its startup has separate tests.
+    await assert.rejects(sdk.init({ ...options, engines, ...(config.silent && { audioOutput: "silent" }) }), { code: "RESOURCE_LOAD_FAILED" });
+    assert.ok(requests.some(r => r.url.endsWith("/static/characters/demo/combined_data.json.gz")));
+    assert.ok(!calls.some(call => call[0] === "gnm"));
+  });
+}
+
+test("a stored gnm copy shows while the server is down, and not the engine used before", async () => {
+  const storage = cacheStorage(), down = () => new Response(null, { status: 503 });
+  for (const lookup of [undefined, gnmLookup]) {                     // v2 at first, then an administrator chose gnm
+    const avatar = await page({ storage, ...(lookup && { lookup }) }).sdk.init(both);
+    await settle();
+    avatar.destroy();
+  }
+  const offline = page({ storage, lookup: down, serve: down });
+  const avatar = await offline.sdk.init(both);
+  assert.equal(avatar.assetsFromCache, true);
+  assert.equal(offline.calls.at(-1)[0], "gnm");
+  avatar.destroy();
 });
 
 test("engines must be a list of names, and belongs to the settings of a running avatar", async () => {

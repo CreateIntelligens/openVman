@@ -4,6 +4,7 @@
 
 ### Added
 
+- **[2026-12-24]** **人物可以改用 gnm，讓一張照片說話（預設仍是原版，還沒有人物開啟）**：後台[「嘴型」選單](docs/guides/avatar-character-assets.md)多了 gnm，人物要先有 `gnm_face.vman.gz`，用新端點 `PUT /api/v1/avatar/{char_id}/gnm-data` 上傳；兩支 `mouth-engines` 端點多了 `has_gnm_data`。前台與後台「試用」照人物設定顯示；嵌入網站要在 [Avatar SDK](docs/guides/avatar-embed/README.md) 的 `engines` 寫 `"gnm"` 才會用。瀏覽器畫不出來時退回原版。真手機與展示機還沒測，也還不能從照片自動產生。
 - **[2026-12-24]** **實驗嘴型引擎可以即時調整畫法**：[`setTuning()`](frontend/shared/avatar-engine/README.md) 開放張嘴大小、嘴唇厚度、嘟嘴、放鬆笑容、牙齒與速度六項，各有上下限與建議範圍；不呼叫時畫面不變。前台與後台還沒有接上。
 - **[2026-12-24]** **照片人物引擎（尚未啟用）**：[`PhotoEngine`](frontend/shared/avatar-engine/gnm/README.md) 讓一張正面照片做成的人物開口說話，沿用實驗嘴型引擎的聲音播放與嘴型模型，不需要影片。前台、SDK、後台與素材產製都還沒接上，現有人物不受影響。
 - **[2026-12-24]** **產生實驗嘴型資料時會提醒素材問題**：[`python -m pipeline.video_lips`](avatar-pipeline/README.md) 的輸出多了 `warnings`，指出嘴巴太小、臉側向一邊、整段露齒，或有時露齒有時閉嘴。只提醒，不擋下產生。

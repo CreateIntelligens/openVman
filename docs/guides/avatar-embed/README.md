@@ -13,7 +13,7 @@ SDK 有兩種使用方式。預設是**播放模式**：只做角色渲染、音
 
 ## 啟用 v2 嘴型
 
-不需要 v2 的網站什麼都不用改：沒寫 `engines` 一律使用原版，SDK 不會查詢嘴型設定，後台替人物選了別的引擎也不影響。
+不需要新引擎的網站什麼都不用改：沒寫 `engines` 一律使用原版，SDK 不會查詢嘴型設定，後台替人物選了別的引擎也不影響。
 
 1. 依[人物素材指南](../avatar-character-assets.md)從人物自己的 `01.webm` 補產生 `render_data.json.gz`，保留原版素材。在後台人物卡片將「嘴型」改為「v2」。
 2. 在網站的 `init()` 加上 `engines: ["v2"]`。兩邊都設定了才會用 v2：只改後台或只改網站，都維持原版。
@@ -21,6 +21,14 @@ SDK 有兩種使用方式。預設是**播放模式**：只做角色渲染、音
 4. 在瀏覽器確認初始化有請求 `GET /api/v1/public/avatar/mouth-engines`。例如 `{"engines":{"demo":{"mouth_engine":"v2","has_render_data":true}}}` 表示人物 demo 使用 v2。若有 `embedKey`，查詢會帶 `X-Embed-Key`，適用與公開人物清單相同的來源、專案與人物限制，但不計入金鑰的每分鐘與每日次數，另有每把金鑰每分鐘 600 次的上限。未帶金鑰只看得到全域公開人物。
 
 `engines` 寫了 v2，但查詢失敗、超過 2 秒、沒有對應設定、缺少 v2 嘴型資料或下載人物檔失敗時，SDK 走原版載入流程。後端暫時沒有回答（逾時或 5xx，例如換版重啟）而瀏覽器存有 v2 的人物檔時，照樣用 v2 顯示。引擎程式不存在瀏覽器裡，所以整個 openVman 都連不上時，v2 人物無法顯示，這點與原版不同。iOS 關閉「自動播放影片預覽」時，v2 人物改用原版，並照原版的方式等使用者點一下。若模組、Worker 或模型無法啟動，或人物檔在這個瀏覽器播不出來（例如宿主網站的 CSP 沒有允許 `worker-src blob:` 或 `media-src blob:`），SDK 會在 console 留下警告並改用原版，嵌入頁照常可用。`audioOutput: "silent"` 一律使用原版，因為 v2 需要使用者手勢才能啟動時鐘。v2 成功載入時只將 `render_data.json.gz` 和 `01.webm` 成組存入 Cache Storage，模組與模型使用 HTTP 快取，無須下載原版 runtime。此時 `assetsFromCache` 只描述人物檔。
+
+### gnm（一張照片做成的人物）
+
+步驟與 v2 相同，`engines` 寫 `["gnm"]`，兩種都要就寫 `["v2", "gnm"]`；用哪一種由後台替人物選的決定，不在清單裡的用原版。與 v2 不同的地方：
+
+- 人物只下載 `gnm_face.vman.gz`（約 1～1.3 MB），不下載也不播放影片，所以不會因為影片被擋而要使用者點一下；聲音仍要使用者操作過頁面才能播。另外從 `/static/sdk/engine/three/` 載入 three.js（約 690 KB，傳輸時壓縮）。
+- `#canvas_video` 改用 WebGL。瀏覽器沒有 WebGL 2、著色器無法編譯或不支援需要的畫布格式時，退回原版。
+- 還沒在真手機與展示機測過。
 
 v2 自行排程與播放 PCM，`audioLeadMs` 及下文的原版起播緩衝規則只適用於原版。宿主連續呼叫 `pushPcm()` 時，停送 300 ms 且緩衝剩不到 0.3 秒才視為該段結束，緩衝還夠時中途停頓不會切斷。v2 的 `rebuildAudio()` 會中斷播放並嘗試恢復引擎時鐘。若裝置音訊仍未恢復，請重新載入頁面。
 
@@ -79,7 +87,7 @@ const avatar = await OpenVmanAvatar.init({
 | `cacheAssets` | 否 | `true` | 把播放程式與人物檔存進瀏覽器（見下方「素材存在瀏覽器」）。設 `false` 則每次都從網路下載、不寫入瀏覽器。 |
 | `audioLeadMs` | 否 | `150` | `pushPcm` 每段話開頭先扣住的毫秒數（0～2000）：收滿這段時間的 PCM 再一起送進嘴型模型並開始播，照播放速度送 PCM 時嘴才張得開。這段期間 `speaking` 不會先發 `start`。`ask()` 念回答時依回答長度加大：預估音長（中文約每秒 4 字）的 4%，至少是這個值、最多 800 ms（這個值更大時以它為準），回答越長越不容易在中途斷音。設 `0` 則收到就播（舊行為），`ask()` 也不再加大。宿主若已自己扣住開頭，請設 `0`，避免延遲疊加。 |
 | `audioOutput` | 否 | `speaker` | `speaker` 由 SDK 播放音訊；`silent` 保留播放時間軸與嘴型但靜音，適用於宿主另行播放同一段音訊的情境。`silent` 以頁面時鐘排程、不建立 AudioContext，沒被使用者點過的視窗（開機後的 kiosk、`window.open` 開出的視窗）也能對嘴，不會丟 `AUTOPLAY_BLOCKED`。 |
-| `engines` | 否 | 無 | 這個網站願意使用的新引擎，目前只有 `["v2"]`。沒寫或空陣列一律用原版。人物在後台選的引擎不在清單裡，也用原版。SDK 不認得的名稱會略過；不是字串陣列時丟 `INVALID_OPTIONS`。啟用步驟見[啟用 v2 嘴型](#啟用-v2-嘴型)。 |
+| `engines` | 否 | 無 | 這個網站願意使用的新引擎，可寫 `"v2"`、`"gnm"`。沒寫或空陣列一律用原版。人物在後台選的引擎不在清單裡，也用原版。SDK 不認得的名稱會略過；不是字串陣列時丟 `INVALID_OPTIONS`。啟用步驟見[啟用 v2 嘴型](#啟用-v2-嘴型)。 |
 | `embedKey` | 否 | 無 | 對話模式用的 embed key。設定後 `ask()` 會帶 `X-Embed-Key` 且不送 cookie；未設定則以同源 session cookie 呼叫。 |
 | `projectId` | 否 | 後端預設 | `ask()` 使用的專案 ID。使用 embed key 時必須與該金鑰綁定的專案一致，否則回 403。 |
 | `personaId` | 否 | 後端預設 | `ask()` 使用的人格 ID。 |
@@ -308,6 +316,7 @@ location /static/characters/ {
 | `/api/v1/public/avatar/mouth-engines` | 依公開人物清單權限提供引擎設定，僅供讀取。 |
 | `/static/sdk/engine/` | v2 模組、Worker、模型與 manifest。 |
 | `/static/characters/<characterId>/render_data.json.gz` | v2 嘴型資料，與影片使用相同權限。 |
+| `/static/characters/<characterId>/gnm_face.vman.gz` | gnm 照片人物資料，與影片使用相同權限。 |
 | `/static/sdk/runtime/OpenVmanAvatarRuntime.js` | 內部 runtime 公開別名。 |
 | `/static/sdk/runtime/OpenVmanAvatarRuntime.wasm` | 內部 WASM 公開別名。 |
 | `/api/v1/characters` | 可用角色清單（唯讀）。不帶憑證只列全域公開的人物；帶 `X-Embed-Key` 時只列金鑰允許的人物：全域公開人物加上金鑰綁定專案的專屬與指派人物，列出的人物素材都讀得到。 |
