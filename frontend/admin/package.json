@@ -36,6 +36,7 @@
   },
   "pnpm": {
     "overrides": {
+      "postcss-selector-parser@<6.1.6": "6.1.6",
       "parse5@<8.1.1": "8.1.1",
       "semver@<6.3.2": "6.3.2"
     }

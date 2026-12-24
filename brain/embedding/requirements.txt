@@ -2,9 +2,9 @@ fastapi==0.141.1
 uvicorn[standard]==0.52.3
 pydantic==2.13.4
 httpx==0.28.1
-huggingface_hub==1.33.0
+huggingface_hub==2.8.0
 torch==2.13.0
-transformers==5.19.0
-sentence-transformers[image]==6.1.0
+transformers==5.25.0
+sentence-transformers[image]==6.2.0
 pytest==9.1.1
 pytest-asyncio==1.4.0

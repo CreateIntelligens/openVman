@@ -1,6 +1,9 @@
 import { FramePlayer } from "./frame-player.mjs";
 import { loadCharacter, repairTrackingJumps, smoothTracking, validateLipFrame } from "./character-adapter.mjs";
+import { MOUTH_TUNING, resolveTuning } from "./tuning.mjs";
 import { StreamingPlaybackController } from "./inference/streaming-playback.mjs";
+
+export { MOUTH_TUNING };
 
 const interrupted = () => new DOMException("播放已取消", "AbortError");
 
@@ -223,9 +226,17 @@ export class AvatarEngine {
     this.player?.dispose({ keepVideo: true });
     const character = { ...this.rig, frames: smoothTracking(repairTrackingJumps(data.frames)) };
     [this.canvas.width, this.canvas.height] = data.frameSize;
-    this.player = new FramePlayer(this.canvas, this.video, character);
+    this.player = new FramePlayer(this.canvas, this.video, character, this.tuning);
     this.player.videoSource = this.options.videoSource;
     this.player.start();
+  }
+
+  /** How the mouth is drawn (tuning.mjs), from the next paint on and for characters loaded later. */
+  setTuning(values) {
+    this.tuning = resolveTuning(values);
+    this.player?.setTuning(this.tuning);
+    // A copy: editing what comes back must not reach the next character unasked.
+    return { ...this.tuning };
   }
 
   waitForVideo(signal) {

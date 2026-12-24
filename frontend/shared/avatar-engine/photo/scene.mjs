@@ -110,7 +110,7 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
       mouth: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: 9000 }),
       photo: face,
     });
-    return { inside, skin, box, channels: portrait.channels, around: buildAround(portrait),
+    return { inside, skin, sheet, box, channels: portrait.channels, around: buildAround(portrait),
       /** 1: as fitted. Less lets the lips cover the teeth, more brings both rows into the opening. */
       showTeeth(share) {
         const less = Math.max(0, 1 - share), more = Math.max(0, share - 1);
@@ -338,6 +338,8 @@ export function createScene(THREE, canvas, { keepPicture = false } = {}) {
     view.scenes.inside.remove(head.inside);
     view.scenes.skin.remove(head.skin);
     head.skin.geometry.dispose();
+    head.sheet?.geometry.dispose();
+    head.sheet?.material.dispose();
     for (const mesh of [head.inside, head.skin]) for (const material of mesh.material) if (material !== HIDDEN) material.dispose();
     if (head.around) {
       view.scenes.around.remove(head.around);

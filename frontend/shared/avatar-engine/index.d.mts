@@ -12,6 +12,9 @@ export interface EngineOptions {
   onSpeakingChange?: (speaking: boolean) => void;
   onError?: (error: Error) => void;
 }
+export type MouthTuningName = 'opening' | 'lips' | 'rounding' | 'relax' | 'teeth' | 'speed';
+export type MouthTuning = Record<MouthTuningName, number>;
+export const MOUTH_TUNING: Readonly<Record<MouthTuningName, Readonly<{ initial: number; min: number; max: number; suggested: readonly [number, number] }>>>;
 export function decodeRenderPayload(bytes: Uint8Array): Promise<RenderData>;
 export class AvatarEngine {
   static create(options: EngineOptions): Promise<AvatarEngine>;
@@ -24,6 +27,7 @@ export class AvatarEngine {
   prepare(): Promise<void>;
   loadCharacter(base: string, options?: {signal?: AbortSignal; payload?: Uint8Array; videoUrl?: string}): Promise<void>;
   applyCharacterData(data: RenderData): void;
+  setTuning(values?: Partial<MouthTuning>): MouthTuning;
   appendPcm(pcm: Int16Array): Promise<void>;
   finishAudio(): Promise<void>;
   stop(): void;

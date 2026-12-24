@@ -6,20 +6,20 @@
  * 0 and 1, and close to the step before. It is the fit the character was judged with, which saw the whole
  * sentence at once; here only the past is known.
  */
-import { CHANNELS, COST, FIELD, GRAM, TO_CHANNELS } from "./channel-table.mjs";
+import { LATENT_REACH as REACH, LIP_FIELD, OPENING_GAIN_FROM as OPEN_FROM } from "../character-adapter.mjs";
+import { DEFAULT_TUNING } from "../tuning.mjs";
+import { CHANNELS, COST, GRAM, TO_CHANNELS } from "./channel-table.mjs";
 
 export { CHANNELS };
 
+// What each control does to the lips: the v2 mouth's table, one row of 20 numbers per control.
+const FIELD = LIP_FIELD.upper.map((upper, k) => [...upper, ...LIP_FIELD.lower[k], ...LIP_FIELD.outerUpper[k], ...LIP_FIELD.outerLower[k]]);
 const CONTROLS = FIELD.length;
 const POINTS = FIELD[0].length;
 const COUNT = CHANNELS.length;
 const RIDGE = 1e-3;
 const SMOOTH = 0.05;
 const ITERATIONS = 40;
-// The same limits as the v2 mouth: a stray output cannot fold the lips, and only a mouth
-// already open is opened further.
-const REACH = 32;
-const OPEN_FROM = [0.02, 0.07];
 const LINE_AT = Array.from({ length: 9 }, (_, i) => i / 8);
 
 const ease = (value) => {
@@ -54,7 +54,7 @@ function seal(field) {
 }
 
 /** Controls to the 20 numbers of the lip field, in mouth widths. */
-export function lipField(controls, opening = 1.3) {
+export function lipField(controls, opening = DEFAULT_TUNING.opening) {
   let gap = 0, length = 0;
   for (let k = 0; k < CONTROLS; k++) gap += controls[k] * (FIELD[k][5] - FIELD[k][0]);
   const wider = 1 + (opening - 1) * ease((gap - OPEN_FROM[0]) / (OPEN_FROM[1] - OPEN_FROM[0]));
@@ -86,7 +86,7 @@ export class ChannelSolver {
   reset() { this.last.fill(0); }
 
   /** Channels for one step of controls. */
-  step(controls, opening = 1.3) {
+  step(controls, opening = DEFAULT_TUNING.opening) {
     const field = lipField(controls, opening), wanted = new Float64Array(COUNT), before = this.last;
     for (let p = 0; p < POINTS; p++) for (let c = 0; c < COUNT; c++) wanted[c] += field[p] * TO_CHANNELS[p][c];
     let now = Float64Array.from(before), ahead = Float64Array.from(before), t = 1;

@@ -19,7 +19,7 @@ await engine.loadCharacter("/static/characters/<人物>");
 
 ## 嘴型
 
-模型每 40ms 給六個控制值。`channels.mjs` 用 `LIP_FIELD` 的同一張表換成上下唇的位置，再求出最接近的 14 個臉部通道（每個 0～1，並貼近前一步）。每步約 0.1ms，和看完整句才求解的結果相關 0.99 以上。模型或 `LIP_FIELD` 更換時，`channel-table.mjs` 要一起重產；`tests/photo-channels.test.mjs` 會比對兩邊的下巴係數。
+模型每 40ms 給六個控制值。`channels.mjs` 用 `LIP_FIELD` 的同一張表換成上下唇的位置，再求出最接近的 14 個臉部通道（每個 0～1，並貼近前一步）。每步約 0.1ms，和看完整句才求解的結果相關 0.99 以上。嘴型的係數表、張嘴的門檻與可調整的範圍都直接取自 v2（`LIP_FIELD`、`OPENING_GAIN_FROM`、`tuning.mjs`），v2 改了這裡就跟著改；`channel-table.mjs` 只剩臉部網格本身的係數，換 3D 臉時才要重產。通道以名稱對應，素材少了某個通道或順序不同都可以。
 
 說話中的停頓由模型的「說話中」旗標分辨；停止時嘴型在約 0.25 秒內淡出。
 

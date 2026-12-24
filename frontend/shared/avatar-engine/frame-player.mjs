@@ -1,10 +1,14 @@
 import { coverFrameMarker, createMarkerReader, frameOnScreen } from "./frame-sync.mjs";
 import { CharacterBinding, MouthDynamics, decodeMouthPose } from "./character-adapter.mjs";
 import { SurfaceRenderer } from "./renderer.mjs";
+import { DEFAULT_TUNING, resolveTuning } from "./tuning.mjs";
+
+// No side of the drawn mouth goes past this, however large the person is in the picture.
+const MAX_SURFACE = 720;
 
 /** Video decoding and compositing use DOM coordinates, independently of GPU coordinates. */
 export class FramePlayer {
-  constructor(canvas, video, character) {
+  constructor(canvas, video, character, tuning) {
     this.canvas = canvas;
     this.video = video;
     this.character = character;
@@ -16,16 +20,17 @@ export class FramePlayer {
     // same frame restores only that region instead of converting the whole video again.
     this.clean = document.createElement("canvas");
     this.cleanContext = this.clean.getContext("2d");
-    // The mesh lives in 180 units, but its pixels must outnumber the video's or the
-    // whole crop visibly softens the moment a large character starts speaking.
-    const side = Math.max(...character.frames.map(({ region }) => region[2] - region[0]));
-    this.surfaceSize = Math.max(180, Math.min(360, Math.ceil(side * 1.25)));
+    // The video's pixels go in one for one and the mouth is drawn at twice their number, so
+    // coming back they are averaged in exact pairs. Scaled by odd amounts both ways, as before,
+    // the skin around a speaking mouth kept only some four fifths of its detail.
+    this.skinSize = Math.max(...character.frames.map(({ region }) => this.wholePixels(region)[2]));
+    this.surfaceScale = Math.min(2, MAX_SURFACE / this.skinSize);
     this.skin = document.createElement("canvas");
-    this.skin.width = this.skin.height = this.surfaceSize;
+    this.skin.width = this.skin.height = this.skinSize;
     this.skinContext = this.skin.getContext("2d");
     this.surface = document.createElement("canvas");
-    this.surface.width = this.surface.height = this.surfaceSize;
-    this.binding = new CharacterBinding(character);
+    this.surface.width = this.surface.height = Math.round(this.skinSize * this.surfaceScale);
+    this.binding = new CharacterBinding(character, resolveTuning(tuning));
     this.renderer = new SurfaceRenderer(this.surface, character);
     this.controls = new Float32Array(12);
     this.dynamics = new MouthDynamics();
@@ -51,7 +56,8 @@ export class FramePlayer {
     // Paint rate varies, so the pose eases by elapsed time rather than per paint.
     const elapsed = Math.min(0.1, (started - (this.lastDraw ?? started)) / 1000);
     this.lastDraw = started;
-    const pose = this.dynamics.step(decodeMouthPose(this.controls), elapsed);
+    const tuning = this.binding.tuning ?? DEFAULT_TUNING;
+    const pose = this.dynamics.step(decodeMouthPose(this.controls, tuning), elapsed * tuning.speed);
     ctx.save();
     ctx.globalAlpha = 1;
     if (fresh) {
@@ -76,13 +82,14 @@ export class FramePlayer {
     // A neutral control vector keeps the source frame byte-for-byte: sending
     // the crop through two resamplers would soften a resting mouth.
     if (overlay) {
-      const size = this.surfaceSize;
-      this.skinContext.clearRect(0, 0, size, size);
-      this.skinContext.drawImage(canvas, x, y, right - x, bottom - y, 0, 0, size, size);
-      this.renderer.render(geometry, this.skin);
+      const [left, top, side] = this.wholePixels([x, y, right, bottom]), all = this.skinSize;
+      this.skinContext.clearRect(0, 0, all, all);
+      this.skinContext.drawImage(canvas, left, top, side, side, 0, 0, side, side);
+      this.renderer.render(geometry, this.skin, [(right - x) / all, (x - left) / all, (y - top) / all]);
       ctx.globalCompositeOperation = "source-over";
       ctx.globalAlpha = geometry.activity;
-      ctx.drawImage(this.surface, x, y, right - x, bottom - y);
+      const drawn = side * this.surfaceScale;
+      ctx.drawImage(this.surface, 0, 0, drawn, drawn, left, top, side, side);
     }
     ctx.restore();
     this.paints.push({
@@ -92,6 +99,16 @@ export class FramePlayer {
       controls: Array.from(this.controls),
     });
     if (this.paints.length > 300) this.paints.shift();
+  }
+
+  /** The square of whole video pixels around a crop, kept inside the frame: [left, top, side]. */
+  wholePixels([x, y, right, bottom]) {
+    const { width, height } = this.canvas;
+    let left = Math.floor(x), top = Math.floor(y);
+    const side = Math.min(width, height, Math.max(Math.ceil(right) - left, Math.ceil(bottom) - top));
+    left = Math.max(0, Math.min(left, width - side));
+    top = Math.max(0, Math.min(top, height - side));
+    return [left, top, side];
   }
 
   /** The decoder's presented-frame counter, or undefined where the browser has none. */
@@ -143,6 +160,9 @@ export class FramePlayer {
     }
   }
 
+  /** Takes effect on the next paint, mid-sentence included. */
+  setTuning(values) { this.binding.tuning = resolveTuning(values); }
+
   /** Stop speaking: the mouth eases shut while painting, or at once when it is not. */
   releaseControls() {
     this.controls.fill(0);
@@ -152,7 +172,7 @@ export class FramePlayer {
   /** Pose a frozen frame directly; live playback eases through draw() instead. */
   holdControls(vector) {
     this.controls.set(vector);
-    this.dynamics.snap(decodeMouthPose(this.controls));
+    this.dynamics.snap(decodeMouthPose(this.controls, this.binding?.tuning));
   }
 
   start() {

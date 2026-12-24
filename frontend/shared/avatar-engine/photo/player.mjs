@@ -1,5 +1,6 @@
 /** Shows a photo character. Takes the place of FramePlayer, so the engine's sound and mouth model stay as they are. */
-import { ChannelSolver } from "./channels.mjs";
+import { resolveTuning } from "../tuning.mjs";
+import { CHANNELS, ChannelSolver } from "./channels.mjs";
 import { createMotion } from "./motion.mjs";
 import { createScene } from "./scene.mjs";
 
@@ -7,17 +8,6 @@ const SPEAKING = 6;
 const FADE_SECONDS = 0.07;
 const FIT_EVERY = 0.5;
 const BLINK_SECONDS = 0.09;
-
-// Default, least and most, as the v2 mouth allows them.
-const TUNING = { opening: [1.3, 0.8, 2], lips: [1, 0.7, 1.5], rounding: [1, 0, 2.5], relax: [1, 0, 1], teeth: [1, 0, 1.8], speed: [1, 0.4, 2.5] };
-
-/** A complete, bounded set: what is missing or not a number keeps its default. */
-export function resolvePhotoTuning(values) {
-  return Object.fromEntries(Object.entries(TUNING).map(([name, [initial, least, most]]) => {
-    const value = values?.[name];
-    return [name, Number.isFinite(value) ? Math.max(least, Math.min(most, value)) : initial];
-  }));
-}
 
 export class PhotoPlayer {
   constructor(THREE, canvas, character, pictures, tuning, options = {}) {
@@ -38,7 +28,7 @@ export class PhotoPlayer {
   }
 
   /** Takes the v2 mouth's settings; lips and relax would change the photo itself and do nothing here. */
-  setTuning(values) { this.tuning = resolvePhotoTuning(values); }
+  setTuning(values) { this.tuning = resolveTuning(values); }
 
   /**
    * The model's step on show and the one after it. Each is solved once, in order, as the sound reaches it. Steps are
@@ -52,8 +42,9 @@ export class PhotoPlayer {
     if (next && next !== this.ahead?.controls) this.ahead = this.solve(next);
     const share = next ? phase : 0;
     for (let i = 0; i <= SPEAKING; i++) this.controls[i] = next ? current[i] + (next[i] - current[i]) * share : current[i];
-    const { channels } = this.character, to = next ? this.ahead.weights : this.step.weights;
-    this.wanted = Object.fromEntries(channels.slice(0, to.length).map((name, i) => [name, this.step.weights[i] + (to[i] - this.step.weights[i]) * share]));
+    // By name: a character may hold fewer channels, or keep them in another order. The scene leaves out what it lacks.
+    const to = next ? this.ahead.weights : this.step.weights;
+    this.wanted = Object.fromEntries(CHANNELS.map((name, i) => [name, this.step.weights[i] + (to[i] - this.step.weights[i]) * share]));
   }
 
   solve(controls) { return { controls, weights: this.solver.step(controls, this.tuning.opening) }; }
