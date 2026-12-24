@@ -99,6 +99,36 @@ def test_ping_pong_plays_back_without_repeating_the_ends(tmp_path, monkeypatch):
     assert _levels(tmp_path / "pp.mkv") == levels + [130, 100, 70, 40]
 
 
+def test_opaque_detection_returns_independent_packed_bgr():
+    frame = np.full((3, 5, 4), [8, 90, 220, 255], dtype=np.uint8)
+    original = frame.copy()
+    flat = frames.flatten_for_detection(frame)
+
+    assert flat.shape == (3, 5, 3)
+    assert flat.dtype == np.uint8
+    assert flat.flags.c_contiguous
+    np.testing.assert_array_equal(flat, original[..., :3])
+    flat[:] = 0
+    np.testing.assert_array_equal(frame, original)
+
+
+def test_one_translucent_pixel_preserves_float_blending():
+    frame = np.full((3, 5, 4), [8, 90, 220, 255], dtype=np.uint8)
+    # At alpha 136, integer blending would round the blue channel differently.
+    frame[-1, -1, 3] = 136
+    bgr = frame[..., :3].astype(np.float32)
+    alpha = frame[..., 3:4].astype(np.float32) / 255.0
+    expected = bgr * alpha + frames.DETECTION_BACKGROUND * (1.0 - alpha)
+    np.testing.assert_array_equal(
+        frames.flatten_for_detection(frame), expected.astype(np.uint8)
+    )
+
+
+def test_fully_transparent_detection_is_uniform_grey():
+    frame = np.full((3, 5, 4), [8, 90, 220, 0], dtype=np.uint8)
+    assert (frames.flatten_for_detection(frame) == frames.DETECTION_BACKGROUND).all()
+
+
 def test_transparent_detection_background_is_flat_grey():
     frame = np.zeros((4, 4, 4), np.uint8)
     frame[0, 0] = [0, 0, 255, 255]
