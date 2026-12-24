@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 
-FROM node:26.12.1-alpine AS builder
+# 產出的 JS 與 CPU 架構無關，在原生架構建一次就好；arm64 用 QEMU 模擬時慢 10 倍以上。
+FROM --platform=$BUILDPLATFORM node:26.12.1-alpine AS builder
 
 WORKDIR /app
 COPY frontend/app/package.json frontend/app/pnpm-lock.yaml ./
@@ -27,9 +28,10 @@ RUN apk add --no-cache tzdata
 
 COPY frontend/app/nginx/default.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
-# 嵌入 SDK 冷啟動要抓的 runtime（wasm 約 5 MB）先壓好，nginx 用 gzip_static 直接送，
+# 嵌入 SDK 冷啟動要抓的 runtime（wasm 約 5 MB）與前台的 JS、CSS 先壓好，nginx 用 gzip_static 直接送，
 # 不必每個請求現場壓縮；-k 保留原檔給不收 gzip 的用戶端，壓縮檔沿用原檔的修改時間。
 RUN gzip -9 -k /usr/share/nginx/html/wasm/OpenVmanAvatarRuntime.wasm \
-    /usr/share/nginx/html/js/OpenVmanAvatarRuntime.js
+    /usr/share/nginx/html/js/OpenVmanAvatarRuntime.js \
+    && find /usr/share/nginx/html/assets -type f \( -name '*.js' -o -name '*.css' \) -exec gzip -9 -k {} +
 
 EXPOSE 80
