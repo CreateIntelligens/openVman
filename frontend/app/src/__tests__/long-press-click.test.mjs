@@ -85,6 +85,8 @@ test("touching something else does not lose the first press (PR #163 review)", (
   fire("pointerdown", { target: other, pointerId: 8 });
   wait(200);
   assert.equal(button.clicks, 1);
+  // 第一顆已經代按過，它自己的 click 這時才到也不能再按一次。
+  assert.equal(fire("click", { isTrusted: true, pointerId: 1 }).defaultPrevented, true);
 });
 
 test("the app installs it at startup", () => {

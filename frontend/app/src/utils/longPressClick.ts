@@ -45,10 +45,11 @@ export function installLongPressClick(root: Document = document): () => void {
   function onDown(event: PointerEvent): void {
     // 下一次按下開始時上一次的 click 還沒來，就不會來了。
     pressWaiting()
-    replaced = null
+    const button = buttonAt(event.target)
+    // 又按同一顆就是新的一下，不能再擋；按別顆時留著，上一顆晚到的 click 仍要擋。
+    if (replaced?.button === button) replaced = null
     press = null
     if (event.pointerType !== "touch" || !event.isPrimary) return
-    const button = buttonAt(event.target)
     if (button) press = { id: event.pointerId, button, x: event.clientX, y: event.clientY }
   }
 
