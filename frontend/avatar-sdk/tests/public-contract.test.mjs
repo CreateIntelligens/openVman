@@ -1254,3 +1254,9 @@ test("audio the microphone left interrupted (iOS) is resumed before playing", as
     silent.playAudio(new ArrayBuffer(8)), ({ code }) => code === "AUTOPLAY_BLOCKED",
   );
 });
+
+test("the bundle customers embed stays small", async () => {
+  const bundle = await readFile(bundleUrl, "utf8");
+  // Importing from "pako" instead of its inflate entry adds a compressor nobody uses, about 25 KB.
+  assert.ok(bundle.length < 80_000, `bundle is ${bundle.length} characters`);
+});

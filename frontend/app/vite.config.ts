@@ -4,12 +4,13 @@ import vue from "@vitejs/plugin-vue";
 import { defineConfig } from "vite";
 import checker from "vite-plugin-checker";
 
-const rootDir = __dirname;
+const rootDir = import.meta.dirname;
 
 export default defineConfig({
   plugins: [
     vue(),
-    checker({ vueTsc: true }),
+    // pnpm build 已先執行 vue-tsc --noEmit，開發時才需要外掛即時檢查。
+    checker({ vueTsc: true, enableBuild: false }),
   ],
   resolve: {
     alias: {
@@ -28,7 +29,7 @@ export default defineConfig({
     allowedHosts: true,
     // HMR 固定使用 wss 以避免 HTTPS 頁面的 mixed content。不設
     // clientPort，讓 Vite 從瀏覽器實際載入的 origin 推導 443 或 8787。
-    hmr: {
+    ws: {
       protocol: "wss",
       path: "/@vite/hmr",
     },
@@ -49,9 +50,11 @@ export default defineConfig({
     },
   },
   build: {
+    // 保留 Vite 6 的瀏覽器支援下限。
+    target: ["es2020", "edge88", "firefox78", "chrome87", "safari14"],
     outDir: "dist",
     assetsInlineLimit: 0, // Don't inline WASM or large assets
-    rollupOptions: {
+    rolldownOptions: {
       input: resolve(rootDir, "index.html"),
     },
   },
