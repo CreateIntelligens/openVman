@@ -17,7 +17,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 workers="${TEST_WORKERS:-10}"
 image="${TEST_IMAGE:-}"
 for container in "openvman-$service-1" "openvman-dev-$service-1"; do
-  [ -n "$image" ] || image="$(docker inspect "$container" --format '{{.Config.Image}}' 2>/dev/null || true)"
+  [ -n "$image" ] || image="$(docker inspect "$container" --format '{{.Image}}' 2>/dev/null || true)"
 done
 [ -n "$image" ] || { echo "找不到 $service 的 image，請用 TEST_IMAGE 指定" >&2; exit 2; }
 
