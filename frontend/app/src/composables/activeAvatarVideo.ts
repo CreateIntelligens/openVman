@@ -7,12 +7,14 @@
  * it has no data for. Code that only needs "the visible video" (autoplay prompts,
  * stall recovery, diagnostics) asks here instead.
  */
-let engineVideo: HTMLVideoElement | null = null
+// undefined: the original runtime is on screen. null: a character without a video (gnm) is, so nothing may
+// wait for one to play or ask for a tap to start it.
+let engineVideo: HTMLVideoElement | null | undefined
 
-export function setEngineVideo(video: HTMLVideoElement | null): void {
+export function setEngineVideo(video: HTMLVideoElement | null | undefined): void {
   engineVideo = video
 }
 
 export function activeAvatarVideo(): HTMLVideoElement | undefined {
-  return engineVideo ?? globalThis.window?.characterVideo
+  return engineVideo === undefined ? globalThis.window?.characterVideo : engineVideo ?? undefined
 }

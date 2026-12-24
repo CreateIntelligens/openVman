@@ -66,9 +66,9 @@ function fakeEngine() {
     calls: [],
     isReady: ref(true), isLoading: ref(false), error: ref(null),
     currentCharId: ref(null), currentProjectId: ref(null),
-    async loadCharacter(charId) { engine.calls.push(["load", charId]); engine.currentCharId.value = charId; },
+    async loadCharacter(charId, _projectId, { engine: kind }) { engine.calls.push(["load", charId, kind]); engine.currentCharId.value = charId; engine.shown = kind; },
     suspend: () => engine.calls.push(["suspend"]),
-    video: () => video,
+    video: () => (engine.shown === "gnm" ? null : video),
     emit: (state) => { for (const listener of listeners) listener(state); },
     engineAudio: {
       pushAudio: async (pcm) => { engine.calls.push(["push", pcm.length]); },
@@ -114,7 +114,7 @@ test("a v2 character runs on the engine and the original pauses", async () => {
   const { renderer, original, engine, originalVideo } = setup({ hero: "v2" });
   await renderer.loadCharacter("hero", undefined, "p1", {});
   assert.equal(renderer.activeEngine.value, "v2");
-  assert.deepEqual(engine.calls, [["load", "hero"]]);
+  assert.deepEqual(engine.calls, [["load", "hero", "v2"]]);
   assert.ok(originalVideo.paused, "the hidden original video stops decoding");
   assert.equal(originalVideo.src, "", "an original video without a source idles the vendor loop");
   assert.ok(originalVideo.loads > 0);
@@ -152,6 +152,48 @@ for (const reason of ["Refused to create a worker", "Init error: This browser do
     assert.equal(renderer.engineAudio(), null, "replies are heard through the original again");
   });
 }
+
+test("a gnm character has no video to wait for, and going back brings the original's", async () => {
+  const { renderer, engine, originalVideo } = setup({ photo: "gnm" });
+  await renderer.loadCharacter("photo", undefined, "p1", {});
+  assert.equal(renderer.activeEngine.value, "gnm");
+  assert.deepEqual(engine.calls, [["load", "photo", "gnm"]]);
+  assert.ok(originalVideo.paused);
+  assert.equal(activeAvatarVideo(), undefined, "the paused original must not ask for a tap");
+  assert.ok(renderer.engineAudio());
+  await renderer.loadCharacter("plain", undefined, "p1", {});
+  assert.equal(activeAvatarVideo(), originalVideo);
+  assert.deepEqual(engine.calls.at(-1), ["suspend"]);
+});
+
+test("between v2 and gnm the character before stays visible until the next one is there", async () => {
+  const { renderer, engine } = setup({ hero: "v2", photo: "gnm" });
+  await renderer.loadCharacter("hero", undefined, "p1", {});
+  const load = engine.loadCharacter;
+  let ready;
+  engine.loadCharacter = async (...args) => { await new Promise((resolve) => { ready = resolve; }); return load(...args); };
+  const switching = renderer.loadCharacter("photo", undefined, "p1", {});
+  assert.equal(renderer.activeEngine.value, "v2");
+  ready();
+  await switching;
+  assert.equal(renderer.activeEngine.value, "gnm");
+  assert.ok(!engine.calls.some(([name]) => name === "suspend"), "the sound keeps running");
+});
+
+test("a load that was overtaken does not decide what is on screen", async () => {
+  const { renderer, engine } = setup({ hero: "v2", photo: "gnm" });
+  await renderer.loadCharacter("hero", undefined, "p1", {});
+  const load = engine.loadCharacter, waiting = [];
+  engine.loadCharacter = async (...args) => { await new Promise((resolve) => waiting.push(resolve)); return load(...args); };
+  const late = renderer.loadCharacter("photo", undefined, "p1", {});
+  const newest = renderer.loadCharacter("hero", undefined, "p1", {});
+  waiting[1]();
+  await newest;
+  engine.loadCharacter = load;
+  waiting[0]();
+  await late;
+  assert.equal(renderer.activeEngine.value, "v2");
+});
 
 test("motion-profile characters always use the original runtime", async () => {
   const { renderer, engine } = setup({ "hciot-motion": "v2" });

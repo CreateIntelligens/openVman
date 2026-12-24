@@ -16,17 +16,19 @@ export interface AvatarCharacter {
   owner_project_id?: string | null;
   source?: "system" | "project" | "assigned" | "orphan";
   /**
-   * 以下兩個欄位不在 GET /api/v1/avatar 的回應裡（那支的格式不動），
+   * 以下欄位不在 GET /api/v1/avatar 的回應裡（那支的格式不動），
    * 由 fetchAvatarMouthEngines 另外取得後併進來。
    */
   has_render_data?: boolean;
+  has_gnm_data?: boolean;
   mouth_engine?: MouthEngine;
 }
 
-export type MouthEngine = "original" | "v2";
+export type MouthEngine = "original" | "v2" | "gnm";
 
 export interface MouthEngineInfo {
   has_render_data: boolean;
+  has_gnm_data: boolean;
   mouth_engine: MouthEngine;
 }
 

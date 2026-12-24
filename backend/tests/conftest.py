@@ -77,6 +77,9 @@ def _clear_auth_and_config_caches(tmp_path_factory):
         clear_gemini_route_cache()
         yield
         get_tts_config.cache_clear()
+        # 每個 runtime 開著 5 個檔案；不關的話，全套跑到後面會超過容器的開檔上限。
+        if get_auth_runtime.cache_info().currsize:
+            get_auth_runtime().database.close()
         get_auth_runtime.cache_clear()
         clear_gemini_route_cache()
 

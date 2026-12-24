@@ -26,6 +26,7 @@ from app.auth.resources import (
 )
 from app.auth.runtime import AuthRuntime, get_auth_runtime
 from app.avatar import jobs as avatar_jobs
+from app.avatar.gnm_sidecar import GnmDataError
 from app.avatar.store import (
     MOUTH_ENGINES,
     AvatarStore,
@@ -80,7 +81,7 @@ class UpdateLabelRequest(BaseModel):
 
 
 class UpdateMouthEngineRequest(BaseModel):
-    engine: str = Field(..., description="original（預設）或 v2；舊名稱 experimental 等同 v2")
+    engine: str = Field(..., description="original（預設）、v2 或 gnm；舊名稱 experimental 等同 v2")
 
 
 def _normalize_char_id_or_400(char_id: str) -> str:
@@ -528,6 +529,33 @@ def update_character_mouth_engine(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except RenderDataMissing as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"status": "ok", "char_id": cid, **info}
+
+
+# 實際檔案約 1～1.3 MB。
+GNM_MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+
+
+@router.put("/api/v1/avatar/{char_id}/gnm-data", summary="上傳 Avatar 角色的照片人物資料（gnm）")
+async def upload_character_gnm_data(
+    char_id: str,
+    data: UploadFile = File(...),
+    _admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+):
+    """只存檔，不切換引擎；切換另外用 `mouth-engine`。"""
+    cid = _normalize_char_id_or_400(char_id)
+    _ensure_may_change_character(runtime, _admin, cid)
+    try:
+        payload = await read_upload_limited(data, max_bytes=GNM_MAX_UPLOAD_BYTES, label="照片人物資料")
+        # 解壓與檢查會佔 CPU，不能卡住同一個 worker 上的對話。
+        info = await asyncio.to_thread(get_store().save_gnm_data, cid, payload)
+    except UploadLimitError as exc:
+        raise as_http_exception(exc) from exc
+    except CharacterNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except GnmDataError as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
     return {"status": "ok", "char_id": cid, **info}
 
 

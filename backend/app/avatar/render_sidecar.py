@@ -217,9 +217,9 @@ def normalize_render_data(data: bytes, *, limit: int) -> bytes:
     return _encode(validate_render_data(_json(_decompress(data, limit))), limit)
 
 
-def write_render_data(character_dir: Path, data: bytes) -> Path:
+def write_render_data(character_dir: Path, data: bytes, filename: str = RENDER_FILENAME) -> Path:
     """Replace the sidecar atomically so a reader never sees half a file."""
-    target = Path(character_dir) / RENDER_FILENAME
+    target = Path(character_dir) / filename
     with tempfile.NamedTemporaryFile(dir=character_dir, delete=False) as stream:
         temporary = Path(stream.name)
         stream.write(data)

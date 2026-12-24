@@ -59,7 +59,9 @@ def test_a_character_without_sidecar_reports_the_original_engine(store):
 
 def test_a_valid_sidecar_is_kept_but_the_engine_stays_original(store, tmp_path):
     _make(store, render_data=sidecar())
-    assert store.mouth_info("008") == {"has_render_data": True, "mouth_engine": "original"}
+    assert store.mouth_info("008") == {
+        "has_render_data": True, "has_gnm_data": False, "mouth_engine": "original",
+    }
     assert (tmp_path / "008" / RENDER_FILENAME).is_file()
 
 
@@ -124,8 +126,8 @@ def test_the_old_name_of_v2_is_read_and_accepted_but_never_written(store, tmp_pa
     assert (folder / "meta.json").read_text(encoding="utf-8") == before, "reading must not rewrite the file"
 
 
-@pytest.mark.parametrize("stored", ["gnm", "", None, ["v2"], {"v2": 1}])
-def test_an_engine_this_version_does_not_know_shows_the_original(store, tmp_path, stored):
+@pytest.mark.parametrize("stored", ["gnm", "later", "", None, ["v2"], {"v2": 1}])
+def test_an_engine_without_its_data_or_unknown_shows_the_original(store, tmp_path, stored):
     _make(store, render_data=sidecar())
     meta_path = tmp_path / "008" / "meta.json"
     meta_path.write_text(json.dumps({"label": "角色", "mouth_engine": stored}), encoding="utf-8")
@@ -192,7 +194,7 @@ def client(tmp_path, monkeypatch):
 
 def test_route_lists_the_engine_and_refuses_v2_without_sidecar(client, tmp_path):
     assert client.get("/api/v1/avatar/mouth-engines").json()["engines"]["008"] == {
-        "has_render_data": False, "mouth_engine": "original",
+        "has_render_data": False, "has_gnm_data": False, "mouth_engine": "original",
     }
     r = client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "v2"})
     assert r.status_code == 409
@@ -223,7 +225,7 @@ def test_existing_responses_keep_their_original_fields(client, tmp_path):
     (tmp_path / "008" / RENDER_FILENAME).write_bytes(sidecar())
     listed = client.get("/api/v1/avatar").json()["characters"][0]
     assert SUMMARY_KEYS <= set(listed)
-    assert not {"mouth_engine", "has_render_data"} & set(listed)
+    assert not {"mouth_engine", "has_render_data", "has_gnm_data"} & set(listed)
     renamed = client.patch("/api/v1/avatar/008", json={"label": "新名"}).json()["character"]
     assert set(renamed) == SUMMARY_KEYS
     created = client.post(
