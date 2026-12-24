@@ -1,7 +1,7 @@
 /** Reads a photo character: one gzip file with a small 3D face, how it moves, and the pictures it wears. */
 
-export const PHOTO_SCHEMA = "openvman.photo.v1";
-export const PHOTO_FILENAME = "photo_face.vman.gz";
+export const GNM_SCHEMA = "openvman.gnm.v1";
+export const GNM_FILENAME = "gnm_face.vman.gz";
 const LIMIT = 32 * 1024 * 1024;
 const PICTURES = ["person", "matte", "ground", "teeth"];
 
@@ -50,14 +50,14 @@ export function gridIndex(rows, columns) {
  * Layout: uint32 header length, JSON header (padded to 4 bytes), then the arrays in the order read here, then
  * the pictures. Every length comes from the header and is checked against the file before anything is used.
  */
-export function unpackPhoto(buffer) {
+export function unpackGnm(buffer) {
   if (buffer.byteLength < 8 || buffer.byteLength > LIMIT) refuse("檔案大小");
   const size = new Uint32Array(buffer, 0, 1)[0];
   if (size % 4 || size > buffer.byteLength - 4) refuse("檔頭");
   let info;
   try { info = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, size))); } catch { refuse("檔頭"); }
   const n = info?.vertices, k = info?.moving, channels = info?.channels, around = info?.around;
-  if (info.schema !== PHOTO_SCHEMA) refuse("版本");
+  if (info.schema !== GNM_SCHEMA) refuse("版本");
   if (!whole(n, 65535) || !whole(k, n) || !whole(info.indices, 1e6) || info.indices % 3) refuse("網格");
   if (!Array.isArray(channels) || !channels.length || channels.length > 64) refuse("通道");
   if (!Array.isArray(info.size) || info.size.length !== 2 || !info.size.every(v => whole(v, 8192) && v > 0)) refuse("尺寸");
@@ -92,9 +92,9 @@ export function unpackPhoto(buffer) {
   return { ...info, positions, uvs, moves, shade, index, flow, pictures };
 }
 
-export async function decodePhoto(bytes) {
+export async function decodeGnm(bytes) {
   // A server may already have undone the gzip; the first two bytes tell.
-  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return unpackPhoto(bytes.slice().buffer);
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return unpackGnm(bytes.slice().buffer);
   // Counted while it unpacks: a small file can hold far more than the memory of a phone.
   const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip")).getReader(), parts = [];
   let size = 0;
@@ -108,5 +108,5 @@ export async function decodePhoto(bytes) {
     }
     parts.push(value);
   }
-  return unpackPhoto(await new Blob(parts).arrayBuffer());
+  return unpackGnm(await new Blob(parts).arrayBuffer());
 }

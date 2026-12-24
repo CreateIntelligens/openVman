@@ -150,6 +150,54 @@ export class AvatarEngine {
       throw new Error("請點擊畫面以啟用語音播放");
   }
 
+  /**
+   * Shows a character made from one photo (gnm/README.md) in place of whatever is on screen. It speaks with the same
+   * sound clock and mouth model as a video character, so switching between them needs no new tap on a phone.
+   * Rejects like loadCharacter, and like there the character on screen then goes on.
+   */
+  async loadGnmCharacter(base, { signal, payload } = {}) {
+    if (this.disposed) throw new Error("人物引擎已關閉");
+    this.loadAbort?.abort();
+    for (const cancel of [...this.videoWaiters]) cancel();
+    const operation = this.loadAbort = new AbortController(), revision = ++this.loadGeneration;
+    const cancel = () => operation.abort();
+    signal?.addEventListener("abort", cancel, { once: true });
+    if (signal?.aborted) cancel();
+    const check = () => !operation.signal.aborted && revision === this.loadGeneration && !this.disposed;
+    this.stop();
+    try {
+      const { showGnmCharacter } = await import("./gnm/load.mjs");
+      const player = await showGnmCharacter(this, base, { signal: operation.signal, payload, check });
+      const before = this.player;
+      this.player = player;
+      if (before?.scene === player.scene) before.pause();
+      else before?.dispose();
+      // A paused video still holds its decoder.
+      this.video.removeAttribute("src");
+      this.video.load();
+      player.draw();
+      player.start();
+    } catch (error) {
+      if (revision === this.loadGeneration && !this.disposed) this.player?.start();
+      throw error;
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+      if (this.loadAbort === operation) this.loadAbort = null;
+    }
+  }
+
+  /** The video on screen, or null when the character on screen has none: then nothing may wait for one to play. */
+  get visibleVideo() {
+    return this.player?.scene ? null : this.video;
+  }
+
+  /** Stops speaking and painting while something else is on screen. The next character loaded paints again. */
+  suspend() {
+    this.stop();
+    this.player?.pause();
+    this.video.pause();
+  }
+
   async loadCharacter(base, { signal, payload, videoUrl } = {}) {
     if (this.disposed) throw new Error("人物引擎已關閉");
     this.loadAbort?.abort();

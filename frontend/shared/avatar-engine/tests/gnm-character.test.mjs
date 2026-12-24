@@ -1,19 +1,19 @@
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, test } from 'node:test';
-import { CHANNELS } from '../photo/channel-table.mjs';
-import { PHOTO_SCHEMA, decodePhoto } from '../photo/data.mjs';
-import { createMotion } from '../photo/motion.mjs';
-import { PhotoEngine } from '../photo/engine.mjs';
-import { PhotoPlayer } from '../photo/player.mjs';
-import { createScene } from '../photo/scene.mjs';
+import { CHANNELS } from '../gnm/channel-table.mjs';
+import { GNM_SCHEMA, decodeGnm } from '../gnm/data.mjs';
+import { createMotion } from '../gnm/motion.mjs';
+import { AvatarEngine } from '../index.mjs';
+import { GnmPlayer } from '../gnm/player.mjs';
+import { createScene } from '../gnm/scene.mjs';
 
 const bytes = (...arrays) => Buffer.concat(arrays.map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)));
 
 /** The smallest character: one triangle, one channel, a 2 x 2 flow grid and three pictures. */
 function pack(change = {}, arrays = {}) {
   const pictures = [['person', 'image/jpeg', 3], ['matte', 'image/png', 2], ['teeth', 'image/png', 4]].map(([name, type, size]) => ({ name, type, bytes: size }));
-  const info = { schema: PHOTO_SCHEMA, vertices: 3, moving: 1, indices: 3, channels: ['jawOpen'], size: [100, 200],
+  const info = { schema: GNM_SCHEMA, vertices: 3, moving: 1, indices: 3, channels: ['jawOpen'], size: [100, 200],
     around: { channels: 1, rows: 2, columns: 2 }, moveScale: 0.5, flowScale: 0.25, pictures, head: [0.5, 0.5, 0.3, 0.4], skin: [200, 170, 150],
     intrinsics: [[500, 0, 50], [0, 500, 100], [0, 0, 1]], teeth: { rows: 1, columns: 1, points: [0, 0, -1] },
     groups: Object.fromEntries(['photo', 'mouth', 'teeth', 'gums', 'tongue'].map(name => [name, { start: 0, count: 3 }])), ...change };
@@ -27,7 +27,7 @@ function pack(change = {}, arrays = {}) {
 
 test('a character reads the same packed or already unpacked by the server', async () => {
   for (const file of [pack(), gzipSync(pack())]) {
-    const read = await decodePhoto(new Uint8Array(file));
+    const read = await decodeGnm(new Uint8Array(file));
     assert.deepEqual([...read.moves[0]], [0, 0, 0, 0, 0, 0, 1, 2, 3]);
     assert.deepEqual([...read.flow], Array(8).fill(1));
     assert.deepEqual([...read.index], [0, 1, 2]);
@@ -36,7 +36,7 @@ test('a character reads the same packed or already unpacked by the server', asyn
 });
 
 for (const [name, file] of [
-  ['another version', () => pack({ schema: 'openvman.photo.v0' })],
+  ['another version', () => pack({ schema: 'openvman.gnm.v0' })],
   ['a cut off file', () => pack().subarray(0, -1)],
   ['bytes left over', () => Buffer.concat([pack(), Buffer.alloc(4)])],
   ['a triangle on a vertex that is not there', () => pack({}, { index: [0, 1, 3] })],
@@ -53,7 +53,7 @@ for (const [name, file] of [
   ['a share above one', () => pack({ soften: { jawOpen: 3 } })],
   ['a header that is not JSON', () => Buffer.concat([bytes(new Uint32Array([8])), Buffer.from('not json')])],
 ]) {
-  test(`refuses ${name}`, () => assert.rejects(decodePhoto(new Uint8Array(file())), /照片人物資料不符/));
+  test(`refuses ${name}`, () => assert.rejects(decodeGnm(new Uint8Array(file())), /照片人物資料不符/));
 }
 
 let clock;
@@ -63,7 +63,7 @@ afterEach(() => { performance.now = real; });
 
 function player(character = {}) {
   const drawn = [], scene = { show() {}, fit() {}, dispose() {}, draw: (weights, motion, tuning) => drawn.push({ weights, motion, tuning }) };
-  const made = new PhotoPlayer(null, {}, { channels: CHANNELS, ...character }, {}, undefined, { scene });
+  const made = new GnmPlayer(null, {}, { channels: CHANNELS, ...character }, {}, undefined, { scene });
   made.blinkAt = 1e9;
   const paint = (ms = 16) => { clock += ms; made.draw(); return drawn.at(-1).weights; };
   return { made, paint, drawn };
@@ -132,7 +132,7 @@ test('settings stay within what a mouth can do', () => {
 test('a character that cannot be shown leaves the player before it alone', () => {
   const { made, paint } = player(), scene = made.scene;
   scene.show = () => { throw new Error('no such picture'); };
-  assert.throws(() => new PhotoPlayer(null, {}, { channels: CHANNELS }, {}, undefined, { scene }), /no such picture/);
+  assert.throws(() => new GnmPlayer(null, {}, { channels: CHANNELS }, {}, undefined, { scene }), /no such picture/);
   for (let i = 0; i < 20; i++) { made.setControls([...OPEN], null, 0); paint(); }
   assert.ok(paint().jawOpen > 0.1);
 });
@@ -141,7 +141,7 @@ test('a small file that unpacks into a huge one is stopped on the way', async ()
   const bomb = gzipSync(Buffer.alloc(200 * 1024 * 1024));
   assert.ok(bomb.length < 1024 * 1024);
   const before = process.memoryUsage().arrayBuffers;
-  await assert.rejects(decodePhoto(new Uint8Array(bomb)), /檔案大小/);
+  await assert.rejects(decodeGnm(new Uint8Array(bomb)), /檔案大小/);
   assert.ok(process.memoryUsage().arrayBuffers - before < 100 * 1024 * 1024);
 });
 
@@ -157,6 +157,12 @@ test('a channel is found by its name, whatever the character holds and in which 
   assert.equal(heard({ channels: CHANNELS.slice(3) }).mouthPucker, usual.mouthPucker);
 });
 
+/** An engine without sound or model: only what decides who is on screen. */
+function bareEngine(options) {
+  const video = { src: 'blob:1', paused: false, removeAttribute(name) { delete this[name]; }, load() {}, pause() { this.paused = true; } };
+  return Object.assign(Object.create(AvatarEngine.prototype), { options: { gnmCanvas: {}, ...options }, video, videoWaiters: new Set(), waiters: new Set(), loadGeneration: 0, generation: 0 });
+}
+
 /** Loads the smallest character with stand-ins for the browser; returns what was decoded and how it ended. */
 async function load({ spoil, loadThree = async () => ({}) }) {
   const decoded = [], before = globalThis.createImageBitmap;
@@ -168,9 +174,9 @@ async function load({ spoil, loadThree = async () => ({}) }) {
     decoded.push(picture);
     return picture;
   };
-  const engine = Object.assign(Object.create(PhotoEngine.prototype), { options: { loadThree }, loadGeneration: 0, stop() {} });
+  const engine = bareEngine({ loadThree });
   try {
-    return { decoded, error: await engine.loadCharacter('', { payload: new Uint8Array(pack()) }).then(() => null, error => error) };
+    return { decoded, error: await engine.loadGnmCharacter('', { payload: new Uint8Array(pack()) }).then(() => null, error => error) };
   } finally { globalThis.createImageBitmap = before; }
 }
 
@@ -193,6 +199,7 @@ function countingThree() {
   const loose = () => new Proxy(function () {}, { get: (own, key) => (key === Symbol.toPrimitive ? () => 1 : own[key] ??= loose()), apply: () => loose(), set: (own, key, value) => { own[key] = value; return true; } });
   const kinds = new Map();
   const THREE = new Proxy({}, { get: (_, kind) => {
+    if (kind === 'then') return undefined;                     // not a promise
     if (!kinds.has(kind)) kinds.set(kind, class {
       constructor(first, second) {
         const own = { kind, children: [], userData: {}, position: loose(), morphAttributes: {}, dispose: () => held.delete(own) };
@@ -216,7 +223,7 @@ test('changing the character frees everything the one before it held', async () 
   const pixels = { data: new Uint8ClampedArray(80) };
   globalThis.document = { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => pixels }) }) };
   try {
-    const character = await decodePhoto(new Uint8Array(pack())), scene = createScene(THREE, {});
+    const character = await decodeGnm(new Uint8Array(pack())), scene = createScene(THREE, {});
     const empty = held.size;
     scene.show(character, { person: {}, matte: {}, teeth: {} });
     const one = held.size;
@@ -224,4 +231,45 @@ test('changing the character frees everything the one before it held', async () 
     for (let i = 0; i < 3; i++) scene.show(character, { person: {}, matte: {}, teeth: {} });
     assert.equal(held.size, one, [...held].slice(one).map(({ kind }) => kind).join(', '));
   } finally { globalThis.document = before; }
+});
+
+/** Whoever was on screen before: remembers what was done to it. */
+const onScreen = () => ({ calls: [], ...Object.fromEntries(['start', 'pause', 'dispose', 'draw', 'releaseControls'].map(name => [name, function () { this.calls.push(name); }])) });
+
+test('a photo that cannot be shown leaves the video character on screen, still running', async () => {
+  const before = globalThis.createImageBitmap, engine = bareEngine({ loadThree: async () => { throw new Error('no three.js'); } });
+  globalThis.createImageBitmap = async () => ({ close() {} });
+  const player = engine.player = onScreen();
+  try { await assert.rejects(engine.loadGnmCharacter('', { payload: new Uint8Array(pack()) }), /no three/); } finally { globalThis.createImageBitmap = before; }
+  assert.equal(engine.player, player);
+  assert.equal(player.calls.at(-1), 'start');
+  assert.ok(!player.calls.includes('dispose'));
+  assert.deepEqual([engine.video.src, engine.video.paused, engine.visibleVideo], ['blob:1', false, engine.video]);
+});
+
+test('a host without a canvas of its own for photos is told so', async () => {
+  await assert.rejects(bareEngine({ gnmCanvas: undefined }).loadGnmCharacter('/x', { payload: new Uint8Array(pack()) }), /gnmCanvas/);
+});
+
+test('a photo takes over from a video, and a newer choice wins', async () => {
+  const { THREE } = countingThree(), saved = { document: globalThis.document, raf: globalThis.requestAnimationFrame, cancel: globalThis.cancelAnimationFrame, bitmap: globalThis.createImageBitmap, style: globalThis.getComputedStyle, ratio: globalThis.devicePixelRatio };
+  const pixels = { data: new Uint8ClampedArray(80) };
+  Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => pixels }) }) }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, createImageBitmap: async () => ({ close() {} }), getComputedStyle: () => ({}), devicePixelRatio: 1 });
+  try {
+    const engine = bareEngine({ loadThree: async () => THREE }), video = engine.player = onScreen(), payload = () => ({ payload: new Uint8Array(pack()) });
+    await engine.loadGnmCharacter('', payload());
+    assert.equal(video.calls.at(-1), 'dispose');
+    assert.equal(engine.video.src, undefined);
+    assert.equal(engine.visibleVideo, null);
+    assert.ok(engine.player.running);
+    const first = engine.player, late = engine.loadGnmCharacter('', payload()), newest = engine.loadGnmCharacter('', payload());
+    await assert.rejects(late, { name: 'AbortError' });
+    await newest;
+    assert.ok(!first.running && engine.player.running);
+    assert.equal(engine.player.scene, first.scene);          // one WebGL scene for all photo characters
+    engine.suspend();
+    assert.ok(!engine.player.running && engine.video.paused);
+  } finally {
+    Object.assign(globalThis, { document: saved.document, requestAnimationFrame: saved.raf, cancelAnimationFrame: saved.cancel, createImageBitmap: saved.bitmap, getComputedStyle: saved.style, devicePixelRatio: saved.ratio });
+  }
 });

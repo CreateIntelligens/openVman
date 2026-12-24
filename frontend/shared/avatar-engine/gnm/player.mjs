@@ -9,7 +9,7 @@ const FADE_SECONDS = 0.07;
 const FIT_EVERY = 0.5;
 const BLINK_SECONDS = 0.09;
 
-export class PhotoPlayer {
+export class GnmPlayer {
   constructor(THREE, canvas, character, pictures, tuning, options = {}) {
     this.canvas = canvas;
     this.character = character;
@@ -98,6 +98,9 @@ export class PhotoPlayer {
     };
     this.raf = requestAnimationFrame(paint);
   }
+
+  /** The canvas whose WebGL context the page has to watch. */
+  get surface() { return this.canvas; }
 
   pause() { this.running = false; cancelAnimationFrame(this.raf); }
 
