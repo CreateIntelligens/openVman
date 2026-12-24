@@ -46,6 +46,15 @@ type CharactersPanelProps = {
   canManage: boolean;
 };
 
+/** 選單裡停用的選項缺什麼。 */
+function missingEngineData(character: AvatarCharacter) {
+  const missing = [
+    !character.has_render_data && "v2 嘴型",
+    !character.has_gnm_data && "gnm 照片人物",
+  ].filter(Boolean);
+  return missing.length > 0 && <span>（還沒有 {missing.join("、")}資料）</span>;
+}
+
 export default function CharactersPanel({
   characters,
   loading,
@@ -196,15 +205,16 @@ export default function CharactersPanel({
                     嘴型
                     <select
                       value={character.mouth_engine ?? "original"}
-                      disabled={!character.has_render_data}
+                      disabled={!character.has_render_data && !character.has_gnm_data}
                       onChange={(event) =>
                         onMouthEngineChange(character, event.target.value as MouthEngine)}
                       className="rounded border border-border bg-surface px-1 py-0.5 text-content disabled:opacity-60"
                     >
                       <option value="original">原版</option>
-                      <option value="v2">v2</option>
+                      <option value="v2" disabled={!character.has_render_data}>v2</option>
+                      <option value="gnm" disabled={!character.has_gnm_data}>gnm</option>
                     </select>
-                    {!character.has_render_data && <span>（還沒有 v2 嘴型資料）</span>}
+                    {missingEngineData(character)}
                   </label>
                 )}
               </div>

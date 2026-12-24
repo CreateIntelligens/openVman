@@ -4,6 +4,7 @@ Layout (under base_dir):
     {char_id}/01.webm
     {char_id}/combined_data.json.gz
     {char_id}/render_data.json.gz  -> optional, v2 mouth engine only
+    {char_id}/gnm_face.vman.gz     -> optional, gnm (one photo) engine only
     {char_id}/meta.json   -> {"label", "created_at", "updated_at", "mouth_engine"?}
 """
 
@@ -18,6 +19,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from app.avatar.gnm_sidecar import GNM_FILENAME, GnmDataError, normalize_gnm_data
 from app.avatar.render_sidecar import (
     RENDER_FILENAME,
     RenderDataError,
@@ -33,7 +35,8 @@ DATA_FILENAME = "combined_data.json.gz"
 META_FILENAME = "meta.json"
 MOUTH_ENGINE_ORIGINAL = "original"
 MOUTH_ENGINE_V2 = "v2"
-MOUTH_ENGINES = (MOUTH_ENGINE_ORIGINAL, MOUTH_ENGINE_V2)
+MOUTH_ENGINE_GNM = "gnm"
+MOUTH_ENGINES = (MOUTH_ENGINE_ORIGINAL, MOUTH_ENGINE_V2, MOUTH_ENGINE_GNM)
 # 2026-12-24 以前 v2 存成 experimental：舊的 meta.json 不改寫，讀到與收到時都當 v2。
 _RENAMED_MOUTH_ENGINES = {"experimental": MOUTH_ENGINE_V2}
 # 實際資料解壓後 800 格約 6 MB；JSON 解析成物件後記憶體會放大二十多倍，上限不能照影片檔的級數給。
@@ -49,7 +52,7 @@ class CharacterNotFound(ValueError):
 
 
 class RenderDataMissing(ValueError):
-    """角色沒有可用的 v2 嘴型資料，不能切到 v2 引擎。"""
+    """角色沒有所選引擎需要的資料，不能切換。"""
 
 
 def current_mouth_engine(engine: Any) -> Any:
@@ -181,10 +184,31 @@ class AvatarStore:
                 normalize_render_data(sidecar.read_bytes(), limit=RENDER_DATA_LIMIT)
             except RenderDataError as exc:
                 raise RenderDataMissing(str(exc)) from exc
+        elif engine == MOUTH_ENGINE_GNM:
+            face = path / GNM_FILENAME
+            if not face.is_file():
+                raise RenderDataMissing(f"角色沒有 gnm 照片人物資料：{cid}")
+            # 瀏覽器畫不出來，或嵌入網站沒開 gnm 時，都要有原版可以退。
+            if not (path / VIDEO_FILENAME).is_file() or not (path / DATA_FILENAME).is_file():
+                raise RenderDataMissing(f"角色沒有原版素材，不能改用 gnm：{cid}")
+            try:
+                normalize_gnm_data(face.read_bytes())
+            except GnmDataError as exc:
+                raise RenderDataMissing(str(exc)) from exc
         meta = self._read_meta(path)
         meta["mouth_engine"] = engine
         meta["updated_at"] = _now()
         self._write_meta(path, meta)
+        return self._mouth_info(path)
+
+    def save_gnm_data(self, char_id: str, data: bytes) -> dict[str, Any]:
+        """Add or replace the photo character's file. Which engine is used does not change."""
+        cid = normalize_char_id(char_id)
+        path = self._dir(cid)
+        if not path.is_dir():
+            raise CharacterNotFound(f"角色不存在：{cid}")
+        write_render_data(path, normalize_gnm_data(data), GNM_FILENAME)
+        self._touch_meta(path)
         return self._mouth_info(path)
 
     def _keep_render_data(self, path: Path, cid: str, data: bytes) -> None:
@@ -214,7 +238,7 @@ class AvatarStore:
     def mouth_info(self, char_id: str) -> dict[str, Any]:
         """The extra mouth-engine fields, kept out of the character summary on purpose.
 
-        現有端點的回應格式不能動，所以這兩個欄位只由新端點 `/api/v1/avatar/mouth-engines` 提供。
+        現有端點的回應格式不能動，所以這些欄位只由新端點 `/api/v1/avatar/mouth-engines` 提供。
         """
         cid = normalize_char_id(char_id)
         path = self._dir(cid)
@@ -230,15 +254,17 @@ class AvatarStore:
         }
 
     def _mouth_info(self, path: Path) -> dict[str, Any]:
-        has_render_data = (path / RENDER_FILENAME).is_file()
+        ready = {
+            MOUTH_ENGINE_V2: (path / RENDER_FILENAME).is_file(),
+            MOUTH_ENGINE_GNM: (path / GNM_FILENAME).is_file(),
+        }
+        engine = current_mouth_engine(self._read_meta(path).get("mouth_engine"))
         return {
-            "has_render_data": has_render_data,
+            "has_render_data": ready[MOUTH_ENGINE_V2],
+            "has_gnm_data": ready[MOUTH_ENGINE_GNM],
             # 沒有附加檔時一律回原版，避免 meta 留著舊設定卻載不到資料。
             "mouth_engine": (
-                MOUTH_ENGINE_V2
-                if has_render_data
-                and current_mouth_engine(self._read_meta(path).get("mouth_engine")) == MOUTH_ENGINE_V2
-                else MOUTH_ENGINE_ORIGINAL
+                engine if isinstance(engine, str) and ready.get(engine) else MOUTH_ENGINE_ORIGINAL
             ),
         }
 

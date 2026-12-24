@@ -109,3 +109,14 @@ test("the character list does not wait for engine settings that never arrive", a
   assert.equal(await withinMs(Promise.reject(new Error("offline")), 2000), null);
   assert.equal(await withinMs(Promise.resolve("settings"), 2000), "settings");
 });
+
+test("applyMouthEngines marks gnm only with its own data", async () => {
+  const { applyMouthEngines } = await import("../useAvatarCatalogCore.ts");
+  const list = parseAvatarCatalog({ characters: ["a", "b", "c"].map((char_id) => ({ char_id })) });
+  const marked = applyMouthEngines(list, { engines: {
+    a: { mouth_engine: "gnm", has_gnm_data: true, has_render_data: false },
+    b: { mouth_engine: "gnm", has_gnm_data: false, has_render_data: true },
+    c: { mouth_engine: "later", has_gnm_data: true, has_render_data: true },
+  } });
+  assert.deepEqual(marked.map((c) => c.mouth_engine), ["gnm", undefined, undefined]);
+});

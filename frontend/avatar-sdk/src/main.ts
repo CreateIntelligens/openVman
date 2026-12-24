@@ -1,6 +1,6 @@
 import { AvatarAudio, DEFAULT_AUDIO_LEAD_MS } from "./audio";
 import { clearAssetCache } from "./assetCache";
-import { loadAvatarAssets, selectAvatarAssets } from "./avatarAssets";
+import { knownEngines, loadAvatarAssets, selectAvatarAssets } from "./avatarAssets";
 import { AvatarConversation } from "./chat";
 import { createAvatarDom, removeAvatarDom } from "./dom";
 import { EngineRuntime } from "./engineRuntime";
@@ -59,7 +59,7 @@ function audioLeadMs(value: number | undefined): number {
 function wantedEngines(value: unknown): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((name) => typeof name !== "string")) {
-    throw new OpenVmanAvatarError("INVALID_OPTIONS", 'engines must be an array of names, such as ["v2"].');
+    throw new OpenVmanAvatarError("INVALID_OPTIONS", 'engines must be an array of names, such as ["v2", "gnm"].');
   }
   return [...new Set<string>(value)].sort();
 }
@@ -161,14 +161,14 @@ async function createInstance(
   const useCache = options.cacheAssets ?? true;
   const output = options.audioOutput ?? "speaker";
   // 網站沒有開啟新引擎就不去問人物設定，跟只有原版的時候一樣。
-  // v2 的時鐘是 AudioContext，沒有使用者手勢就不走；silent 正是給沒人點過的視窗用，維持原版。
-  const originalOnly = output === "silent" || !wantedEngines(options.engines).includes("v2");
-  let assets = await (originalOnly
+  // 新引擎的時鐘是 AudioContext，沒有使用者手勢就不走；silent 正是給沒人點過的視窗用，維持原版。
+  const engines = output === "silent" ? [] : knownEngines(wantedEngines(options.engines));
+  let assets = await (engines.length === 0
     ? loadAvatarAssets(
       resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
     )
     : selectAvatarAssets(
-      resourceBaseUrl, assetsBaseUrl, characterId, useCache, options.embedKey,
+      resourceBaseUrl, assetsBaseUrl, characterId, engines, useCache, options.embedKey,
     )
   ).catch((error: unknown) => {
     throw error instanceof OpenVmanAvatarError
@@ -203,13 +203,13 @@ async function createInstance(
   let runtime: AvatarRuntime | EngineRuntime | null = null;
   try {
     const engineAssets = "payload" in assets ? assets : null;
-    // 宿主網站的 CSP 或舊瀏覽器可能跑不動 v2；切引擎不能讓原本能用的嵌入頁壞掉。
+    // 宿主網站的 CSP 或舊瀏覽器可能跑不動新引擎；切引擎不能讓原本能用的嵌入頁壞掉。
     const engineFailed = (error: unknown): null => {
-      console.warn("[openvman-avatar] The v2 engine could not start; using the original.", error);
+      console.warn("[openvman-avatar] The new engine could not start; using the original.", error);
       return null;
     };
     const engine = engineAssets && await EngineRuntime.create(
-      resourceBaseUrl, output, speakingChanged,
+      resourceBaseUrl, engineAssets.engine, output, speakingChanged,
       (error) => emit("error", {
         code: "AUDIO_PLAYBACK_FAILED", message: error.message, type: "error",
       }),
@@ -229,7 +229,7 @@ async function createInstance(
         if ((error as Error | null)?.name === "VideoNeedsGestureError") {
           void engineAssets.saveToCache().catch(() => {});
         }
-        // 原版要一張沒被 v2 用過的畫布。
+        // 原版要一張沒被新引擎用過的畫布。
         removeAvatarDom(dom);
         dom = createAvatarDom(options);
         return engineFailed(error);

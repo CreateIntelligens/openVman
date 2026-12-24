@@ -46,7 +46,7 @@ export function useAvatarStage(
   });
   const wasm = useAvatarRenderer(useOpenVmanAvatarRuntime(), (charId) =>
     (avatarCatalog.characters?.value ?? []).find((character) => character.char_id === charId)
-      ?.mouth_engine === "v2" ? "v2" : "original");
+      ?.mouth_engine ?? "original");
   const rendererDisabled = computed(() =>
     rendererBootstrapState.value !== "ready"
     || !wasm.isReady.value

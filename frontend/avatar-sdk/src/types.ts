@@ -13,7 +13,7 @@ export type OpenVmanAvatarLanguage = "en" | "es" | "ja" | "ko" | "zh";
 export type OpenVmanAvatarAudioOutput = "speaker" | "silent";
 
 // 要網站明確開啟才會用的引擎；原版不用寫。
-export type OpenVmanAvatarEngine = "v2";
+export type OpenVmanAvatarEngine = "v2" | "gnm";
 
 export type OpenVmanAvatarListeningState = "recording" | "transcribing" | "stop";
 

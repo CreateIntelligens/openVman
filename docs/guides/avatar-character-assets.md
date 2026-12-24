@@ -10,7 +10,8 @@
 |---|---|
 | `01.webm` | VP9、無音軌、25 fps。寬高與 `combined_data` 對應的原始影片一致（例：1014、local_01 為 720×1280，其他多為 1080×1920）。影格數必須等於 `json_data` 的筆數。可帶透明通道（`yuva420p`、WebM `alpha_mode=1`），舞台背景會從人物後方透出；Safari 不支援 VP9 透明，會顯示成黑底，展示機台要用 Chrome 或 Edge |
 | `combined_data.json.gz` | 由素材製作管線產出的資料檔，內含 `json_data`（每格一筆）。`json_data` 筆數＝影片影格數 |
-| `render_data.json.gz`（選用） | v2 嘴型引擎的資料（`openvman.render.v2`），從人物自己的 `01.webm` 產生。沒有這個檔的人物只能用原版引擎 |
+| `render_data.json.gz`（選用） | v2 嘴型引擎的資料（`openvman.render.v2`），從人物自己的 `01.webm` 產生。沒有這個檔的人物不能選 v2 |
+| `gnm_face.vman.gz`（選用） | gnm 引擎的資料：一張正面照片做成的 3D 臉與照片本身，格式見[引擎說明](../../frontend/shared/avatar-engine/gnm/README.md)。沒有這個檔的人物不能選 gnm |
 | `meta.json` | 由 backend 上傳時寫入（`label`、`created_at`、`updated_at`），不要手寫 |
 
 資料夾內不要放其他檔案（備份、`.orig`、暫存）：同一個路由會照人物的權限提供資料夾裡的任何檔案。
@@ -39,13 +40,16 @@
 - 不帶：全域人物，照帳號授權。
 - 不要直接把檔案複製進 `data/avatar/`，也不要改 Auth DB 的 `resources` 來「讓檔案拿得到 200」：前者不會登錄資源，後者會把專案專屬人物變成任何人（含未登入）都能下載。要替換素材就用同一個 `char_id` 與 `project_id` 重新上傳。
 
-## 嘴型引擎（原版／v2）
+## 嘴型引擎（原版／v2／gnm）
 
-每個人物預設用原版引擎。管理者可在後台人物卡片的「嘴型」選單改成「v2」，改用 `frontend/shared/avatar-engine` 的自產嘴型；沒有 `render_data.json.gz` 時選單停用。
+每個人物預設用原版引擎。管理者可在後台人物卡片的「嘴型」選單改用 `frontend/shared/avatar-engine`：「v2」是同一支影片換成自產嘴型，「gnm」是讓一張照片說話，不播影片。人物沒有該引擎的資料時，那個選項停用。
 
-- API：`PUT /api/v1/avatar/{char_id}/mouth-engine`，body `{"engine": "original" | "v2"}`；權限與改名相同。沒有或驗證不過 v2 嘴型資料時回 409。v2 以前叫 `experimental`：舊名稱仍可送出，回應一律是 `v2`。兩個狀態欄位 `has_render_data`、`mouth_engine` 由新端點 `GET /api/v1/avatar/mouth-engines`（可帶 `project_id`，可見範圍與人物清單相同）提供；`GET /api/v1/avatar` 與其他既有端點的回應不變。
-- 設定存在人物的 `meta.json`，舊檔裡的 `experimental` 會當成 `v2`，不必改寫；嘴型資料被刪掉時自動回到原版。
-- 前台與後台「試用」照人物設定走。嵌入網站的 [Avatar SDK](avatar-embed/README.md#啟用-v2-嘴型) 要在 `init()` 寫 `engines: ["v2"]` 才會用 v2，沒寫一律用原版。重新載入頁面後生效。
+gnm 還沒在真手機與展示機測過，測過之前不要替正式的人物開啟。
+
+- API：`PUT /api/v1/avatar/{char_id}/mouth-engine`，body `{"engine": "original" | "v2" | "gnm"}`；權限與改名相同。沒有或驗證不過該引擎的資料時回 409；gnm 還要求人物有原版的影片與資料檔，因為畫不出來時要退回原版。v2 以前叫 `experimental`：舊名稱仍可送出，回應一律是 `v2`。狀態欄位 `has_render_data`、`has_gnm_data`、`mouth_engine` 由新端點 `GET /api/v1/avatar/mouth-engines`（可帶 `project_id`，可見範圍與人物清單相同）提供；`GET /api/v1/avatar` 與其他既有端點的回應不變。
+- 上傳 gnm 資料：`PUT /api/v1/avatar/{char_id}/gnm-data`，multipart 欄位 `data`，權限與改名相同。壓縮檔上限 8 MB、解壓後 32 MB，超過回 413 或 415；內容不符回 415，原本的檔案留著。只存檔，不切換引擎。後台還沒有上傳按鈕，也還不會從照片自動產生。
+- 設定存在人物的 `meta.json`，舊檔裡的 `experimental` 會當成 `v2`，不必改寫；該引擎的資料被刪掉時自動回到原版。
+- 前台與後台「試用」照人物設定走。嵌入網站的 [Avatar SDK](avatar-embed/README.md#啟用-v2-嘴型) 要在 `init()` 的 `engines` 寫上該引擎（例如 `["v2", "gnm"]`）才會用，沒寫一律用原版。重新載入頁面後生效。
 - 前台有動作素材的人物（例如醫院專案的 hciot-motion）一律用原版。
 
 ## 驗收
