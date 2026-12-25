@@ -14,9 +14,10 @@ import { SITE, site } from "./fake-site.mjs";
 
 const [apk, shots] = process.argv.slice(2);
 const APP = "com.createintelligens.vman";
+const STEP_MS = 180_000;
 mkdirSync(shots, { recursive: true });
 
-const adb = (...args) => execFileSync("adb", args, { maxBuffer: 64 * 1024 * 1024 });
+const adb = (...args) => execFileSync("adb", args, { maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
 const shot = (name) => writeFileSync(join(shots, `${name}.png`), adb("exec-out", "screencap", "-p"));
 
 let device;
@@ -40,7 +41,8 @@ const onSite = (timeout) => at((url) => url.origin === SITE, timeout);
 const onShell = (timeout) => at((url) => url.hostname === "tauri.localhost", timeout);
 async function step(name, run) {
   try {
-    await run();
+    // App 重開後連線可能就這樣沒回應，要自己設時限，不然整個工作會卡到逾時、連紀錄都看不到。
+    await Promise.race([run(), sleep(STEP_MS, null, { ref: false }).then(() => { throw new Error("這一步沒有在時限內做完"); })]);
     console.log(`ok   ${name}`);
   } catch (error) {
     shot("failure");
@@ -114,6 +116,14 @@ await step("離不開設定的網站", async () => {
   await sleep(2000);
   assert.ok(page.url().startsWith(SITE), page.url());
 });
+await step("新分頁的連結不會把 App 換成那一頁", async () => {
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML("beforeend", '<a id="outside" target="_blank" href="/other">other</a>');
+    document.getElementById("outside").click();
+  });
+  await sleep(2000);
+  assert.equal(page.url(), `${SITE}/?kiosk=1`);
+});
 await step("網站斷線後重新整理，恢復會自動回來", async () => {
   await site.stop();
   await page.reload().catch(() => {});
@@ -135,5 +145,5 @@ await step("關掉重開直接進網站；開啟時可以按設定改網址", as
   await onSite();
 });
 
-await device.close();
-await site.stop();
+// 裝置的連線會讓程式一直不結束，測完就直接離開。
+process.exit(0);

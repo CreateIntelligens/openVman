@@ -10,7 +10,7 @@ use tauri::{
     AppHandle, Builder, Manager, WebviewWindow, WebviewWindowBuilder, Wry,
 };
 
-use crate::{go_home, open_in_browser, WINDOW};
+use crate::{go_home, open_in_browser, Home, WINDOW};
 
 type WindowBuilder<'a> = WebviewWindowBuilder<'a, Wry, AppHandle>;
 
@@ -49,11 +49,13 @@ pub fn set_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
         .set_app_name(&app.package_info().name)
         .set_app_path(&exe.to_string_lossy())
         .set_windows_enable_mode(WindowsEnableMode::CurrentUser)
+        .set_bundle_identifiers(&[&app.config().identifier])
         .build()
         .map_err(|error| error.to_string())?;
     let changed = match launcher.is_enabled() {
-        Ok(current) if current == enabled => Ok(()),
+        // 已經開著也重寫一次：程式搬過位置的話，原本記的路徑就開不起來了。
         _ if enabled => launcher.enable(),
+        Ok(false) => Ok(()),
         _ => launcher.disable(),
     };
     changed.map_err(|error| error.to_string())
@@ -89,8 +91,8 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(|app, event| {
             show_window(app);
             match event.id().as_ref() {
-                "settings" => go_home(app, true),
-                "reconnect" => go_home(app, false),
+                "settings" => go_home(app, Home::Settings),
+                "reconnect" => go_home(app, Home::Connect),
                 "fullscreen" => toggle_fullscreen(app),
                 "quit" => app.exit(0),
                 _ => {}

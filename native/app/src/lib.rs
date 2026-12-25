@@ -102,16 +102,30 @@ fn port_open(shell: State<Shell>) -> bool {
     })
 }
 
-/// 回到外殼自己的頁面；`settings` 開設定，否則重新連線。
-fn go_home(app: &AppHandle, settings: bool) {
+/// 回到外殼自己的頁面做什麼。
+#[derive(PartialEq)]
+enum Home {
+    Settings,
+    // Android 沒有工具列選單，也不會通知網頁被系統收掉。
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    Connect,
+    /// 網站開得到卻是壞的（例如 502）：先等一下再試，不然畫面會一直來回閃。
+    Lost,
+}
+
+fn go_home(app: &AppHandle, home: Home) {
     let (Some(window), Some(mut url)) = (
         app.get_webview_window(WINDOW),
         app.state::<Shell>().home.lock().unwrap().clone(),
     ) else {
         return;
     };
-    if settings {
-        url.set_fragment(Some("settings"));
+    url.set_fragment(match home {
+        Home::Settings => Some("settings"),
+        Home::Connect => None,
+        Home::Lost => Some("lost"),
+    });
+    if home == Home::Settings {
         platform::set_fullscreen(&window, false);
     }
     let _ = window.navigate(url);
@@ -138,8 +152,9 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
             // 這裡還在 WebView 的事件裡，再導覽或改視窗要等它結束。
             let (app, url) = (navigating.clone(), url.clone());
             thread::spawn(move || match destination {
-                Destination::Settings => go_home(&app, true),
+                Destination::Settings => go_home(&app, Home::Settings),
                 Destination::ToggleFullscreen => platform::toggle_fullscreen(&app),
+                Destination::NewWindow(url) => open_in_browser(&app, &url),
                 Destination::Elsewhere => open_in_browser(&app, &url),
                 Destination::Stay | Destination::Refused => {}
             });
@@ -166,7 +181,7 @@ fn watch_page(app: AppHandle) {
         let _ = window.eval_with_callback(LOST_PAGE_CHECK, move |lost| {
             if lost == "true" {
                 let app = app.clone();
-                thread::spawn(move || go_home(&app, false));
+                thread::spawn(move || go_home(&app, Home::Lost));
             }
         });
     });
@@ -174,7 +189,14 @@ fn watch_page(app: AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    platform::plugins(tauri::Builder::default())
+    let builder = tauri::Builder::default();
+    // 系統會收掉背景 App 的網頁（iPhone 很常見），切回來是一片白，重新連線才會恢復。
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        let app = webview.app_handle().clone();
+        thread::spawn(move || go_home(&app, Home::Connect));
+    });
+    platform::plugins(builder)
         // 不讓它在網頁裡插手連結；連結去哪裡由 on_navigation 決定。
         .plugin(
             tauri_plugin_opener::Builder::new()

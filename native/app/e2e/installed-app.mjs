@@ -148,6 +148,10 @@ await step("伺服器回 502 也會一直重試", async () => {
   site.status = 502;
   await page.reload().catch(() => {});
   await onShell();
+  // 還壞著就先停在這裡等，不能馬上又跳回錯誤頁。
+  await page.getByText("暫時打不開").waitFor();
+  await sleep(6000);
+  assert.equal(new URL(page.url()).hostname, "tauri.localhost");
   site.status = 200;
   await onSite(40_000);
   await page.locator("#app").waitFor();

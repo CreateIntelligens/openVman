@@ -12,6 +12,9 @@ const MOBILE_PAUSE_MS = 2000;
 // 導覽送出後還留在這頁，就是沒開成（Safari 核心不會跳錯誤頁）。
 const NAVIGATION_MS = 15000;
 
+// 網站剛剛開得到卻是壞的（例如 502），隔這麼久再試，畫面才不會一直來回閃。
+const LOST_PAUSE_MS = 10000;
+
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 let attempt = 0;
@@ -30,12 +33,14 @@ async function reachable(server) {
   }
 }
 
-async function connectUntilReady(server) {
+async function connectUntilReady(server, lost) {
   const current = ++attempt;
   $("settings").hidden = true;
   $("connecting").hidden = false;
-  $("connecting-status").textContent = new URL(server).host;
-  if (mobile) await pause(MOBILE_PAUSE_MS);
+  const { host } = new URL(server);
+  $("connecting-status").textContent = lost ? `${host} 暫時打不開，會自動再試。` : host;
+  if (lost) await pause(LOST_PAUSE_MS);
+  else if (mobile) await pause(MOBILE_PAUSE_MS);
   if (current !== attempt) return;
   for (let wait = RETRY_FIRST_MS, failed = 0; ; wait = Math.min(wait * 1.5, RETRY_MAX_MS)) {
     let ready = await reachable(server);
@@ -49,7 +54,7 @@ async function connectUntilReady(server) {
       await pause(NAVIGATION_MS);
       if (current !== attempt) return;
     }
-    $("connecting-status").textContent = `連不上 ${new URL(server).host}，會自動再試。請確認網路與網址。`;
+    $("connecting-status").textContent = `連不上 ${host}，會自動再試。請確認網路與網址。`;
     await pause(wait);
     if (current !== attempt) return;
   }
@@ -75,7 +80,13 @@ async function start() {
   mobile = onPhone;
   document.body.classList.toggle("mobile", mobile);
   if (!settings.server || location.hash === "#settings") showSettings(settings);
-  else void connectUntilReady(settings.server).catch(showError);
+  else {
+    connectUntilReady(settings.server, location.hash === "#lost").catch((error) => {
+      // 錯誤訊息在設定頁上，停在連線頁會看不到。
+      showSettings(settings);
+      showError(error);
+    });
+  }
 }
 
 $("settings").addEventListener("submit", async (event) => {

@@ -9,7 +9,7 @@ pub fn plugins(builder: Builder<Wry>) -> Builder<Wry> {
 }
 
 pub fn shape_window<'a>(_app: &AppHandle, window: WindowBuilder<'a>) -> WindowBuilder<'a> {
-    window
+    window.initialization_script(include_str!("../ui/new-windows.js"))
 }
 
 pub fn setup(_app: &AppHandle) -> tauri::Result<()> {

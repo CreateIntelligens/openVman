@@ -68,7 +68,7 @@ jobs:
           "dir=$dir" >> $env:GITHUB_OUTPUT
       - name: Drive the installed app
         run: |
-          npm install --prefix e2e --no-audit --no-fund
+          npm ci --prefix e2e --ignore-scripts --no-audit --no-fund
           # 測試機以管理員身分執行，環境變數不一定有效；用原則設定同樣的參數。只影響測試機。
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
@@ -110,6 +110,7 @@ jobs:
           rustup default 1.100
           mkdir -p ~/.cargo/bin && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH" && export PATH="$HOME/.cargo/bin:$PATH"
           curl -fsSL -o /tmp/tauri.zip https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-aarch64-apple-darwin.zip
+          echo "226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468  /tmp/tauri.zip" | shasum -a 256 -c
           unzip -qo /tmp/tauri.zip -d ~/.cargo/bin && cargo tauri --version
       - id: cache
         uses: actions/cache/restore@v5
@@ -190,7 +191,9 @@ jobs:
         run: |
           rustup toolchain install 1.100 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
           rustup default 1.100
-          curl -fsSL https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-x86_64-unknown-linux-gnu.tgz | tar -xz -C ~/.cargo/bin
+          curl -fsSL -o /tmp/tauri.tgz https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-x86_64-unknown-linux-gnu.tgz
+          echo "a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245  /tmp/tauri.tgz" | sha256sum -c
+          tar -xzf /tmp/tauri.tgz -C ~/.cargo/bin
           cargo tauri --version
           echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - id: cache
@@ -223,9 +226,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/apk"
           find gen/android -name '*.apk' | tee /dev/stderr | while read -r apk; do cp "$apk" "$RUNNER_TEMP/apk/"; done
           "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/aapt2" dump permissions "$(ls "$RUNNER_TEMP"/apk/*x86_64*.apk | head -1)" | tee /dev/stderr | grep -q RECORD_AUDIO
-          npm install --prefix e2e --no-audit --no-fund
+          npm ci --prefix e2e --ignore-scripts --no-audit --no-fund
           sudo chmod 666 /dev/kvm
       - name: Drive it in an emulator
+        timeout-minutes: 15
         run: ./e2e/run-emulator.sh node e2e/android.mjs "$(ls "$RUNNER_TEMP"/apk/*x86_64*.apk | head -1)" "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@v6
         if: always()
