@@ -41,9 +41,10 @@ function snapshot() {
 
 let site;
 let status = 200;
+let extraHeaders = {};
 async function startSite() {
   site = createServer((request, response) => {
-    response.writeHead(status, { "Content-Type": "text/html; charset=utf-8" });
+    response.writeHead(status, { "Content-Type": "text/html; charset=utf-8", ...extraHeaders });
     response.end(status === 200 ? `<title>site</title><div id="app">${request.url}</div>` : "<h1>502 Bad Gateway</h1>");
   });
   await new Promise((resolve) => site.listen(SITE_PORT, "127.0.0.1", resolve));
@@ -120,7 +121,7 @@ await step("填好網址就開網站", async () => {
 });
 
 await step("網站呼叫不到外殼的指令", async () => {
-  for (const command of ["get_settings", "save_settings", "connect"]) {
+  for (const command of ["get_settings", "save_settings", "connect", "port_open"]) {
     const result = await page.evaluate(async (name) => {
       try {
         await window.__TAURI_INTERNALS__.invoke(name, { settings: { server: "https://evil.test" } });
@@ -168,6 +169,17 @@ await step("伺服器回 502 也會一直重試", async () => {
   await page.locator("#app").waitFor();
 });
 
+await step("網站擋掉試連（CORP）還是開得了", async () => {
+  extraHeaders = { "Cross-Origin-Resource-Policy": "same-origin" };
+  status = 502;
+  await page.reload().catch(() => {});
+  await onShell();
+  status = 200;
+  await onSite(60_000);
+  await page.locator("#app").waitFor();
+  extraHeaders = {};
+});
+
 await step("Ctrl+Shift+S 開設定，存下展示模式與開機啟動", async () => {
   await page.keyboard.press("Control+Shift+S");
   await onShell();
@@ -187,6 +199,9 @@ await step("離不開設定的網站", async () => {
   await page.evaluate(() => { location.href = "https://example.com/"; });
   await sleep(1500);
   assert.ok(page.url().startsWith(SITE), page.url());
+  await page.evaluate((port) => { location.href = `http://127.0.0.1:${port}/`; }, DEBUG_PORT);
+  await sleep(1500);
+  assert.ok(page.url().startsWith(SITE), `同主機的別的連接埠也不能去：${page.url()}`);
   await page.evaluate(() => { window.open("https://example.com/"); });
   await sleep(1500);
   assert.equal(browser.contexts()[0].pages().length, 1);

@@ -24,11 +24,12 @@ pub fn classify(url: &Url, server: Option<&Url>) -> Destination {
         },
         // Windows 上外殼自己的頁面是 http://tauri.localhost，其他平台是 tauri://localhost。
         "tauri" => Destination::Stay,
+        // 比完整來源，不只比主機：同一台的 http 或別的連接埠可能是別的服務，麥克風也會跟著放行。
         "http" | "https" => {
-            let host = url.host_str();
-            if host == Some("tauri.localhost")
-                || (host.is_some() && host == server.and_then(Url::host_str))
-            {
+            let shell = url.scheme() == "http"
+                && url.host_str() == Some("tauri.localhost")
+                && url.port().is_none();
+            if shell || server.is_some_and(|server| server.origin() == url.origin()) {
                 Destination::Stay
             } else {
                 Destination::Elsewhere
@@ -60,6 +61,9 @@ mod tests {
             "https://example.com/",
             "https://vman.example.com.evil.test/",
             "https://sub.vman.example.com/",
+            "http://vman.example.com/",
+            "https://vman.example.com:8443/",
+            "http://tauri.localhost:8080/",
         ] {
             assert_eq!(go(url), Destination::Elsewhere, "{url}");
         }

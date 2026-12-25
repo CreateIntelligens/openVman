@@ -3,5 +3,5 @@
   "identifier": "shell",
   "description": "只給外殼自己的設定與連線頁；沒有 remote，網站呼叫不到任何指令。",
   "windows": ["main"],
-  "permissions": ["allow-get-settings", "allow-save-settings", "allow-connect"]
+  "permissions": ["allow-get-settings", "allow-save-settings", "allow-connect", "allow-port-open"]
 }

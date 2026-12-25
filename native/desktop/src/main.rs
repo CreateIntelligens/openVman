@@ -3,7 +3,7 @@
 mod navigation;
 mod settings;
 
-use std::{path::PathBuf, sync::Mutex, thread, time::Duration};
+use std::{net::TcpStream, path::PathBuf, sync::Mutex, thread, time::Duration};
 
 use auto_launch::{AutoLaunchBuilder, WindowsEnableMode};
 use navigation::Destination;
@@ -17,6 +17,7 @@ use tauri::{
 
 const WINDOW: &str = "main";
 const WATCH_INTERVAL: Duration = Duration::from_secs(5);
+const PORT_TIMEOUT: Duration = Duration::from_secs(3);
 /// 網站沒載起來：瀏覽器自己的錯誤頁，或載完了卻沒有前台（`#app`）或後台（`#root`）的掛載點，例如 502 頁面。
 const LOST_PAGE_CHECK: &str = "location.protocol === 'chrome-error:' || \
     (document.readyState === 'complete' && !document.querySelector('#app, #root'))";
@@ -67,13 +68,18 @@ fn save_settings(
     mut settings: Settings,
 ) -> Result<(), String> {
     settings.server = settings::normalize_server(&settings.server)?;
-    settings
-        .save(&shell.path)
-        .map_err(|error| format!("設定存不起來：{error}"))?;
-    let autostart = settings.autostart;
+    let previous = shell.settings().autostart;
+    let autostart = set_autostart(&app, settings.autostart);
+    if autostart.is_err() {
+        // 沒設成就記原本的值，設定頁顯示的才跟 Windows 實際的一樣。
+        settings.autostart = previous;
+    }
+    if let Err(error) = settings.save(&shell.path) {
+        let _ = set_autostart(&app, previous);
+        return Err(format!("設定存不起來：{error}"));
+    }
     *shell.settings.lock().unwrap() = settings;
-    set_autostart(&app, autostart)
-        .map_err(|error| format!("設定已存，但開機自動啟動沒設成：{error}"))
+    autostart.map_err(|error| format!("設定已存，但開機自動啟動沒設成：{error}"))
 }
 
 #[tauri::command]
@@ -83,6 +89,19 @@ fn connect(window: WebviewWindow, shell: State<Shell>) -> Result<(), String> {
     // 全螢幕設不成不影響使用，照樣開網站。
     let _ = window.set_fullscreen(settings.kiosk);
     window.navigate(url).map_err(|error| error.to_string())
+}
+
+/// 伺服器的連接埠有沒有開。`ui/main.js` 試連失敗時用它分辨是網站沒開，還是瀏覽器擋了試連。
+#[tauri::command(async)]
+fn port_open(shell: State<Shell>) -> bool {
+    let Some(url) = shell.settings().server_url() else {
+        return false;
+    };
+    url.socket_addrs(|| None).is_ok_and(|addresses| {
+        addresses
+            .iter()
+            .any(|address| TcpStream::connect_timeout(address, PORT_TIMEOUT).is_ok())
+    })
 }
 
 /// 回到外殼自己的頁面；`settings` 開設定，否則重新連線。
@@ -152,6 +171,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
             NewWindowResponse::Deny
         })
         // 主視窗只會停在外殼頁面或設定的伺服器，所以語音與鏡頭不必再問一次。
+        // 嵌在網頁裡的別家框架，要網站自己用 allow 授權才拿得到；網站本來就能用麥克風，沒有多給權限。
         .on_permission_request(|_, kind| match kind {
             PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
@@ -216,7 +236,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
-            connect
+            connect,
+            port_open
         ])
         .setup(|app| {
             let path = app.path().app_config_dir()?.join("settings.json");
