@@ -60,9 +60,9 @@ GitHub Actions 在 `main` 以外的分支打包並操作打包好的 App：
 | 平台 | 自動測試 |
 |---|---|
 | Windows | 安裝後用 `e2e/installed-app.mjs` 操作，再解除安裝 |
-| macOS | 從磁碟映像安裝，檢查簽章、麥克風權限說明，確認打得開 |
+| macOS | 從磁碟映像安裝，檢查簽章與麥克風權限說明，再用 `e2e/apple.mjs` 操作 |
 | Android | 在模擬器上用 `e2e/android.mjs` 操作 |
-| iPhone | 裝進模擬器，確認打得開 |
+| iPhone | 裝進模擬器，用 `e2e/apple.mjs` 操作 |
 
 自己打包 Windows 版，先裝 Rust 與 Visual Studio Build Tools，再到本目錄執行 `npx @tauri-apps/cli@2.13.1 build`。其他平台的步驟看 workflow。
 

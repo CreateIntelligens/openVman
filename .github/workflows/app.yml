@@ -135,6 +135,13 @@ jobs:
           pgrep -x vman-app
           screencapture -x "$RUNNER_TEMP/shots/macos.png"
           pkill -x vman-app
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check site behavior on macOS
+        id: mac_site
+        continue-on-error: true
+        run: node e2e/apple.mjs
       - uses: actions/upload-artifact@v6
         with:
           name: vman-macos
@@ -165,6 +172,11 @@ jobs:
           sleep 12
           mkdir -p "$RUNNER_TEMP/shots" && xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/shots/iphone.png"
           xcrun simctl spawn "$phone" launchctl list | grep com.createintelligens.vman
+          xcrun simctl terminate "$phone" com.createintelligens.vman
+          node e2e/apple.mjs "$phone"
+      - name: Require macOS site checks after testing both platforms
+        if: steps.mac_site.outcome == 'failure'
+        run: exit 1
       - uses: actions/upload-artifact@v6
         if: always()
         with:
