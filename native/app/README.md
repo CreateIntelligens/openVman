@@ -38,3 +38,9 @@
 安裝檔沒有簽章，Windows 會跳出「已保護您的電腦」，按「其他資訊 → 仍要執行」。發給客戶之前要先買程式碼簽章憑證。
 
 真的麥克風、喇叭與嘴型在 CI 測不到，要在實機上跑 `e2e/real-site.mjs`：用測試帳號對真的網站打字問一題、用錄音問一題，再用真的麥克風聽喇叭有沒有出聲。用法寫在檔案開頭。
+
+### Apple 平台的網站測試
+
+CI 在乾淨的 Mac 安裝 Vman.app 後執行 `node e2e/apple.mjs`，在開機並裝好 App 的 iPhone 模擬器執行 `node e2e/apple.mjs "$phone"`（phone 為 UDID）。使用 Node 24，先設定 RUNNER_TEMP 作為截圖暫存目錄，並關閉 App。已有 settings.json 時會停止，避免覆寫個人設定。
+
+測試先讓 App 離線啟動，再於本機開啟假網站。收到 502 頁的回報才恢復服務，接著由正常頁面回報展示模式、四個外殼指令遭拒、未點擊即可啟動 AudioContext，以及外部導覽遭阻擋。失敗截圖放在 screenshots-apple。此測試不要求麥克風權限，也無法確認喇叭實際發聲。
