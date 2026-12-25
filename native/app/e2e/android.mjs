@@ -107,8 +107,9 @@ await step("系統列不蓋住網頁，鍵盤彈出時網頁會讓位", async ()
   const ratio = await page.evaluate(() => devicePixelRatio);
   const top = Number(adb("shell", "dumpsys", "window").toString().match(/type=statusBars[^\n]*frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
   adb("shell", "input", "tap", String(Math.round((box.x + box.width / 2) * ratio)), String(Math.round((box.y + box.height / 2) * ratio + top)));
-  await sleep(2500);
-  const [, typing] = await visible();
+  // 剛開機的模擬器第一次叫出鍵盤要好幾秒。
+  let typing = pageHeight;
+  for (const end = Date.now() + 30_000; Date.now() < end && typing >= pageHeight - 300; await sleep(500)) [, typing] = await visible();
   shot("android-4-keyboard");
   assert.ok(typing < pageHeight - 300, `鍵盤彈出後網頁高還是 ${typing}（原本 ${pageHeight}）`);
   adb("shell", "input", "keyevent", "4");
