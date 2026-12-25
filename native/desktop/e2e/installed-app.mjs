@@ -53,7 +53,10 @@ async function launch() {
       page = browser.contexts()[0].pages()[0];
       if (page) return;
     } catch (error) {
-      if (i > 60) throw error;
+      if (i > 40) {
+        console.error(`連不進視窗；程式${app.exitCode === null ? "還在執行" : `已結束，代碼 ${app.exitCode}`}`);
+        throw error;
+      }
     }
     await sleep(500);
   }
