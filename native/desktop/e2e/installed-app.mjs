@@ -39,13 +39,14 @@ function snapshot() {
   }
 }
 
+const PAGE = '<title>site</title><div id="app"></div><script>app.textContent = location.pathname + location.search</script>';
 let site;
 let status = 200;
 let extraHeaders = {};
 async function startSite() {
-  site = createServer((request, response) => {
+  site = createServer((_request, response) => {
     response.writeHead(status, { "Content-Type": "text/html; charset=utf-8", ...extraHeaders });
-    response.end(status === 200 ? `<title>site</title><div id="app">${request.url}</div>` : "<h1>502 Bad Gateway</h1>");
+    response.end(status === 200 ? PAGE : "<h1>502 Bad Gateway</h1>");
   });
   await new Promise((resolve) => site.listen(SITE_PORT, "127.0.0.1", resolve));
 }
