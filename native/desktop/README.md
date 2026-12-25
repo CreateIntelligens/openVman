@@ -19,6 +19,12 @@
 
 自簽憑證的網站要先把憑證裝進 Windows 的信任清單，否則會停在連線頁。
 
+解除安裝預設會留下設定與登入狀態（`%APPDATA%` 與 `%LOCALAPPDATA%` 底下的 `com.createintelligens.vman`），重裝後直接能用。電腦要轉給別人時一併清掉：
+
+```
+"%LOCALAPPDATA%\Vman\uninstall.exe" /S /DELETEAPPDATA
+```
+
 ## 安全
 
 `capabilities/shell.json` 只把指令開給外殼自己的頁面，網站呼叫會被拒絕。網頁能通知外殼的只有兩件事：開設定、切換全螢幕（`src/navigation.rs`）。
