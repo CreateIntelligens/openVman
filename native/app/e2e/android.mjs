@@ -22,7 +22,10 @@ const shot = (name) => writeFileSync(join(shots, `${name}.png`), adb("exec-out",
 let device;
 let page;
 async function launch() {
+  // 重開前的連線會一直給舊畫面，每次都重新連。
+  await device?.close();
   adb("shell", "am", "force-stop", APP);
+  [device] = await _android.devices();
   adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
   const view = await device.webView({ pkg: APP }, { timeout: 60_000 });
   page = await view.page();
@@ -52,8 +55,6 @@ adb("install", "-r", apk);
 adb("reverse", "tcp:38080", "tcp:38080");
 adb("shell", "pm", "grant", APP, "android.permission.RECORD_AUDIO");
 adb("shell", "pm", "grant", APP, "android.permission.CAMERA");
-[device] = await _android.devices();
-
 await step("第一次開啟要求填網址，只顯示手機用得到的選項", async () => {
   await launch();
   await page.locator("#settings").waitFor();
@@ -67,6 +68,26 @@ await step("填好網址就開網站，展示模式帶 kiosk=1", async () => {
   await page.click("button[type=submit]");
   await onSite();
   assert.equal(await page.textContent("#app"), "/?kiosk=1");
+});
+await step("系統列不蓋住網頁，鍵盤彈出時網頁會讓位", async () => {
+  const [, width, height] = adb("shell", "wm", "size").toString().match(/(\d+)x(\d+)/).map(Number);
+  const visible = () => page.evaluate(() => [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]);
+  const [pageWidth, pageHeight] = await visible();
+  assert.ok(Math.abs(pageWidth - width) < 4, `寬 ${pageWidth}／${width}`);
+  assert.ok(pageHeight < height - 60, `網頁高 ${pageHeight}，螢幕高 ${height}，沒有讓出系統列`);
+  shot("android-3-site");
+  await page.evaluate(() => { document.body.insertAdjacentHTML("beforeend", '<input id="typing" style="position:fixed;bottom:0">'); });
+  // 要真的點到輸入框，系統才會叫出鍵盤。
+  const box = await page.locator("#typing").boundingBox();
+  const ratio = await page.evaluate(() => devicePixelRatio);
+  const top = Number(adb("shell", "dumpsys", "window").toString().match(/type=statusBars[^\n]*frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
+  adb("shell", "input", "tap", String(Math.round((box.x + box.width / 2) * ratio)), String(Math.round((box.y + box.height / 2) * ratio + top)));
+  await sleep(2500);
+  const [, typing] = await visible();
+  shot("android-4-keyboard");
+  assert.ok(typing < pageHeight - 300, `鍵盤彈出後網頁高還是 ${typing}（原本 ${pageHeight}）`);
+  adb("shell", "input", "keyevent", "4");
+  await sleep(1000);
 });
 await step("網站呼叫不到外殼的指令", async () => {
   for (const command of ["get_settings", "save_settings", "connect", "port_open"]) {
@@ -103,10 +124,13 @@ await step("網站斷線後重新整理，恢復會自動回來", async () => {
   await onSite(60_000);
 });
 await step("關掉重開直接進網站；開啟時可以按設定改網址", async () => {
+  // 測試工具連上時那兩秒可能已經過了，先關掉網站讓它停在連線頁。
+  await site.stop();
   await launch();
   await page.click("#open-settings", { timeout: 10_000 });
   await page.locator("#settings").waitFor();
   assert.equal(await page.inputValue("#server"), `${SITE}/`);
+  await site.start();
   await launch();
   await onSite();
 });

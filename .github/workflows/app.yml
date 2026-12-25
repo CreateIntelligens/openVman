@@ -206,7 +206,7 @@ jobs:
           cargo tauri android init --ci --skip-targets-install
           cargo tauri icon icons/icon.png
           git checkout -- icons && git clean -fdq icons
-          node android-permissions.mjs gen/android/app/src/main/AndroidManifest.xml
+          node android-project.mjs gen/android
       # 測試版 APK 用除錯金鑰簽章，可以直接裝到手機；上架用的簽章等要上架再做。
       - name: Build the APKs
         run: cargo tauri android build --ci --debug --apk --split-per-abi --target aarch64 --target x86_64
