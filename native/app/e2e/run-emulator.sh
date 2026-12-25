@@ -5,6 +5,8 @@ set -euo pipefail
 image="system-images;android-35;google_apis;x86_64"
 sdkmanager=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -path '*bin*' | sort | tail -1)
 tools=$(dirname "$sdkmanager")
+# 建立與啟動用的預設位置可能不同，指定同一個。
+export ANDROID_AVD_HOME=$(mktemp -d)
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$tools:$PATH"
 
 (yes || true) | sdkmanager --licenses >/dev/null

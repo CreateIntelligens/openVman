@@ -134,6 +134,11 @@ jobs:
           pgrep -x vman-app
           screencapture -x "$RUNNER_TEMP/shots/macos.png"
           pkill -x vman-app
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vman-macos
+          path: native/app/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
       - name: Build for the iPhone simulator
         run: |
           cargo tauri ios init --ci
@@ -149,9 +154,8 @@ jobs:
           key: app-macos-${{ hashFiles('native/app/Cargo.lock') }}
       - name: Open it in the simulator
         run: |
-          app=$(find gen/apple ~/Library/Developer/Xcode/DerivedData -name '*.app' -path '*simulator*' -print -quit 2>/dev/null)
-          [ -n "$app" ] || app=$(find gen/apple -name '*.app' -print -quit)
-          echo "app: $app"
+          find gen/apple/build -maxdepth 3 -name '*.app'
+          app=$(find gen/apple/build -name '*.app' | head -1)
           /usr/libexec/PlistBuddy -c 'Print NSMicrophoneUsageDescription' "$app/Info.plist"
           phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
           xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone" -b
@@ -166,11 +170,6 @@ jobs:
           name: screenshots-apple
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v6
-        with:
-          name: vman-macos
-          path: native/app/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-          if-no-files-found: error
 
   android:
     runs-on: ubuntu-latest
