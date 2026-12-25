@@ -21,6 +21,23 @@ const DEBUG_PORT = 39222;
 const SITE = `http://127.0.0.1:${SITE_PORT}`;
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
+/** 失敗當下的行程與桌面；測試一結束程式就被收掉，之後再看就沒了。 */
+function snapshot() {
+  const script = `
+    Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'vman|msedgewebview2|WerFault' } |
+      ForEach-Object { "$($_.ProcessId) <- $($_.ParentProcessId) $($_.CommandLine)" }
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
+    [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
+    $image.Save('${join(shots, "desktop.png").replaceAll("\\", "/")}')`;
+  try {
+    console.error(execFileSync("powershell", ["-NoProfile", "-Command", script]).toString());
+  } catch (error) {
+    console.error(`抓不到現場：${error.message}`);
+  }
+}
+
 let site;
 let status = 200;
 async function startSite() {
@@ -55,6 +72,7 @@ async function launch() {
     } catch (error) {
       if (i > 40) {
         console.error(`連不進視窗；程式${app.exitCode === null ? "還在執行" : `已結束，代碼 ${app.exitCode}`}`);
+        snapshot();
         throw error;
       }
     }
@@ -76,6 +94,7 @@ async function step(name, run) {
     console.log(`ok   ${name}`);
   } catch (error) {
     await page?.screenshot({ path: join(shots, "failure.png") }).catch(() => {});
+    snapshot();
     console.error(`FAIL ${name} (at ${page?.url()})`);
     throw error;
   }

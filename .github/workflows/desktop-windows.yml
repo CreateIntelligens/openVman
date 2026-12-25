@@ -66,19 +66,11 @@ jobs:
       - name: Drive the installed app
         run: |
           npm install --prefix e2e --no-audit --no-fund
+          # 測試機以管理員身分執行，環境變數不一定有效；用原則設定同樣的參數。只影響測試機。
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'vman-desktop.exe' -Force -Value '--remote-debugging-port=39222 --use-fake-device-for-media-stream' | Out-Null
           node e2e/installed-app.mjs "${{ steps.install.outputs.exe }}" "${{ runner.temp }}/shots"
-      - name: What was on screen
-        if: failure()
-        run: |
-          Get-CimInstance Win32_Process -Filter "Name like 'vman%' or Name = 'msedgewebview2.exe'" | Format-List Name, ProcessId, CommandLine
-          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2 } -MaxEvents 5 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $area = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $image = New-Object System.Drawing.Bitmap $area.Width, $area.Height
-          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
-          New-Item -ItemType Directory -Force "${{ runner.temp }}/shots" | Out-Null
-          $image.Save("${{ runner.temp }}/shots/desktop.png")
-          exit 0
       - name: Uninstall
         run: |
           Start-Process (Join-Path "${{ steps.install.outputs.dir }}" 'uninstall.exe') -ArgumentList '/S' -Wait
