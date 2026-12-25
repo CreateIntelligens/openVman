@@ -1,7 +1,8 @@
 /**
  * 在 Windows 上驗證「安裝好的」Vman：node installed-app.mjs <Vman.exe 路徑> <截圖資料夾>
  *
- * 用一個假網站代替正式伺服器，透過 WebView2 的遠端除錯連進視窗操作。
+ * 用一個假網站代替正式伺服器，透過 WebView2 的遠端除錯連進視窗操作（參數由
+ * desktop-windows.yml 用原則設定；以管理員身分執行時 WebView2 不理環境變數）。
  * 收音用假裝置，只驗權限有沒有放行；真的麥克風、喇叭與嘴型要在實機上試。
  */
 import assert from "node:assert/strict";
@@ -56,14 +57,7 @@ let app;
 let browser;
 let page;
 async function launch() {
-  app = spawn(exe, [], {
-    env: {
-      ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        `--remote-debugging-port=${DEBUG_PORT} --use-fake-device-for-media-stream`,
-    },
-    stdio: "inherit",
-  });
+  app = spawn(exe, [], { stdio: "inherit" });
   for (let i = 0; ; i += 1) {
     try {
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${DEBUG_PORT}`);
@@ -85,7 +79,13 @@ async function quit() {
   await sleep(2000);
 }
 
-const at = (pattern, timeout = 30_000) => page.waitForURL(pattern, { timeout, waitUntil: "commit" });
+/** 不用 waitForURL：途中經過瀏覽器的錯誤頁它就直接失敗，而那正是要測的情況。 */
+async function at(matches, timeout = 30_000) {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) {
+    if (matches(new URL(page.url()))) return page.waitForLoadState("domcontentloaded");
+  }
+  throw new Error(`等了 ${timeout / 1000} 秒還沒到，停在 ${page.url()}`);
+}
 const onSite = (timeout) => at((url) => url.origin === SITE, timeout);
 const onShell = (timeout) => at((url) => url.hostname === "tauri.localhost", timeout);
 async function step(name, run) {
@@ -161,7 +161,7 @@ await step("重新整理時網站斷線，恢復後自動回來", async () => {
 
 await step("伺服器回 502 也會一直重試", async () => {
   status = 502;
-  await page.reload();
+  await page.reload().catch(() => {});
   await onShell();
   status = 200;
   await onSite(40_000);
