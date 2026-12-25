@@ -14,7 +14,8 @@ import { SITE, site } from "./fake-site.mjs";
 
 const [apk, shots] = process.argv.slice(2);
 const APP = "com.createintelligens.vman";
-const STEP_MS = 300_000;
+const DEVTOOLS_PORT = 39223;
+const STEP_MS = 180_000;
 mkdirSync(shots, { recursive: true });
 
 const adb = (...args) => execFileSync("adb", args, { maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
@@ -26,26 +27,32 @@ const within = (promise, ms, what) => Promise.race([
   promise,
   sleep(ms, null, { ref: false }).then(() => { throw new Error(`${what}沒有在 ${ms / 1000} 秒內做完`); }),
 ]);
-async function attach() {
-  // 重開前的連線會一直給舊畫面，每次都重新連。
-  await device?.close();
-  [device] = await _android.devices();
-  const view = await device.webView({ pkg: APP });
-  page = await view.page();
-}
-async function launch() {
-  adb("shell", "am", "force-stop", APP);
-  adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
-  // 測試工具接上網頁時偶爾會一直沒回應（App 本身正常），重接就好。
-  for (let attempt = 1; ; attempt += 1) {
+/**
+ * 等網頁真的開了網址。App 剛啟動、網頁的行程還沒起來就接上去，會收到「網頁當掉」的假訊號，
+ * Playwright 從此一直等，重接也沒用。
+ */
+async function pageOpened() {
+  for (const end = Date.now() + 60_000; Date.now() < end; await sleep(500)) {
     try {
-      return await within(attach(), 40_000, "接上網頁");
-    } catch (error) {
-      if (attempt === 3) throw error;
-      console.log(`重接網頁：${error.message}`);
-      device = undefined;
+      const pid = adb("shell", "pidof", APP).toString().trim();
+      adb("forward", `tcp:${DEVTOOLS_PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+      const targets = await (await fetch(`http://127.0.0.1:${DEVTOOLS_PORT}/json`, { signal: AbortSignal.timeout(3000) })).json();
+      if (targets.some((target) => target.url.startsWith("http"))) return;
+    } catch {
+      // App 還沒起來。
     }
   }
+  throw new Error("App 開了 60 秒還沒有網頁");
+}
+async function launch() {
+  // 重開前的連線會一直給舊畫面，每次都重新連。
+  await device?.close();
+  adb("shell", "am", "force-stop", APP);
+  adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
+  await pageOpened();
+  [device] = await _android.devices();
+  const view = await device.webView({ pkg: APP }, { timeout: 60_000 });
+  page = await view.page();
 }
 async function at(matches, timeout = 40_000) {
   for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) {
