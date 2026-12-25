@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>用說的問虛擬人問題時需要麥克風。</string>
+  <key>NSCameraUsageDescription</key>
+  <string>開啟鏡頭後，虛擬人會在有人來時主動打招呼。</string>
+</dict>
+</plist>

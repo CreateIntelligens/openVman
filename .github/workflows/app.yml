@@ -1,0 +1,256 @@
+name: Vman app
+
+# 只在外殼有改時跑。main 不跑：正式站部署要等 main 的所有工作成功，桌面版不該擋住它。
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "native/app/**"
+      - ".github/workflows/app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TAURI_CLI: 2.13.1
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: native/app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100 --profile minimal --component clippy,rustfmt
+          rustup default 1.100
+      - id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            native/app/target
+          key: app-windows-${{ hashFiles('native/app/Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --release --all-targets -- -D warnings
+      - run: cargo test --locked --release
+      - name: Build the installer
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles nsis -- --locked
+      # 測試失敗也要留下編譯結果，否則每修一次測試就重編七分鐘。
+      - uses: actions/cache/save@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            native/app/target
+          key: app-windows-${{ hashFiles('native/app/Cargo.lock') }}
+      - name: Install it the way a user would
+        id: install
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Vman'
+          Get-ChildItem $dir
+          $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -NotLike 'uninstall*' | Select-Object -First 1
+          "exe=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+      - name: Drive the installed app
+        run: |
+          npm ci --prefix e2e --ignore-scripts --no-audit --no-fund
+          # 測試機以管理員身分執行，環境變數不一定有效；用原則設定同樣的參數。只影響測試機。
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'vman-app.exe' -Force -Value '--remote-debugging-port=39222 --use-fake-device-for-media-stream' | Out-Null
+          node e2e/installed-app.mjs "${{ steps.install.outputs.exe }}" "${{ runner.temp }}/shots"
+      - name: Uninstall
+        run: |
+          Start-Process (Join-Path "${{ steps.install.outputs.dir }}" 'uninstall.exe') -ArgumentList '/S', '/DELETEAPPDATA' -Wait
+          Start-Sleep 5
+          if (Test-Path "${{ steps.install.outputs.exe }}") { throw 'the app is still installed' }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+          if ($run.PSObject.Properties.Name -contains 'Vman') { throw 'start at login is still registered' }
+          foreach ($data in "$env:APPDATA\com.createintelligens.vman", "$env:LOCALAPPDATA\com.createintelligens.vman") {
+            if (Test-Path $data) { throw "$data is still there" }
+          }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vman-windows-installer
+          path: native/app/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: native/app
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Rust and the Tauri CLI
+        run: |
+          rustup toolchain install 1.100 --profile minimal --component clippy --target aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios,aarch64-apple-ios-sim
+          rustup default 1.100
+          mkdir -p ~/.cargo/bin && echo "$HOME/.cargo/bin" >> "$GITHUB_PATH" && export PATH="$HOME/.cargo/bin:$PATH"
+          curl -fsSL -o /tmp/tauri.zip https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-aarch64-apple-darwin.zip
+          echo "226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468  /tmp/tauri.zip" | shasum -a 256 -c
+          unzip -qo /tmp/tauri.zip -d ~/.cargo/bin && cargo tauri --version
+      - id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            native/app/target
+          key: app-macos-${{ hashFiles('native/app/Cargo.lock') }}
+      - run: cargo clippy --locked --release --all-targets -- -D warnings
+      - run: cargo test --locked --release
+      - name: Build the disk image for Intel and Apple silicon
+        run: cargo tauri build --ci --target universal-apple-darwin --bundles app,dmg -- --locked
+      - name: Install from the disk image and open it
+        run: |
+          hdiutil attach target/universal-apple-darwin/release/bundle/dmg/*.dmg -mountpoint /tmp/vman
+          cp -R /tmp/vman/Vman.app /Applications/ && hdiutil detach /tmp/vman
+          codesign --verify --deep --strict /Applications/Vman.app
+          codesign -d --entitlements - /Applications/Vman.app 2>&1 | grep -q com.apple.security.device.audio-input
+          /usr/libexec/PlistBuddy -c 'Print NSMicrophoneUsageDescription' /Applications/Vman.app/Contents/Info.plist
+          lipo -archs /Applications/Vman.app/Contents/MacOS/*
+          mkdir -p "$RUNNER_TEMP/shots" && open /Applications/Vman.app && sleep 10
+          pgrep -x vman-app
+          screencapture -x "$RUNNER_TEMP/shots/macos.png"
+          pkill -x vman-app
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check site behavior on macOS
+        id: mac_site
+        continue-on-error: true
+        run: node e2e/apple.mjs
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vman-macos
+          path: native/app/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+      - name: Build for the iPhone simulator
+        run: |
+          cargo tauri ios init --ci
+          cargo tauri icon icons/icon.png
+          git checkout -- icons && git clean -fdq icons
+          cargo tauri ios build --ci --debug --target aarch64-sim
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            native/app/target
+          key: app-macos-${{ hashFiles('native/app/Cargo.lock') }}
+      - name: Open it in the simulator
+        run: |
+          find gen/apple/build -maxdepth 3 -name '*.app'
+          app=$(find gen/apple/build -name '*.app' | head -1)
+          /usr/libexec/PlistBuddy -c 'Print NSMicrophoneUsageDescription' "$app/Info.plist"
+          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for r in json.load(sys.stdin)['devices'].values() for d in r if d['name'].startswith('iPhone')))")
+          xcrun simctl boot "$phone" && xcrun simctl bootstatus "$phone" -b
+          xcrun simctl install "$phone" "$app"
+          xcrun simctl launch "$phone" com.createintelligens.vman
+          sleep 12
+          mkdir -p "$RUNNER_TEMP/shots" && xcrun simctl io "$phone" screenshot "$RUNNER_TEMP/shots/iphone.png"
+          xcrun simctl spawn "$phone" launchctl list | grep com.createintelligens.vman
+          xcrun simctl terminate "$phone" com.createintelligens.vman
+          node e2e/apple.mjs "$phone"
+      - name: Require macOS site checks after testing both platforms
+        if: steps.mac_site.outcome == 'failure'
+        run: exit 1
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots-apple
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: native/app
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install Rust and the Tauri CLI
+        run: |
+          rustup toolchain install 1.100 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          rustup default 1.100
+          curl -fsSL -o /tmp/tauri.tgz https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v$TAURI_CLI/cargo-tauri-x86_64-unknown-linux-gnu.tgz
+          echo "a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245  /tmp/tauri.tgz" | sha256sum -c
+          tar -xzf /tmp/tauri.tgz -C ~/.cargo/bin
+          cargo tauri --version
+          echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      - id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.gradle/caches
+            native/app/target
+          key: app-android-${{ hashFiles('native/app/Cargo.lock') }}
+      - name: Generate the Android project
+        run: |
+          cargo tauri android init --ci --skip-targets-install
+          cargo tauri icon icons/icon.png
+          git checkout -- icons && git clean -fdq icons
+          node android-project.mjs gen/android
+      # 測試版 APK 用除錯金鑰簽章，可以直接裝到手機；上架用的簽章等要上架再做。
+      - name: Build the APKs
+        run: cargo tauri android build --ci --debug --apk --split-per-abi --target aarch64 --target x86_64
+      - uses: actions/cache/save@v5
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.gradle/caches
+            native/app/target
+          key: app-android-${{ hashFiles('native/app/Cargo.lock') }}
+      - name: Collect the APKs
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk"
+          find gen/android -name '*.apk' | tee /dev/stderr | while read -r apk; do cp "$apk" "$RUNNER_TEMP/apk/"; done
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/aapt2" dump permissions "$(ls "$RUNNER_TEMP"/apk/*x86_64*.apk | head -1)" | tee /dev/stderr | grep -q RECORD_AUDIO
+          npm ci --prefix e2e --ignore-scripts --no-audit --no-fund
+          sudo chmod 666 /dev/kvm
+      - name: Drive it in an emulator
+        timeout-minutes: 15
+        run: ./e2e/run-emulator.sh node e2e/android.mjs "$(ls "$RUNNER_TEMP"/apk/*x86_64*.apk | head -1)" "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots-android
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vman-android
+          path: ${{ runner.temp }}/apk/*arm64*.apk
+          if-no-files-found: error

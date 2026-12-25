@@ -7,7 +7,18 @@ const PROBE_TIMEOUT_MS = 10000;
 // 試連失敗這麼多次、但連接埠其實有開，就直接開網站看看。
 const BLOCKED_PROBES = 3;
 
+// 手機沒有快速鍵，開啟時停一下，才有機會按「設定」改網址。
+const MOBILE_PAUSE_MS = 2000;
+// 導覽送出後還留在這頁，就是沒開成（Safari 核心不會跳錯誤頁）。
+const NAVIGATION_MS = 15000;
+
+// 網站剛剛開得到卻是壞的（例如 502），隔這麼久再試，畫面才不會一直來回閃。
+const LOST_PAUSE_MS = 10000;
+
+const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
 let attempt = 0;
+let mobile = false;
 
 /**
  * 用瀏覽器自己的網路試連：代理、憑證都跟真的開網站時一樣。看不到內容，只看連不連得上。
@@ -22,11 +33,15 @@ async function reachable(server) {
   }
 }
 
-async function connectUntilReady(server) {
+async function connectUntilReady(server, lost) {
   const current = ++attempt;
   $("settings").hidden = true;
   $("connecting").hidden = false;
-  $("connecting-status").textContent = new URL(server).host;
+  const { host } = new URL(server);
+  $("connecting-status").textContent = lost ? `${host} 暫時打不開，會自動再試。` : host;
+  if (lost) await pause(LOST_PAUSE_MS);
+  else if (mobile) await pause(MOBILE_PAUSE_MS);
+  if (current !== attempt) return;
   for (let wait = RETRY_FIRST_MS, failed = 0; ; wait = Math.min(wait * 1.5, RETRY_MAX_MS)) {
     let ready = await reachable(server);
     if (!ready) {
@@ -34,9 +49,13 @@ async function connectUntilReady(server) {
       ready = failed % BLOCKED_PROBES === 0 && await invoke("port_open");
     }
     if (current !== attempt) return;
-    if (ready) return invoke("connect");
-    $("connecting-status").textContent = `連不上 ${new URL(server).host}，會自動再試。請確認網路與網址。`;
-    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (ready) {
+      await invoke("connect");
+      await pause(NAVIGATION_MS);
+      if (current !== attempt) return;
+    }
+    $("connecting-status").textContent = `連不上 ${host}，會自動再試。請確認網路與網址。`;
+    await pause(wait);
     if (current !== attempt) return;
   }
 }
@@ -52,10 +71,22 @@ function showSettings(settings) {
   $("server").focus();
 }
 
+function showError(error) {
+  $("settings-error").textContent = String(error);
+}
+
 async function start() {
-  const settings = await invoke("get_settings");
+  const { settings, mobile: onPhone } = await invoke("get_settings");
+  mobile = onPhone;
+  document.body.classList.toggle("mobile", mobile);
   if (!settings.server || location.hash === "#settings") showSettings(settings);
-  else await connectUntilReady(settings.server);
+  else {
+    connectUntilReady(settings.server, location.hash === "#lost").catch((error) => {
+      // 錯誤訊息在設定頁上，停在連線頁會看不到。
+      showSettings(settings);
+      showError(error);
+    });
+  }
 }
 
 $("settings").addEventListener("submit", async (event) => {
@@ -74,11 +105,11 @@ $("settings").addEventListener("submit", async (event) => {
     history.replaceState(null, "", location.pathname);
     await start();
   } catch (error) {
-    $("settings-error").textContent = String(error);
+    showError(error);
   } finally {
     button.disabled = false;
   }
 });
-$("open-settings").addEventListener("click", async () => showSettings(await invoke("get_settings")));
+$("open-settings").addEventListener("click", async () => showSettings((await invoke("get_settings")).settings));
 addEventListener("hashchange", start);
 start();
