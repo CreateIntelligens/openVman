@@ -31,7 +31,7 @@
 
 ## 打包與測試
 
-[GitHub Actions](../../.github/workflows/desktop-windows.yml) 在 Windows 上打包、靜默安裝、用 `e2e/installed-app.mjs` 操作安裝好的程式，再解除安裝。安裝檔在該次執行的 `vman-windows-installer`。
+[GitHub Actions](../../.github/workflows/app.yml) 在 Windows 上打包、靜默安裝、用 `e2e/installed-app.mjs` 操作安裝好的程式，再解除安裝。安裝檔在該次執行的 `vman-windows-installer`。
 
 在 Windows 上自己打包，先裝 Rust 與 Visual Studio Build Tools，再到本目錄執行 `npx @tauri-apps/cli@2.13.1 build`。
 

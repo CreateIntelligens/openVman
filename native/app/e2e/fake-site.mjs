@@ -1,0 +1,24 @@
+/** 代替正式網站：可以關掉、回錯誤碼、加標頭，用來驗外殼怎麼應付。 */
+import { createServer } from "node:http";
+
+const PORT = 38080;
+export const SITE = `http://127.0.0.1:${PORT}`;
+
+let server;
+export const site = {
+  status: 200,
+  headers: {},
+  async start() {
+    server = createServer((request, response) => {
+      response.writeHead(site.status, { "Content-Type": "text/html; charset=utf-8", ...site.headers });
+      response.end(site.status === 200
+        ? `<title>site</title><meta name="viewport" content="width=device-width"><div id="app">${request.url}</div>`
+        : "<h1>502 Bad Gateway</h1>");
+    });
+    await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
+  },
+  async stop() {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  },
+};
