@@ -2,6 +2,8 @@
 import { createServer } from "node:http";
 
 const PORT = 38080;
+const PAGE = `<title>site</title><meta name="viewport" content="width=device-width"><div id="app"></div>
+<script>app.textContent = location.pathname + location.search</script>`;
 export const SITE = `http://127.0.0.1:${PORT}`;
 
 let server;
@@ -9,11 +11,9 @@ export const site = {
   status: 200,
   headers: {},
   async start() {
-    server = createServer((request, response) => {
+    server = createServer((_request, response) => {
       response.writeHead(site.status, { "Content-Type": "text/html; charset=utf-8", ...site.headers });
-      response.end(site.status === 200
-        ? `<title>site</title><meta name="viewport" content="width=device-width"><div id="app">${request.url}</div>`
-        : "<h1>502 Bad Gateway</h1>");
+      response.end(site.status === 200 ? PAGE : "<h1>502 Bad Gateway</h1>");
     });
     await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
   },
