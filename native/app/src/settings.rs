@@ -1,6 +1,10 @@
 //! 使用者設定：伺服器網址、展示模式、開機自動啟動。
 
-use std::{fs, io, path::Path};
+use std::{
+    fs,
+    io::{self, Write},
+    path::Path,
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::Url;
@@ -29,7 +33,11 @@ impl Settings {
             fs::create_dir_all(dir)?;
         }
         let draft = path.with_extension("json.new");
-        fs::write(&draft, serde_json::to_vec_pretty(self)?)?;
+        let mut file = fs::File::create(&draft)?;
+        file.write_all(&serde_json::to_vec_pretty(self)?)?;
+        // 沒等內容真的寫進硬碟就換名，斷電後可能剩一個空檔。
+        file.sync_all()?;
+        drop(file);
         fs::rename(draft, path)
     }
 

@@ -8,18 +8,17 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium } from "playwright-core";
 
+import { SITE, site } from "./fake-site.mjs";
+
 const [exe, shots] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
 
-const SITE_PORT = 38080;
 const DEBUG_PORT = 39222;
-const SITE = `http://127.0.0.1:${SITE_PORT}`;
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 /** 失敗當下的行程與桌面；測試一結束程式就被收掉，之後再看就沒了。 */
@@ -37,22 +36,6 @@ function snapshot() {
   } catch (error) {
     console.error(`抓不到現場：${error.message}`);
   }
-}
-
-const PAGE = '<title>site</title><div id="app"></div><script>app.textContent = location.pathname + location.search</script>';
-let site;
-let status = 200;
-let extraHeaders = {};
-async function startSite() {
-  site = createServer((_request, response) => {
-    response.writeHead(status, { "Content-Type": "text/html; charset=utf-8", ...extraHeaders });
-    response.end(status === 200 ? PAGE : "<h1>502 Bad Gateway</h1>");
-  });
-  await new Promise((resolve) => site.listen(SITE_PORT, "127.0.0.1", resolve));
-}
-async function stopSite() {
-  site.closeAllConnections();
-  await new Promise((resolve) => site.close(resolve));
 }
 
 let app;
@@ -103,7 +86,7 @@ async function step(name, run) {
 }
 const shot = (name) => page.screenshot({ path: join(shots, `${name}.png`) });
 
-await startSite();
+await site.start();
 await launch();
 
 await step("第一次開啟要求填網址，不安全的網址不收", async () => {
@@ -144,41 +127,41 @@ await step("麥克風與鏡頭不用再問就能用", async () => {
 });
 
 await step("沒有點過畫面也能出聲", async () => {
-  assert.equal(await page.evaluate(async () => {
-    const context = new AudioContext();
-    await Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, 2000))]);
-    return context.state;
-  }), "running");
+  assert.equal(await page.evaluate(() => window.soundWithoutTap), "running");
 });
 
 await step("重新整理時網站斷線，恢復後自動回來", async () => {
-  await stopSite();
+  await site.stop();
   await page.reload().catch(() => {});
   await onShell();
   await page.getByText("會自動再試").waitFor({ timeout: 30_000 });
   await shot("2-offline");
-  await startSite();
+  await site.start();
   await onSite(40_000);
 });
 
 await step("伺服器回 502 也會一直重試", async () => {
-  status = 502;
+  site.status = 502;
   await page.reload().catch(() => {});
   await onShell();
-  status = 200;
+  // 還壞著就先停在這裡等，不能馬上又跳回錯誤頁。
+  await page.getByText("暫時打不開").waitFor();
+  await sleep(6000);
+  assert.equal(new URL(page.url()).hostname, "tauri.localhost");
+  site.status = 200;
   await onSite(40_000);
   await page.locator("#app").waitFor();
 });
 
 await step("網站擋掉試連（CORP）還是開得了", async () => {
-  extraHeaders = { "Cross-Origin-Resource-Policy": "same-origin" };
-  status = 502;
+  site.headers = { "Cross-Origin-Resource-Policy": "same-origin" };
+  site.status = 502;
   await page.reload().catch(() => {});
   await onShell();
-  status = 200;
+  site.status = 200;
   await onSite(60_000);
   await page.locator("#app").waitFor();
-  extraHeaders = {};
+  site.headers = {};
 });
 
 await step("Ctrl+Shift+S 開設定，存下展示模式與開機啟動", async () => {
@@ -246,4 +229,4 @@ await step("再打開開機啟動，留給解除安裝檢查", async () => {
 });
 
 await quit();
-await stopSite();
+await site.stop();

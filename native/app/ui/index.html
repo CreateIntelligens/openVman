@@ -21,10 +21,11 @@
         <input id="server" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://" required>
       </label>
       <label class="check"><input id="kiosk" type="checkbox"><span>展示模式<small>全螢幕開啟，給來賓使用</small></span></label>
-      <label class="check"><input id="autostart" type="checkbox"><span>開機後自動開啟</span></label>
+      <label class="check desktop-only"><input id="autostart" type="checkbox"><span>開機後自動開啟</span></label>
       <p id="settings-error" class="error" role="alert"></p>
       <button type="submit">儲存並開啟</button>
-      <p class="hint">之後要改設定，按 Ctrl + Shift + S，或用右下角工具列的 Vman 圖示。</p>
+      <p class="hint desktop-only">之後要改設定，按 Ctrl + Shift + S（Mac 是 Command + Shift + S），或用工具列的 Vman 圖示。</p>
+      <p class="hint mobile-only">之後要改設定，關掉 App 重開，在「正在連線」時按設定。</p>
     </form>
   </main>
   <script src="main.js"></script>

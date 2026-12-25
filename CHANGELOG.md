@@ -4,7 +4,8 @@
 
 ### Added
 
-- **[2026-12-25]** **Windows 桌面版（第一版）**：[安裝後](native/desktop/README.md)直接開啟 Vman 網站，可設定網址、展示模式與開機自動開啟，連不上會自動重試。安裝檔由 GitHub Actions 打包，尚未簽章。已在一台 Windows 11 電腦上對真的網站測過登入、對話、語音輸入、嘴型與全螢幕。
+- **[2026-12-25]** **Vman App 增加 macOS、Android 與 iPhone**：[同一個外殼](native/app/README.md)直接開啟 Vman 網站，手機沒有開機啟動與快速鍵。macOS 安裝檔與 Android 測試版 APK 由 GitHub Actions 打包；iPhone 目前只在模擬器執行。三個平台都還沒在實機上測過語音與嘴型。
+- **[2026-12-25]** **Windows 桌面版（第一版）**：[安裝後](native/app/README.md)直接開啟 Vman 網站，可設定網址、展示模式與開機自動開啟，連不上會自動重試。安裝檔由 GitHub Actions 打包，尚未簽章。已在一台 Windows 11 電腦上對真的網站測過登入、對話、語音輸入、嘴型與全螢幕。
 
 ## [2026-12-24]
 
