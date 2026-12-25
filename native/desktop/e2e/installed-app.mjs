@@ -218,5 +218,16 @@ await step("取消開機啟動會真的拿掉", async () => {
   assert.doesNotMatch(entries, /Vman/i);
 });
 
+// 留著開機啟動，讓 workflow 接著驗解除安裝會不會一併清掉。
+await step("再打開開機啟動，留給解除安裝檢查", async () => {
+  await page.keyboard.press("Control+Shift+S");
+  await onShell();
+  await page.locator("#settings").waitFor();
+  await page.check("#autostart");
+  await page.click("button[type=submit]");
+  await onSite();
+  assert.match(execFileSync("reg", ["query", RUN_KEY]).toString(), /Vman/i);
+});
+
 await quit();
 await stopSite();

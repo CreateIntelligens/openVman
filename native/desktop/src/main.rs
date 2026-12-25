@@ -5,6 +5,7 @@ mod settings;
 
 use std::{path::PathBuf, sync::Mutex, thread, time::Duration};
 
+use auto_launch::{AutoLaunchBuilder, WindowsEnableMode};
 use navigation::Destination;
 use settings::Settings;
 use tauri::{
@@ -13,7 +14,6 @@ use tauri::{
     webview::{NewWindowResponse, PermissionKind, PermissionResponse},
     AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
-use tauri_plugin_autostart::ManagerExt;
 
 const WINDOW: &str = "main";
 const WATCH_INTERVAL: Duration = Duration::from_secs(5);
@@ -32,6 +32,23 @@ impl Shell {
     fn settings(&self) -> Settings {
         self.settings.lock().unwrap().clone()
     }
+}
+
+/// 登入後自動開啟，只寫目前使用者。套件預設在有管理員權限時會寫成全機，一般使用者之後就關不掉。
+fn set_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let launcher = AutoLaunchBuilder::new()
+        .set_app_name(&app.package_info().name)
+        .set_app_path(&exe.to_string_lossy())
+        .set_windows_enable_mode(WindowsEnableMode::CurrentUser)
+        .build()
+        .map_err(|error| error.to_string())?;
+    let changed = match launcher.is_enabled() {
+        Ok(current) if current == enabled => Ok(()),
+        _ if enabled => launcher.enable(),
+        _ => launcher.disable(),
+    };
+    changed.map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -55,13 +72,8 @@ fn save_settings(
         .map_err(|error| format!("設定存不起來：{error}"))?;
     let autostart = settings.autostart;
     *shell.settings.lock().unwrap() = settings;
-    let launcher = app.autolaunch();
-    let changed = match launcher.is_enabled() {
-        Ok(enabled) if enabled == autostart => Ok(()),
-        _ if autostart => launcher.enable(),
-        _ => launcher.disable(),
-    };
-    changed.map_err(|error| format!("設定已存，但開機自動啟動沒設成：{error}"))
+    set_autostart(&app, autostart)
+        .map_err(|error| format!("設定已存，但開機自動啟動沒設成：{error}"))
 }
 
 #[tauri::command]
@@ -201,7 +213,6 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_window(app)
         }))
-        .plugin(tauri_plugin_autostart::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,

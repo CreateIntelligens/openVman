@@ -76,6 +76,8 @@ jobs:
           Start-Process (Join-Path "${{ steps.install.outputs.dir }}" 'uninstall.exe') -ArgumentList '/S' -Wait
           Start-Sleep 5
           if (Test-Path "${{ steps.install.outputs.exe }}") { throw 'the app is still installed' }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+          if ($run.PSObject.Properties.Name -contains 'Vman') { throw 'start at login is still registered' }
       - uses: actions/upload-artifact@v6
         if: always()
         with:
