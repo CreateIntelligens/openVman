@@ -69,7 +69,7 @@ jobs:
           # 測試機以管理員身分執行，環境變數不一定有效；用原則設定同樣的參數。只影響測試機。
           $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
           New-Item $policy -Force | Out-Null
-          New-ItemProperty $policy -Name 'vman-desktop.exe' -Force -Value '--remote-debugging-port=39222 --use-fake-device-for-media-stream' | Out-Null
+          New-ItemProperty $policy -Name 'vman-app.exe' -Force -Value '--remote-debugging-port=39222 --use-fake-device-for-media-stream' | Out-Null
           node e2e/installed-app.mjs "${{ steps.install.outputs.exe }}" "${{ runner.temp }}/shots"
       - name: Uninstall
         run: |

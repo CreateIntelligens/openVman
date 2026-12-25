@@ -47,3 +47,4 @@ button:disabled { opacity: 0.6; cursor: default; }
 .error { color: #b3261e; }
 .error:empty { display: none; }
 .hint { color: #6d655e; font-size: 0.875rem; }
+.mobile .desktop-only, body:not(.mobile) .mobile-only { display: none; }

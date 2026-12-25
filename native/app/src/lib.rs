@@ -1,19 +1,23 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Vman App 的外殼：開啟設定好的 Vman 網站，網站載不起來就一直重試。
+//!
+//! 各平台共用這一份；電腦與手機不同的地方在 `desktop.rs` 與 `mobile.rs`，兩邊提供一樣的函式。
 
 mod navigation;
+#[cfg_attr(desktop, path = "desktop.rs")]
+#[cfg_attr(mobile, path = "mobile.rs")]
+mod platform;
 mod settings;
 
 use std::{net::TcpStream, path::PathBuf, sync::Mutex, thread, time::Duration};
 
-use auto_launch::{AutoLaunchBuilder, WindowsEnableMode};
 use navigation::Destination;
+use serde::Serialize;
 use settings::Settings;
 use tauri::{
-    menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
-    webview::{NewWindowResponse, PermissionKind, PermissionResponse},
+    webview::{PermissionKind, PermissionResponse},
     AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
+use tauri_plugin_opener::OpenerExt;
 
 const WINDOW: &str = "main";
 const WATCH_INTERVAL: Duration = Duration::from_secs(5);
@@ -35,30 +39,24 @@ impl Shell {
     }
 }
 
-/// 登入後自動開啟，只寫目前使用者。套件預設在有管理員權限時會寫成全機，一般使用者之後就關不掉。
-fn set_autostart(app: &AppHandle, enabled: bool) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let launcher = AutoLaunchBuilder::new()
-        .set_app_name(&app.package_info().name)
-        .set_app_path(&exe.to_string_lossy())
-        .set_windows_enable_mode(WindowsEnableMode::CurrentUser)
-        .build()
-        .map_err(|error| error.to_string())?;
-    let changed = match launcher.is_enabled() {
-        Ok(current) if current == enabled => Ok(()),
-        _ if enabled => launcher.enable(),
-        _ => launcher.disable(),
-    };
-    changed.map_err(|error| error.to_string())
+/// 設定頁要的資料。
+#[derive(Serialize)]
+struct Page {
+    settings: Settings,
+    /// 手機沒有開機啟動與快速鍵，設定頁不顯示那些。
+    mobile: bool,
 }
 
 #[tauri::command]
-fn get_settings(window: WebviewWindow, shell: State<Shell>) -> Settings {
+fn get_settings(window: WebviewWindow, shell: State<Shell>) -> Page {
     if let Ok(mut url) = window.url() {
         url.set_fragment(None);
         *shell.home.lock().unwrap() = Some(url);
     }
-    shell.settings()
+    Page {
+        settings: shell.settings(),
+        mobile: cfg!(mobile),
+    }
 }
 
 #[tauri::command]
@@ -69,13 +67,13 @@ fn save_settings(
 ) -> Result<(), String> {
     settings.server = settings::normalize_server(&settings.server)?;
     let previous = shell.settings().autostart;
-    let autostart = set_autostart(&app, settings.autostart);
+    let autostart = platform::set_autostart(&app, settings.autostart);
     if autostart.is_err() {
         // 沒設成就記原本的值，設定頁顯示的才跟 Windows 實際的一樣。
         settings.autostart = previous;
     }
     if let Err(error) = settings.save(&shell.path) {
-        let _ = set_autostart(&app, previous);
+        let _ = platform::set_autostart(&app, previous);
         return Err(format!("設定存不起來：{error}"));
     }
     *shell.settings.lock().unwrap() = settings;
@@ -87,7 +85,7 @@ fn connect(window: WebviewWindow, shell: State<Shell>) -> Result<(), String> {
     let settings = shell.settings();
     let url = settings.entry_url().ok_or("還沒設定網址")?;
     // 全螢幕設不成不影響使用，照樣開網站。
-    let _ = window.set_fullscreen(settings.kiosk);
+    platform::set_fullscreen(&window, settings.kiosk);
     window.navigate(url).map_err(|error| error.to_string())
 }
 
@@ -114,40 +112,22 @@ fn go_home(app: &AppHandle, settings: bool) {
     };
     if settings {
         url.set_fragment(Some("settings"));
-        let _ = window.set_fullscreen(false);
+        platform::set_fullscreen(&window, false);
     }
     let _ = window.navigate(url);
-}
-
-fn toggle_fullscreen(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(WINDOW) {
-        let _ = window.set_fullscreen(!window.is_fullscreen().unwrap_or(false));
-    }
-}
-
-fn show_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(WINDOW) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
 }
 
 fn open_in_browser(app: &AppHandle, url: &Url) {
     // 展示機沒有人能關掉另外跳出來的瀏覽器。
     let kiosk = app.state::<Shell>().settings().kiosk;
     if !kiosk && matches!(url.scheme(), "http" | "https") {
-        let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+        let _ = app.opener().open_url(url.as_str(), None::<&str>);
     }
 }
 
 fn build_window(app: &AppHandle) -> tauri::Result<()> {
     let navigating = app.clone();
-    let opening = app.clone();
-    WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
-        .title("Vman")
-        .inner_size(1280.0, 800.0)
-        .maximized(true)
+    let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
         .initialization_script(include_str!("../ui/shortcuts.js"))
         .on_navigation(move |url| {
             let server = navigating.state::<Shell>().settings().server_url();
@@ -159,54 +139,19 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
             let (app, url) = (navigating.clone(), url.clone());
             thread::spawn(move || match destination {
                 Destination::Settings => go_home(&app, true),
-                Destination::ToggleFullscreen => toggle_fullscreen(&app),
+                Destination::ToggleFullscreen => platform::toggle_fullscreen(&app),
                 Destination::Elsewhere => open_in_browser(&app, &url),
                 Destination::Stay | Destination::Refused => {}
             });
             false
-        })
-        .on_new_window(move |url, _| {
-            let app = opening.clone();
-            thread::spawn(move || open_in_browser(&app, &url));
-            NewWindowResponse::Deny
         })
         // 主視窗只會停在外殼頁面或設定的伺服器，所以語音與鏡頭不必再問一次。
         // 嵌在網頁裡的別家框架，要網站自己用 allow 授權才拿得到；網站本來就能用麥克風，沒有多給權限。
         .on_permission_request(|_, kind| match kind {
             PermissionKind::Microphone | PermissionKind::Camera => PermissionResponse::Allow,
             _ => PermissionResponse::Default,
-        })
-        .build()?;
-    Ok(())
-}
-
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let menu = Menu::with_items(
-        app,
-        &[
-            &MenuItem::with_id(app, "settings", "設定", true, None::<&str>)?,
-            &MenuItem::with_id(app, "reconnect", "重新連線", true, None::<&str>)?,
-            &MenuItem::with_id(app, "fullscreen", "切換全螢幕", true, None::<&str>)?,
-            &MenuItem::with_id(app, "quit", "結束", true, None::<&str>)?,
-        ],
-    )?;
-    let mut tray = TrayIconBuilder::new()
-        .tooltip("Vman")
-        .menu(&menu)
-        .on_menu_event(|app, event| {
-            show_window(app);
-            match event.id().as_ref() {
-                "settings" => go_home(app, true),
-                "reconnect" => go_home(app, false),
-                "fullscreen" => toggle_fullscreen(app),
-                "quit" => app.exit(0),
-                _ => {}
-            }
         });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
+    platform::shape_window(app, window).build()?;
     Ok(())
 }
 
@@ -227,12 +172,15 @@ fn watch_page(app: AppHandle) {
     });
 }
 
-fn main() {
-    tauri::Builder::default()
-        // 要第一個註冊：第二次開啟時在其他東西啟動前就結束，只把原本的視窗叫出來。
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            show_window(app)
-        }))
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    platform::plugins(tauri::Builder::default())
+        // 不讓它在網頁裡插手連結；連結去哪裡由 on_navigation 決定。
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
@@ -247,7 +195,7 @@ fn main() {
                 home: Mutex::new(None),
             });
             build_window(app.handle())?;
-            build_tray(app.handle())?;
+            platform::setup(app.handle())?;
             watch_page(app.handle().clone());
             Ok(())
         })

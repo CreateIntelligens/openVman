@@ -2,7 +2,7 @@
 addEventListener("keydown", (event) => {
   let action = "";
   if (event.key === "F11") action = "fullscreen";
-  if (event.ctrlKey && event.shiftKey && event.code === "KeyS") action = "settings";
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.code === "KeyS") action = "settings";
   if (!action) return;
   event.preventDefault();
   location.href = `openvman-shell:${action}`;
