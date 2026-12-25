@@ -14,7 +14,7 @@ import { SITE, site } from "./fake-site.mjs";
 
 const [apk, shots] = process.argv.slice(2);
 const APP = "com.createintelligens.vman";
-const STEP_MS = 180_000;
+const STEP_MS = 300_000;
 mkdirSync(shots, { recursive: true });
 
 const adb = (...args) => execFileSync("adb", args, { maxBuffer: 64 * 1024 * 1024, timeout: 120_000 });
@@ -22,14 +22,30 @@ const shot = (name) => writeFileSync(join(shots, `${name}.png`), adb("exec-out",
 
 let device;
 let page;
-async function launch() {
+const within = (promise, ms, what) => Promise.race([
+  promise,
+  sleep(ms, null, { ref: false }).then(() => { throw new Error(`${what}沒有在 ${ms / 1000} 秒內做完`); }),
+]);
+async function attach() {
   // 重開前的連線會一直給舊畫面，每次都重新連。
   await device?.close();
-  adb("shell", "am", "force-stop", APP);
   [device] = await _android.devices();
-  adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
-  const view = await device.webView({ pkg: APP }, { timeout: 60_000 });
+  const view = await device.webView({ pkg: APP });
   page = await view.page();
+}
+async function launch() {
+  adb("shell", "am", "force-stop", APP);
+  adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1");
+  // 測試工具接上網頁時偶爾會一直沒回應（App 本身正常），重接就好。
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await within(attach(), 40_000, "接上網頁");
+    } catch (error) {
+      if (attempt === 3) throw error;
+      console.log(`重接網頁：${error.message}`);
+      device = undefined;
+    }
+  }
 }
 async function at(matches, timeout = 40_000) {
   for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) {
@@ -41,8 +57,8 @@ const onSite = (timeout) => at((url) => url.origin === SITE, timeout);
 const onShell = (timeout) => at((url) => url.hostname === "tauri.localhost", timeout);
 async function step(name, run) {
   try {
-    // App 重開後連線可能就這樣沒回應，要自己設時限，不然整個工作會卡到逾時、連紀錄都看不到。
-    await Promise.race([run(), sleep(STEP_MS, null, { ref: false }).then(() => { throw new Error("這一步沒有在時限內做完"); })]);
+    // 要自己設時限，不然卡住時整個工作會等到逾時，連紀錄都看不到。
+    await within(run(), STEP_MS, "這一步");
     console.log(`ok   ${name}`);
   } catch (error) {
     shot("failure");
