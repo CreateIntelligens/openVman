@@ -10,6 +10,8 @@ on:
       - "brain/embedding/**"
       - "brain/skills/**"
       - "frontend/**"
+      # 這裡是必要檢查：漏了哪個資料夾，只改那裡的 PR 就永遠不能合併。
+      - "native/**"
       - "tests/test_entry_boundaries.py"
       - "docs/**"
       - "**/*.md"

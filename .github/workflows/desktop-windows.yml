@@ -1,0 +1,94 @@
+name: Windows desktop app
+
+# 只在外殼有改時跑。main 不跑：正式站部署要等 main 的所有工作成功，桌面版不該擋住它。
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "native/desktop/**"
+      - ".github/workflows/desktop-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: native/desktop
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100 --profile minimal --component clippy,rustfmt
+          rustup default 1.100
+      - id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            native/desktop/target
+          key: desktop-windows-${{ hashFiles('native/desktop/Cargo.lock') }}
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --release --all-targets -- -D warnings
+      - run: cargo test --locked --release
+      - name: Build the installer
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles nsis -- --locked
+      # 測試失敗也要留下編譯結果，否則每修一次測試就重編七分鐘。
+      - uses: actions/cache/save@v5
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            native/desktop/target
+          key: desktop-windows-${{ hashFiles('native/desktop/Cargo.lock') }}
+      - name: Install it the way a user would
+        id: install
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $dir = Join-Path $env:LOCALAPPDATA 'Vman'
+          Get-ChildItem $dir
+          $exe = Get-ChildItem $dir -Filter *.exe | Where-Object Name -NotLike 'uninstall*' | Select-Object -First 1
+          "exe=$($exe.FullName)" >> $env:GITHUB_OUTPUT
+          "dir=$dir" >> $env:GITHUB_OUTPUT
+      - name: Drive the installed app
+        run: |
+          npm install --prefix e2e --no-audit --no-fund
+          # 測試機以管理員身分執行，環境變數不一定有效；用原則設定同樣的參數。只影響測試機。
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'vman-desktop.exe' -Force -Value '--remote-debugging-port=39222 --use-fake-device-for-media-stream' | Out-Null
+          node e2e/installed-app.mjs "${{ steps.install.outputs.exe }}" "${{ runner.temp }}/shots"
+      - name: Uninstall
+        run: |
+          Start-Process (Join-Path "${{ steps.install.outputs.dir }}" 'uninstall.exe') -ArgumentList '/S', '/DELETEAPPDATA' -Wait
+          Start-Sleep 5
+          if (Test-Path "${{ steps.install.outputs.exe }}") { throw 'the app is still installed' }
+          $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+          if ($run.PSObject.Properties.Name -contains 'Vman') { throw 'start at login is still registered' }
+          foreach ($data in "$env:APPDATA\com.createintelligens.vman", "$env:LOCALAPPDATA\com.createintelligens.vman") {
+            if (Test-Path $data) { throw "$data is still there" }
+          }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vman-windows-installer
+          path: native/desktop/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
