@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vman</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+    <section id="connecting" class="card" hidden>
+      <h1>正在連線</h1>
+      <p id="connecting-status" role="status"></p>
+      <button type="button" id="open-settings" class="secondary">設定</button>
+    </section>
+
+    <form id="settings" class="card" hidden>
+      <h1>設定 Vman</h1>
+      <label class="field">
+        <span>網站網址</span>
+        <input id="server" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://" required>
+      </label>
+      <label class="check"><input id="kiosk" type="checkbox"><span>展示模式<small>全螢幕開啟，給來賓使用</small></span></label>
+      <label class="check"><input id="autostart" type="checkbox"><span>開機後自動開啟</span></label>
+      <p id="settings-error" class="error" role="alert"></p>
+      <button type="submit">儲存並開啟</button>
+      <p class="hint">之後要改設定，按 Ctrl + Shift + S，或用右下角工具列的 Vman 圖示。</p>
+    </form>
+  </main>
+  <script src="main.js"></script>
+</body>
+</html>
