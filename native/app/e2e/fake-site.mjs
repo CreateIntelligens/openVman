@@ -3,7 +3,11 @@ import { createServer } from "node:http";
 
 const PORT = 38080;
 const PAGE = `<title>site</title><meta name="viewport" content="width=device-width"><div id="app"></div>
-<script>app.textContent = location.pathname + location.search</script>`;
+<script>app.textContent = location.pathname + location.search;
+// 測試工具執行的程式會被當成使用者操作，所以出不出得了聲要網頁載入時自己試。
+const sound = new AudioContext();
+window.soundWithoutTap = Promise.race([sound.resume(), new Promise((resolve) => setTimeout(resolve, 2000))]).then(() => sound.state);
+</script>`;
 export const SITE = `http://127.0.0.1:${PORT}`;
 
 let server;

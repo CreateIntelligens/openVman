@@ -3,7 +3,10 @@
   const openOutside = (url) => {
     location.href = `openvman-shell:open?url=${encodeURIComponent(new URL(url, location.href))}`;
   };
-  window.open = (url) => {
+  const open = window.open.bind(window);
+  window.open = (url, target, ...rest) => {
+    // 指定在目前視窗開的不是新分頁，照原本的走。
+    if (["_self", "_parent", "_top"].includes(target?.toLowerCase())) return open(url, target, ...rest);
     if (url) openOutside(url);
     return null;
   };

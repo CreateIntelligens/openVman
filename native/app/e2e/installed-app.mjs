@@ -127,11 +127,7 @@ await step("麥克風與鏡頭不用再問就能用", async () => {
 });
 
 await step("沒有點過畫面也能出聲", async () => {
-  assert.equal(await page.evaluate(async () => {
-    const context = new AudioContext();
-    await Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, 2000))]);
-    return context.state;
-  }), "running");
+  assert.equal(await page.evaluate(() => window.soundWithoutTap), "running");
 });
 
 await step("重新整理時網站斷線，恢復後自動回來", async () => {

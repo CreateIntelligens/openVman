@@ -20,6 +20,8 @@ timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" !
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global "$scale" 0
 done
+# 模擬器自己的程式沒回應時會跳視窗，擋住測試的點擊。
+adb shell settings put global hide_error_dialogs 1
 adb shell input keyevent 82
 
 "$@"

@@ -94,6 +94,9 @@ await step("填好網址就開網站，展示模式帶 kiosk=1", async () => {
   await onSite();
   assert.equal(await page.textContent("#app"), "/?kiosk=1");
 });
+await step("沒有點過畫面也能出聲", async () => {
+  assert.equal(await page.evaluate(() => window.soundWithoutTap), "running");
+});
 await step("系統列不蓋住網頁，鍵盤彈出時網頁會讓位", async () => {
   const [, width, height] = adb("shell", "wm", "size").toString().match(/(\d+)x(\d+)/).map(Number);
   const visible = () => page.evaluate(() => [innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]);
@@ -105,11 +108,16 @@ await step("系統列不蓋住網頁，鍵盤彈出時網頁會讓位", async ()
   // 要真的點到輸入框，系統才會叫出鍵盤。
   const box = await page.locator("#typing").boundingBox();
   const ratio = await page.evaluate(() => devicePixelRatio);
-  const top = Number(adb("shell", "dumpsys", "window").toString().match(/type=statusBars[^\n]*frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
-  adb("shell", "input", "tap", String(Math.round((box.x + box.width / 2) * ratio)), String(Math.round((box.y + box.height / 2) * ratio + top)));
-  // 剛開機的模擬器第一次叫出鍵盤要好幾秒。
+  const tapInput = () => {
+    const top = Number(adb("shell", "dumpsys", "window").toString().match(/type=statusBars[^\n]*frame=\[0,0\]\[\d+,(\d+)\]/)?.[1] ?? 0);
+    adb("shell", "input", "tap", String(Math.round((box.x + box.width / 2) * ratio)), String(Math.round((box.y + box.height / 2) * ratio + top)));
+  };
+  // 剛開機的模擬器很忙：第一次叫出鍵盤要好幾秒，點擊也可能被系統的視窗吃掉，沒點到就再點。
   let typing = pageHeight;
-  for (const end = Date.now() + 30_000; Date.now() < end && typing >= pageHeight - 300; await sleep(500)) [, typing] = await visible();
+  for (const end = Date.now() + 40_000; Date.now() < end && typing >= pageHeight - 300; await sleep(1000)) {
+    if (await page.evaluate(() => document.activeElement.id !== "typing")) tapInput();
+    [, typing] = await visible();
+  }
   shot("android-4-keyboard");
   assert.ok(typing < pageHeight - 300, `鍵盤彈出後網頁高還是 ${typing}（原本 ${pageHeight}）`);
   adb("shell", "input", "keyevent", "4");
@@ -128,13 +136,6 @@ await step("給過權限後，麥克風直接能用", async () => {
     return stream.getAudioTracks().length;
   }), 1);
 });
-await step("沒有點過畫面也能出聲", async () => {
-  assert.equal(await page.evaluate(async () => {
-    const context = new AudioContext();
-    await Promise.race([context.resume(), new Promise((resolve) => setTimeout(resolve, 2000))]);
-    return context.state;
-  }), "running");
-});
 await step("離不開設定的網站", async () => {
   await page.evaluate(() => { location.href = "https://example.com/"; });
   await sleep(2000);
@@ -147,6 +148,8 @@ await step("新分頁的連結不會把 App 換成那一頁", async () => {
   });
   await sleep(2000);
   assert.equal(page.url(), `${SITE}/?kiosk=1`);
+  await page.evaluate(() => { window.open("/?kiosk=1&same", "_self"); });
+  await at((url) => url.search === "?kiosk=1&same");
 });
 await step("網站斷線後重新整理，恢復會自動回來", async () => {
   await site.stop();
