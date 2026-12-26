@@ -177,6 +177,26 @@ jobs:
       - name: Require macOS site checks after testing both platforms
         if: steps.mac_site.outcome == 'failure'
         run: exit 1
+      # 沒有簽名，不能直接安裝；安裝時才用測試者的 Apple ID 簽（步驟在 docs/guides/iphone-test-install.md）。
+      - name: Build the unsigned package for a real iPhone
+        run: |
+          cargo tauri ios build --ci --no-sign --target aarch64
+          ipa=$(find gen/apple/build -name '*.ipa' | head -1)
+          rm -rf /tmp/ipa && mkdir -p "$RUNNER_TEMP/ipa" /tmp/ipa && unzip -q "$ipa" -d /tmp/ipa
+          app=$(find /tmp/ipa/Payload -maxdepth 1 -name '*.app')
+          find "$app" -maxdepth 2 | head -40
+          plutil -p "$app/Info.plist"
+          bin="$app/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$app/Info.plist")"
+          test "$(lipo -archs "$bin")" = arm64
+          vtool -show-build "$bin" | tee /dev/stderr | grep -q 'platform IOS$'
+          /usr/libexec/PlistBuddy -c 'Print NSMicrophoneUsageDescription' "$app/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print NSCameraUsageDescription' "$app/Info.plist"
+          cp "$ipa" "$RUNNER_TEMP/ipa/Vman-iphone-unsigned.ipa"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: vman-iphone-unsigned
+          path: ${{ runner.temp }}/ipa/*.ipa
+          if-no-files-found: error
       - uses: actions/upload-artifact@v6
         if: always()
         with:
