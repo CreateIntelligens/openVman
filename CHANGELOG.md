@@ -15,7 +15,6 @@
 ### Added
 
 - **[2026-12-25]** **Vman App 增加 macOS、Android 與 iPhone**：[同一個外殼](native/app/README.md)直接開啟 Vman 網站，手機沒有開機啟動與快速鍵。macOS 安裝檔與 Android 測試版 APK 由 GitHub Actions 打包；iPhone 目前只在模擬器執行。三個平台都還沒在實機上測過語音與嘴型。
-
 - **[2026-12-25]** **Windows 桌面版（第一版）**：[安裝後](native/app/README.md)直接開啟 Vman 網站，可設定網址、展示模式與開機自動開啟，連不上會自動重試。安裝檔由 GitHub Actions 打包，尚未簽章。已在一台 Windows 11 電腦上對真的網站測過登入、對話、語音輸入、嘴型與全螢幕。
 
 ## [2026-12-24]
@@ -23,57 +22,33 @@
 ### Added
 
 - **[2026-12-24]** **人物可以改用 gnm，讓一張照片說話（預設仍是原版，還沒有人物開啟）**：後台[「嘴型」選單](docs/guides/avatar-character-assets.md)多了 gnm，人物要先有 `gnm_face.vman.gz`，用新端點 `PUT /api/v1/avatar/{char_id}/gnm-data` 上傳；兩支 `mouth-engines` 端點多了 `has_gnm_data`。前台與後台「試用」照人物設定顯示；嵌入網站要在 [Avatar SDK](docs/guides/avatar-embed/README.md) 的 `engines` 寫 `"gnm"` 才會用。瀏覽器畫不出來時退回原版。真手機與展示機還沒測，也還不能從照片自動產生。
-
 - **[2026-12-24]** **專案可以只在問到特定項目時附連結**：後台「回答功能」新增[同名開關](brain/README.md)，預設關。開啟後，問「污水泵有哪些」只附圖片，問「EG 的馬力」、要報價或找專員才附上該題的連結；和挑附圖同一次判斷，不多等。
-
 - **[2026-12-24]** **實驗嘴型引擎可以即時調整畫法**：[`setTuning()`](frontend/shared/avatar-engine/README.md) 開放張嘴大小、嘴唇厚度、嘟嘴、放鬆笑容、牙齒與速度六項，各有上下限與建議範圍；不呼叫時畫面不變。前台與後台還沒有接上。
-
 - **[2026-12-24]** **照片人物引擎（尚未啟用）**：[`PhotoEngine`](frontend/shared/avatar-engine/gnm/README.md) 讓一張正面照片做成的人物開口說話，沿用實驗嘴型引擎的聲音播放與嘴型模型，不需要影片。前台、SDK、後台與素材產製都還沒接上，現有人物不受影響。
-
 - **[2026-12-24]** **產生實驗嘴型資料時會提醒素材問題**：[`python -m pipeline.video_lips`](avatar-pipeline/README.md) 的輸出多了 `warnings`，指出嘴巴太小、臉側向一邊、整段露齒，或有時露齒有時閉嘴。只提醒，不擋下產生。
-
 - **[2026-12-24]** **實驗嘴型引擎已使用 [Rust 核心](native/mouth-core/README.md)**。網頁將聲音直接交給 WebAssembly 計算特徵與嘴型，超過一秒的音訊會自動分批。瀏覽器不支援 WebAssembly SIMD 時，前台與 SDK 會退回原版引擎。手機尚未實測。
-
 - **[2026-12-24]** **專案可以關掉「檢查回答是否查無資料」**：後台[回答功能](brain/README.md)多一個開關，關掉後每題少等約 0.2 秒，`no_answer` 只看知識庫有沒有命中。預設開啟，既有專案與新專案的行為都不變。
 
 ### Changed
 
 - **[2026-12-24]** **再次打開前台不用重抓人物影片**：[人物檔案](docs/specs/01_BACKEND_SPEC.md)可以留在瀏覽器，每次使用前仍會檢查權限，沒變就不重送。之前最大的人物每次開頁都要下載 12.7 MB。後台預覽與 SDK 也適用。
-
 - **[2026-12-24]** **快速問題的資料壓縮後再傳**：[nginx](frontend/admin/nginx/http.d/default.conf) 對題庫這一支開 gzip，實測專案由 631 KB 降到約 63 KB；開頁時也從抓三次變成一次。
-
 - **[2026-12-24]** **展示機的開場白只合成一次**：換下一位來賓時[直接重播](docs/specs/02_FRONTEND_SPEC.md)，不必再等合成；一小時後重新合成。
-
 - **[2026-12-24]** **手機前台重新排過，按鈕不再佔掉半個畫面**：上方只剩標題和右上角[三點選單](docs/specs/02_FRONTEND_SPEC.md)，鏡頭、設定、全螢幕、展示模式與登出都收在裡面；下方一排是快速問題、輸入框，和一顆依狀態換成麥克風、送出或停止的圓鈕。人物填滿舞台，兩側不再留黑邊，輸入列固定在螢幕最下面。平板與桌機的版面不變；真手機尚未實測。
-
 - **[2026-12-24]** **點快速問題時，查的和附的都是那一題**：前台送出的是「分類 題目」，分類名稱常把檢索帶去同分類的別題，附圖也偶爾挑錯或不附。現在[照原文認出是哪一題](brain/api/knowledge/qa_tapped.py)，直接用它的內容、圖片與連結。題名很短或跟別題相近、檢索漏掉它自己時，也會直接讀那一題放在最前面。
-
 - **[2026-12-24]** **快速問答的分類放寬到三層**：後台新增、拖曳與「移到…」，以及[問答表匯入](docs/guides/qa-table-format.md)都可以放到第三層（語言分類不計）。問答表多一個選填的「第三層」欄，舊表格照樣能用；匯出的 Excel 也多這一欄，超過三層的舊分類併進第三層。
-
 - **[2026-12-24]** **照片人物改名 gnm，並與實驗嘴型共用同一個引擎（尚未啟用）**：[`AvatarEngine.loadGnmCharacter()`](frontend/shared/avatar-engine/gnm/README.md) 取代 `PhotoEngine`，聲音與嘴型模型只有一份，兩種人物來回切換不必重新點擊畫面。素材檔改名 `gnm_face.vman.gz`；程式與 three.js 隨前台送出，載入照片人物時才下載。
-
 - **[2026-12-24]** **嵌入網站要自己開啟才會用 v2 嘴型**：[Avatar SDK](docs/guides/avatar-embed/README.md#啟用-v2-嘴型) 的 `init()` 新增 `engines`，寫 `engines: ["v2"]` 而且人物在後台也選了 v2 才會用；沒寫一律用原版，也不再查詢嘴型設定。之前只要後台切換人物，已嵌入的網站就會跟著變。原版的用法、端點與檔案都沒有變。
-
 - **[2026-12-24]** **「實驗」嘴型改名為 v2**：後台選單、[`PUT /api/v1/avatar/{char_id}/mouth-engine`](docs/guides/avatar-character-assets.md) 與兩支 `mouth-engines` 端點改用 `v2`。舊名稱 `experimental` 仍可送出，舊人物的設定不用改；還沒更新的前台與 SDK 遇到 `v2` 會播原版。
-
 - **[2026-12-24]** **前台、後台與 Avatar SDK 升級至 [Vite 8](docs/specs/02_FRONTEND_SPEC.md)**，打包核心改用 Rust 寫的 Rolldown，前台建置也省去重複的型別檢查。同機比較，前台建置從 14.8 秒縮至 8.6 秒、後台從 26.7 秒縮至 22.7 秒。支援的瀏覽器下限不變；SDK 仍是單一檔案，對外功能不變，大小相同。
-
 - **[2026-12-24]** **實驗嘴型張嘴時露出的是上排牙**：[牙齒](frontend/shared/avatar-engine/README.md)之前以一整排下排牙為主，看起來不自然。影片裡本來就露齒的人物，改用影片中本人的牙齒。
-
 - **[2026-12-24]** **實驗嘴型說話時，嘴周圍更清楚**：影片畫素不再縮放兩次，下巴一帶保留的細節由原影片的 79% 升到 89%。
-
 - **[2026-12-24]** **上傳不透明的人物圖片或影片時轉檔更快**。整格畫面都不透明時，[轉檔程式](avatar-pipeline/pipeline/frames.py)會在偵測人臉前跳過灰底混色，轉檔結果不變。
-
 - **[2026-12-24]** **實驗嘴型（v2）省一半主執行緒**：[引擎](frontend/shared/avatar-engine/README.md)改用瀏覽器回報的影格時間判斷目前是第幾格，不再每格讀回畫面右上角的標記。桌機 Chrome 說話時主執行緒用量 720p 由 30% 降到 16%、1080p 由 34% 降到 11%，格數也更準。不支援的瀏覽器照舊讀標記。
-
 - **[2026-12-24]** **實驗嘴型的張嘴幅度改看下臉長度**：之前看兩眼距離，嘴寬、下臉長的人物會被當成在笑而張得太小。既有人物不用重新產生資料。
-
 - **[2026-12-24]** **前台開頁下載量變小**：前台的 JS 與 CSS 在[建 image 時先壓好](frontend/app/Dockerfile)，[nginx](frontend/app/nginx/default.conf) 直接送壓縮檔；之前 `/assets/` 是原樣送出。不收 gzip 的用戶端照舊拿到原檔。
-
 - **[2026-12-24]** **前端 image 建置不再模擬 arm64**：[admin](frontend/admin/Dockerfile) 與[前台](frontend/app/Dockerfile)的 node 階段固定在原生架構跑，amd64 與 arm64 共用同一份產出；之前 arm64 那份在模擬器裡重建，admin 的 `pnpm build` 要 345 秒（原生 43 秒）。
-
 - **[2026-12-24]** **Python 測試跑得更快**：新增 [`scripts/run_python_tests.sh`](scripts/run_python_tests.sh)，在拋棄式容器裡平行跑 backend 或 Brain 的完整測試，暫存檔放記憶體；Brain 的[套件清單](brain/api/requirements.txt)補上 `pytest-xdist`。
-
 - **[2026-12-24]** **CI 與轉檔 image 改用 `uv` 裝 Python 套件**：[HTTP 契約檢查](.github/workflows/http-contracts.yml)與[轉檔 image](avatar-pipeline/Dockerfile) 之前用 `pip`，其他服務早已是 `uv`。
 
 ### Security
@@ -83,27 +58,16 @@
 ### Fixed
 
 - **[2026-12-24]** **觸控螢幕按久一點也會有反應**：有些機台長按後不送點擊，[前台](docs/specs/02_FRONTEND_SPEC.md)會代按一次。實機尚未測。
-
 - **[2026-12-24]** **手機收音中打字，仍可結束收音**：要自己按停的收音方式，[右下圓鈕](docs/specs/02_FRONTEND_SPEC.md)不會再被換成送出；用鍵盤選完三點選單後，焦點會回到三點鈕。
-
 - **[2026-12-24]** **新裝置第一次開前台不再出現 404**：[推薦題](docs/specs/02_FRONTEND_SPEC.md)改為確認專案後才抓。
-
 - **[2026-12-24]** **收音提示不再跟音量條疊在一起**：[輸入框](docs/specs/02_FRONTEND_SPEC.md)右側會留位置給音量條，要自己按停的提示改成較短的「說完再按麥克風」。
-
 - **[2026-12-24]** **只問產品名稱時，附圖不再時有時無**：同一系列的幾題圖片與連結相同，[挑附圖](brain/api/core/reference_media.py)時信心會分散到各題而全部不附，現在合在一起算。
-
 - **[2026-12-24]** **網頁不是 UTF-8 編碼時，嵌入的虛擬人不再整個載不起來**：網頁是 Big5、Shift_JIS 或沒有宣告編碼時，瀏覽器會照網頁的編碼讀 [Avatar SDK](docs/guides/avatar-embed/README.md)，裡面的中文變成錯誤的程式。[打包](frontend/avatar-sdk/vite.config.ts)後的檔案改成只有 ASCII，播放程式也指定用 UTF-8 讀。
-
 - **[2026-12-24]** **實驗嘴型不再接受裁切框不是正方形的資料**：嘴型兩軸用同一個比例畫，這種資料會讓嘴偏離位置。[引擎](frontend/shared/avatar-engine/index.mjs)載入時與[後端](backend/app/avatar/render_sidecar.py)驗證時都會拒絕；現有人物的裁切框都是正方形，不受影響。
-
 - **[2026-12-24]** **實驗嘴型在安靜與說話之間切換不再突然**：笑容約半秒內[慢慢放鬆、慢慢回來](frontend/shared/avatar-engine/README.md)，停止時嘴唇約 0.3 秒閉回；之前分別是 0.15 秒和不到 0.1 秒，看起來像跳一下。
-
 - **[2026-12-24]** **帶著微笑的人物，說話停頓時不再閃回笑臉**：[實驗嘴型](frontend/shared/avatar-engine/character-adapter.mjs)閉嘴的瞬間會露出影片原本的笑容。
-
 - **[2026-12-24]** **照片人物引擎（尚未啟用）的眨眼、記憶體與通道對應**：閉眼時睫毛改成朝下、眼皮邊緣不再有階梯；[高倍螢幕最多每個 CSS 像素畫 2 個像素](frontend/shared/avatar-engine/gnm/README.md)，手機要畫的像素約少七成；素材檔改為邊解壓邊檢查大小；換人物或載入失敗時，圖片與牙齒佔的記憶體會全部放掉；素材的通道順序不同也不會動錯地方。
-
 - **[2026-12-24]** **帶著微笑的人物，實驗嘴型說話時不再變成月牙形的開口**：說話時[嘴角先放鬆](frontend/shared/avatar-engine/README.md)，停下來再回到影片的笑容；之前只有露齒笑的人物會這樣。既有人物不用重新產生資料。
-
 - **[2026-12-24]** **影片有時露齒的人物，實驗嘴型說話時嘴唇不再變成鋸齒**：[嘴唇追蹤](avatar-pipeline/pipeline/video_lips.py)之前把暖光下的牙齒有一半當成閉嘴。這類人物要重新產生 `render_data.json.gz` 才會生效。
 
 ### Removed
@@ -123,15 +87,10 @@
 ### Fixed
 
 - **[2026-12-23]** **久沒人用之後的第一次對話或語音不再等很久**：Brain、backend 與 embedding 容器不再使用 swap（[`docker-compose.yml`](docker-compose.yml) ，各服務的記憶體上限合計 36 GB，`api-chat` 可用 `BRAIN_CHAT_MEMORY_LIMIT` 調整）。之前閒置的 worker 會被系統換到機械硬碟，下一個請求要等它搬回來，最輕的查詢從 3 毫秒變成 9.8～61.7 秒。既有容器要重建才會套用，見[部署手冊](docs/operations/11_DEPLOYMENT.md)。
-
 - **[2026-12-23]** **官網試用的語音輸入不再偶爾等十幾秒才出字**：[解碼程式](backend/app/trial/speech.py)每 4 分鐘預熱一次，錄音暫存檔改放記憶體（backend 的 `shm_size` 加大到 256 MB，不夠時改用硬碟）。之前久沒用時光載入解碼程式就要 2～11 秒。`trial_speech` 紀錄多了 `prepare_seconds`，看得出時間是不是花在辨識之前（WEB-130）。
-
 - **[2026-12-23]** **[Avatar SDK](frontend/avatar-sdk/src/audio.ts) 在 iPhone 開過麥克風後會先嘗試恢復聲音**：音訊停在 iOS 的 `interrupted` 狀態時，之前直接回報 `AUTOPLAY_BLOCKED`；現在先恢復，等 1 秒仍不行才回報。尚未在 iPhone 實機驗證。
-
 - **[2026-12-23]** **iPhone 的語音輸入少漏字、不會卡住**：[Avatar SDK](frontend/avatar-sdk/src/listen.ts) 能錄 webm 就錄 webm，避開 iOS 26.0、26.1 錄 mp4 會漏掉後半段的問題；用過麥克風後，聲音若一直無法恢復，1 秒後回報而不再一直等。沒用過麥克風的嵌入頁行為不變。尚未在 iPhone 實機驗證。
-
 - **[2026-12-23]** **官網試用不再請訪客去找官方 LINE**：訪客專案的[保護規則](backend/app/trial/brain.py)補上只引導到文件寫到的聯絡方式；之前文件沒寫的題目，虛擬人會照通用範本提到不存在的官方 LINE。只影響之後建立的試用（WEB-130）。
-
 - **[2026-12-23]** **嵌入頁讀得到 429 要等幾秒**：用前台金鑰的跨站回應加上 `Access-Control-Expose-Headers: Retry-After`，之前瀏覽器會把這個標頭藏起來，SDK 的 `retryAfterSeconds` 一直是空的。
 
 ## [2026-12-22]
@@ -155,15 +114,11 @@
 ### Fixed
 
 - **[2026-12-22]** **iPhone 不准影片自己載入時，改請使用者點一下，不再載入失敗**：使用者關掉 iOS「自動播放影片預覽」時，沒有手勢連影片都不會開始載入，[Avatar SDK](frontend/avatar-sdk/src/runtime.ts) 之前會等約 23 秒後讓 `init()` 失敗。現在 `init()` 會完成並發出 `AUTOPLAY_BLOCKED`，點一下就載入並播放；SDK 放在同源 iframe 時，點外層頁面也有效。頁面在背景時不計逾時，失敗訊息帶每一次嘗試的影片狀態。官方前台的[動作人物](frontend/app/src/composables/avatarMotionSession.ts) 遇到同樣情況會馬上退回一般人物並提示點一下，不再多等 15 秒（VH-458）。
-
 - **[2026-12-22]** **專案刪掉後用同名重建，對話不再失敗**：同名專案會拿到同一個 ID，而對話服務仍握著舊專案的資料庫，每一題都回 503，要重啟才恢復。[專案連線](brain/api/infra/project_context.py) 現在會認出專案是重建的並重新開啟。
-
 - **[2026-12-22]** **[Avatar SDK](docs/guides/avatar-embed/README.md) 的原版嘴型也能載入專案專屬人物**：初始化有給 `embedKey` 時，人物素材被拒後會帶金鑰再要一次，網站不必再自行轉發素材。公開人物與自訂素材網址的載入方式不變。
-
 - **[2026-12-22]** **索引途中換掉的文件不再留下舊內容**：[知識庫索引](brain/api/knowledge/indexer.py) 完成時改記錄切塊當下的指紋。之前記的是當時檔案的指紋，計算向量的幾秒內檔案若被重新上傳或存檔，下次重建會以為新內容已經索引過，回答一直依舊內容；計算途中被刪掉的文件也不再留下片段。
 
 - **[2026-12-22]** **特殊文件不再拖垮 Brain**：[文件切塊](brain/api/knowledge/chunking.py) 移除圖片標記改成一次掃描，之前 200 KB 的 `![` 會讓整個服務停頓十幾秒；超過 200 字的標題改當一般段落，之前會抄進每一塊，幾百 KB 的檔案就用掉十幾 GB 記憶體。
-
 - **[2026-12-22]** **知識圖譜不再漏掉重建途中的變更**：[圖譜重建](brain/api/knowledge/graph.py) 改記錄抽取當下的檔案指紋，途中換掉的文件下次會重新抽取；重建中收到的新要求不再丟掉，做完會[再跑一次](brain/api/routes/knowledge_graph.py)。刪掉後原樣放回的文件也會重新進圖譜，之前會一直缺著。
 
 ## [2026-12-21]
