@@ -922,3 +922,17 @@ test('with the measured face, the chin outline drops evenly and the neck below t
   assert.ok(outline.every(p => p.changed > 0.95), 'the outline is fully redrawn');
   assert.ok(Math.max(...neck.map(p => p.jaw)) < 0.05, `neck ${Math.max(...neck.map(p => p.jaw))}`);
 });
+
+test('嘴型權重先收嘴，遮擋時停畫，舊資料與滿權重相同', async () => {
+  const asset = await rig();
+  const render = mouthWeight => new CharacterBinding({
+    ...asset, frames: [{ ...frame(), mouthWeight }],
+  }).update(0, WIDE);
+  const full = render(undefined);
+  assert.deepEqual(render(1), full);
+  assert.equal(render(0).neutral, true);
+  assert.ok(render(0.5).gap < full.gap);
+  assert.ok(render(0.5).gap > render(0).gap);
+  assert.ok(render(0.5).dental.upperEdge < full.dental.upperEdge);
+  for (const invalid of [-1, 2, NaN, null]) assert.throws(() => render(invalid));
+});

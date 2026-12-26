@@ -126,6 +126,11 @@ def _validate_video_geometry(payload: dict) -> dict:
             if any(not -540 <= value <= 720 for value in face):
                 raise RenderDataError(ERROR_MESSAGE)
             clean["face"] = face
+        if "mouthWeight" in frame:
+            (weight,) = _numbers([frame["mouthWeight"]], 1)
+            if not 0 <= weight <= 1:
+                raise RenderDataError(ERROR_MESSAGE)
+            clean["mouthWeight"] = weight
         clean_frames.append(clean)
     result = {
         "schema": "openvman.render.v2",

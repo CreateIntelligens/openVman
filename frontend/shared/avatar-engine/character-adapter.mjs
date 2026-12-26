@@ -293,6 +293,9 @@ export function validateLipFrame(frame) {
     const width = Math.hypot(p[20] - p[0], p[21] - p[1]);
     if (width < 1 || width > SIZE) throw new Error('Invalid video-derived lip width');
   }
+  if (frame.mouthWeight !== undefined && !(Number.isFinite(frame.mouthWeight)
+    && frame.mouthWeight >= 0 && frame.mouthWeight <= 1))
+    throw new Error('Invalid mouth weight');
   if (frame.eyeSpan !== undefined && !(Number.isFinite(frame.eyeSpan) && frame.eyeSpan >= 1 && frame.eyeSpan <= 4 * SIZE))
     throw new Error('Invalid video-derived eye span');
   if (frame.face !== undefined && !(Array.isArray(frame.face) && frame.face.length === FACE.values
@@ -554,13 +557,24 @@ export class CharacterBinding {
       || coefficients.length < 6 || !Array.from(coefficients).every(Number.isFinite))
       throw new Error('Invalid mouth controls or frame');
     const rest = this.restFrame(frameIndex);
-    const { width, ex, ey } = rest, { tuning } = this;
-    const controls = pose || decodeMouthPose(coefficients, tuning);
+    const { width, ex, ey } = rest;
+    const weight = this.asset.frames[frameIndex % this.asset.frames.length].mouthWeight ?? 1;
+    // 在動態平滑之後才縮小位移，以免上一格張嘴的慣性延續到遮擋物上。
+    const tuning = weight === 1 ? this.tuning : { ...this.tuning, teeth: this.tuning.teeth * weight };
+    const rawPose = pose || decodeMouthPose(coefficients, tuning);
+    const controls = weight === 1 ? rawPose : {
+      gap: rawPose.gap * weight, jaw: rawPose.jaw * weight, round: rawPose.round * weight,
+      speaking: (rawPose.speaking ?? 1) * weight,
+      expression: (rawPose.expression ?? rawPose.speaking ?? 1) * weight,
+      dentalGap: (rawPose.dentalGap ?? rawPose.gap) * weight,
+      dentalJaw: (rawPose.dentalJaw ?? rawPose.jaw) * weight,
+      latent: (rawPose.latent ?? decodeMouthPose(coefficients, tuning).latent).map(v => v * weight),
+    };
     const zero = Array.from(coefficients).every(value => value === 0);
     // Easing approaches zero but never reaches it; stop once the motion is invisible.
     const settled = Math.abs(controls.gap) + Math.abs(controls.jaw) + Math.abs(controls.round)
       + Math.abs(controls.speaking ?? 0) + Math.abs(controls.expression ?? 0) < 2e-3;
-    const neutral = zero && settled;
+    const neutral = weight === 0 || (zero && settled);
 
     const jaw = soft(controls.jaw, MAX_JAW);
     const restExcess = Math.max(0, rest.originalGap / width - REST_SEAM);

@@ -280,7 +280,14 @@ export class AvatarEngine {
   applyCharacterData(data) {
     if (this.disposed) throw new Error("人物引擎已關閉");
     this.player?.dispose({ keepVideo: true });
-    const character = { ...this.rig, frames: smoothTracking(repairTrackingJumps(data.frames)) };
+    const frames = smoothTracking(repairTrackingJumps(data.frames));
+    // 跳點修復可借用鄰格幾何，遮擋狀態仍屬於影片當格。
+    frames.forEach((frame, index) => {
+      const weight = data.frames[index].mouthWeight;
+      if (weight !== undefined) frame.mouthWeight = weight;
+      else if (frame.mouthWeight !== undefined) delete frame.mouthWeight;
+    });
+    const character = { ...this.rig, frames };
     [this.canvas.width, this.canvas.height] = data.frameSize;
     this.player = new FramePlayer(this.canvas, this.video, character, this.tuning);
     this.player.videoSource = this.options.videoSource;

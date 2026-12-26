@@ -478,7 +478,52 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
             yield points
 
 
-def generate_video_lips(video: Path, *, progress=None, warnings: list | None = None):
+def mouth_sample(points, rgb):
+    """以眼距消除遠近差異，保留嘴角周圍一圈以偵測側面侵入。"""
+    eyes = points[263] - points[33]
+    span = max(float(np.linalg.norm(eyes)), 1)
+    cheeks = (points[234] + points[454]) / 2
+    yaw = np.degrees(np.arctan((points[1] - cheeks) @ eyes / span**2 / 1.1))
+    axis = points[291] - points[61]
+    centre = (points[291] + points[61]) / 2
+    u, v = np.meshgrid(np.linspace(-0.55, 0.55, 23), np.linspace(-0.2, 0.2, 9))
+    xy = centre + u.reshape(-1, 1) * axis + v.reshape(-1, 1) * [-axis[1], axis[0]]
+    x, y = np.rint(xy).astype(int).T
+    patch = rgb[y.clip(0, len(rgb)-1), x.clip(0, rgb.shape[1]-1), :3]
+    return yaw, np.linalg.norm(axis) / span, patch
+
+
+def mouth_weights(samples):
+    """預看危險格，讓嘴先收完，並把循環接縫視為相鄰兩格。"""
+    if not samples:
+        return []
+    yaw, widths, patches = zip(*samples)
+    widths = np.asarray(widths)
+    reference = np.median(patches, axis=0)
+    difference = np.abs(np.asarray(patches) - reference)
+    changed = (difference.max(axis=2) > 45).mean(axis=1)
+    # 點仍存在時也可能已經追到遮擋物，嘴寬相對眼距突變時一併退回。
+    drift = np.abs(widths / max(np.median(widths), 0.01) - 1)
+    weights = np.clip((32 - np.abs(yaw)) / 14, 0, 1)
+    # 物件邊緣先碰到嘴角，進入嘴部中央才有足夠畫素判定遮擋。
+    # 亮度改變也可能造成大量色差，但通常仍能看見唇縫的縱向對比。
+    columns = np.asarray(patches).reshape(len(samples), 9, 23, 3)
+    contrast = columns.std(axis=1).mean(axis=2)
+    blocked = (changed >= 0.27) & ((contrast < 9).mean(axis=1) > 0.25)
+    for offset in range(-7, 8):
+        weights[np.roll(blocked, offset)] = 0
+    weights[drift > 0.25] = 0
+    limit = weights.copy()
+    for distance in range(1, 5):
+        for offset in (-distance, distance):
+            limit = np.minimum(limit, np.roll(weights, offset) + distance / 5)
+    return np.round(limit, 4).tolist()
+
+
+def generate_video_lips(
+    video: Path, *, progress=None, warnings: list | None = None,
+    mouth_guard: bool = False,
+):
     """Track every 25 fps frame; a missing face fails the complete operation.
 
     Advice about the footage is appended to ``warnings``; it never stops the work.
@@ -500,7 +545,7 @@ def generate_video_lips(video: Path, *, progress=None, warnings: list | None = N
             latest["rgb"] = rgb
             yield rgb
 
-    track, measurements = [], []
+    track, measurements, samples = [], [], []
     try:
         measured = _tracked_landmarks(mp, remembered(), width, height, tracking)
         try:
@@ -508,6 +553,8 @@ def generate_video_lips(video: Path, *, progress=None, warnings: list | None = N
                 # Each frame is checked as it is measured, so a bad one fails at once.
                 contours_from_landmarks(points, width, height)
                 track.append(points)
+                if mouth_guard:
+                    samples.append(mouth_sample(points, latest["rgb"]))
                 measurements.append(measure_inner_creases(points, latest.get("rgb")))
                 if progress:
                     progress(index + 1)
@@ -521,6 +568,9 @@ def generate_video_lips(video: Path, *, progress=None, warnings: list | None = N
         warnings.extend(footage_warnings(track, measurements))
     for points in refine_inner_track(track, measurements):
         frames.append(contours_from_landmarks(points, width, height))
+    if mouth_guard:
+        for frame, weight in zip(frames, mouth_weights(samples), strict=True):
+            frame["mouthWeight"] = weight
     if not frames:
         raise ValueError("Video has no decodable frames")
     if sha256_file(video) != video_hash:
@@ -564,11 +614,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--mouth-guard", action="store_true")
     args = parser.parse_args()
     if args.video.resolve() == args.output.resolve():
         parser.error("Output must not overwrite the input video")
     warnings: list[str] = []
-    payload = generate_video_lips(args.video, warnings=warnings)
+    payload = generate_video_lips(
+        args.video, warnings=warnings, mouth_guard=args.mouth_guard,
+    )
     write_video_lips(args.output, payload)
     print(json.dumps({
         "schema": payload["schema"],

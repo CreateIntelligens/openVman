@@ -446,3 +446,26 @@ def test_good_footage_draws_no_warning(landmarks):
 def test_each_footage_problem_is_named_on_its_own(landmarks, change, said):
     (warning,) = video_lips.footage_warnings(*_footage(landmarks, **change))
     assert said in warning
+
+
+def test_occlusion_closes_early_even_across_loop(landmarks):
+    landmarks[[1, 234, 454]] = [[160, 90], [60, 90], [260, 90]]
+    rgb = np.full((240, 320, 3), [201, 90, 80], dtype=np.uint8)
+    clear = video_lips.mouth_sample(landmarks, rgb)
+    blocked = video_lips.mouth_sample(landmarks, rgb * 0)
+    assert video_lips.mouth_weights([clear] * 12) == [1] * 12
+    weights = video_lips.mouth_weights([blocked] + [clear] * 30)
+    assert weights[0] == weights[7] == weights[-7] == 0 and weights[15] == 1
+    assert max(abs(np.diff(weights + weights[:1]))) <= 0.2 + 1e-9
+    landmarks[1, 0] += 100
+    turned = video_lips.mouth_sample(landmarks, rgb)
+    assert video_lips.mouth_weights([turned] * 12) == [0] * 12
+
+
+def test_textured_lighting_change_is_not_a_flat_occluder(landmarks):
+    landmarks[[1, 234, 454]] = [[160, 90], [60, 90], [260, 90]]
+    rgb = np.zeros((240, 320, 3), dtype=np.uint8)
+    rgb[::2] = 100
+    clear = video_lips.mouth_sample(landmarks, rgb)
+    brighter = video_lips.mouth_sample(landmarks, rgb + 60)
+    assert video_lips.mouth_weights([brighter] + [clear] * 30) == [1] * 31

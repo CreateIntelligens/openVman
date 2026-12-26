@@ -242,3 +242,17 @@ def test_existing_responses_keep_their_original_fields(client, tmp_path):
 def test_switching_runs_off_the_event_loop():
     # Checking a long character's data takes seconds; chats on the same worker must not wait for it.
     assert not inspect.iscoroutinefunction(avatar_routes.update_character_mouth_engine)
+
+
+def test_optional_mouth_weight_survives_normalization():
+    payload = json.loads(gzip.decompress(sidecar()))
+    frame = payload["frames"][0]
+    frame["mouthWeight"] = 0.4
+    normalized = normalize_render_data(sidecar(**payload), limit=1_000_000)
+    frames = json.loads(gzip.decompress(normalized))["frames"]
+    assert frames[0]["mouthWeight"] == 0.4
+    assert "mouthWeight" not in frames[1]
+    for invalid in (True, None, -0.1, 1.1, "0"):
+        frame["mouthWeight"] = invalid
+        with pytest.raises(RenderDataError):
+            normalize_render_data(sidecar(**payload), limit=1_000_000)
