@@ -2,6 +2,10 @@
 
 ## [2026-12-26]
 
+### Added
+
+- **[2026-12-26]** **可以產生裝到真 iPhone 的測試檔**：GitHub Actions 多產生一份沒有簽名的 `vman-iphone-unsigned`，用免費的 Apple ID 簽名後就能安裝，[步驟與測試項目](docs/guides/iphone-test-install.md)。還沒在真的 iPhone 上裝過。
+
 ### Fixed
 
 - **[2026-12-26]** **v2 人物快速晃動或點頭時，嘴不再跑離臉**：[播放](frontend/shared/avatar-engine/README.md)時確認嘴型與影片是同一格，之前電腦吃力時會差一格，看得到兩層嘴；快速移動時也不再落後。[產生嘴型資料的工具](avatar-pipeline/README.md)在快速移動時改用單張偵測，並指出大約第幾秒轉頭或動太快；1080p 影片的產生時間也大幅縮短。舊人物照常使用；曾出現兩張嘴的，要用原影片重新產生並上傳嘴型資料。
