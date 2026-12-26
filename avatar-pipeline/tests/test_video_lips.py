@@ -446,3 +446,56 @@ def test_good_footage_draws_no_warning(landmarks):
 def test_each_footage_problem_is_named_on_its_own(landmarks, change, said):
     (warning,) = video_lips.footage_warnings(*_footage(landmarks, **change))
     assert said in warning
+
+
+def test_motion_requires_matching_pixels(landmarks):
+    rgb = np.full((240, 320, 3), 180, dtype=np.uint8)
+    rgb[114:126, 130:190] = 40
+    moved = landmarks + [0, 32]
+    shifted = np.roll(rgb, 32, axis=0)
+    matches = video_lips._motion_matches
+    assert matches(rgb, shifted, landmarks, moved)
+    assert matches(shifted, rgb, moved, landmarks)
+    assert not matches(rgb, rgb, moved, landmarks)
+    assert not matches(rgb, rgb, landmarks, moved)
+
+
+def test_short_turn_and_fast_motion_have_times(landmarks):
+    track, measurements = _footage(landmarks)
+    turned, _ = _footage(landmarks, nose=205)
+    track[5:10] = turned[:5]
+    track[15] = track[15] + [10, 0]
+    turn, motion = video_lips.footage_warnings(track, measurements)
+    assert "0.2 秒" in turn and "轉頭" in turn
+    assert "0.6 秒" in motion and "太快" in motion
+    track[6:10] = track[:4]
+    track[15] = track[0]
+    assert video_lips.footage_warnings(track, measurements) == []
+
+
+def test_generated_motion_distinguishes_chin_lock_from_return(
+    tmp_path, monkeypatch, landmarks,
+):
+    video = tmp_path / "clip.webm"
+    video.write_bytes(b"synthetic")
+    rgb = np.full((240, 320, 3), 180, dtype=np.uint8)
+    rgb[114:126, 130:190] = 40
+    images = [rgb] * 18
+    images[8:10] = [np.roll(rgb, 32, axis=0)] * 2
+    shifted = landmarks + [0, 32]
+
+    def track(mp, iterator, *args):
+        for index, _ in enumerate(iterator):
+            yield shifted if index in (0, 1, 8, 9) else landmarks
+
+    monkeypatch.setitem(sys.modules, "mediapipe", SimpleNamespace())
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda path: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter(images))
+    monkeypatch.setattr(video_lips, "_tracked_landmarks", track)
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {})
+    warnings = []
+    frames = video_lips.generate_video_lips(video, warnings=warnings)["frames"]
+    assert [
+        i for i, frame in enumerate(frames) if frame.get("motionFromPrevious")
+    ] == [8, 10]
+    assert any("0.3 秒" in warning for warning in warnings)
