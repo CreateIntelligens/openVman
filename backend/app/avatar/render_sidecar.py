@@ -126,6 +126,8 @@ def _validate_video_geometry(payload: dict) -> dict:
             if any(not -540 <= value <= 720 for value in face):
                 raise RenderDataError(ERROR_MESSAGE)
             clean["face"] = face
+        if frame.get("motionFromPrevious") is True:
+            clean["motionFromPrevious"] = True
         clean_frames.append(clean)
     result = {
         "schema": "openvman.render.v2",

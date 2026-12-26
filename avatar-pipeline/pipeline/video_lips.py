@@ -121,9 +121,9 @@ def _sample(rgb, points):
     y = np.clip(points[:, 1], 0, height - 1.001)
     x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
     fx, fy = (x - x0)[:, None], (y - y0)[:, None]
-    image = rgb.astype(np.float64)
-    top = image[y0, x0] * (1 - fx) + image[y0, x0 + 1] * fx
-    bottom = image[y0 + 1, x0] * (1 - fx) + image[y0 + 1, x0 + 1] * fx
+    # 只有取到的點才轉成浮點數（乘上小數權重時）；整張先轉，1080p 每取一次就多複製 50 MB。
+    top = rgb[y0, x0] * (1 - fx) + rgb[y0, x0 + 1] * fx
+    bottom = rgb[y0 + 1, x0] * (1 - fx) + rgb[y0 + 1, x0 + 1] * fx
     return top * (1 - fy) + bottom * fy
 
 
@@ -277,7 +277,41 @@ FACE_SIDES = (234, 454)
 NOSE_TIP = 1
 
 
-def footage_warnings(track, measurements):
+FAST_STEP = 0.08
+TURN_FRAMES = 5
+
+
+def _mouth_position(points):
+    corners = points[[61, 291]]
+    return corners.mean(axis=0), np.linalg.norm(corners[1] - corners[0])
+
+
+def _motion_matches(previous, current, before, after):
+    """只有跟著追蹤點移動比留在原地更像原圖，才保留短暫跳動。"""
+    if previous is None or current is None:
+        return False
+    start, width = _mouth_position(before)
+    end, new_width = _mouth_position(after)
+    width = min(width, new_width)
+    if np.linalg.norm(end - start) <= 0.25 * width:
+        return False
+
+    # 固定取樣數，避免高解析度影片為了比對再複製整張圖。
+    offsets = np.mgrid[-8:9, -12:13].reshape(2, -1).T * (width / 20)
+
+    def patch(image, centre):
+        y, x = np.rint(offsets + centre[::-1]).astype(int).T
+        return image[y.clip(0, image.shape[0] - 1),
+                     x.clip(0, image.shape[1] - 1)].astype(float)
+
+    original = patch(previous, start)
+    moved = patch(current, end)
+    error = np.abs(original - moved).mean()
+    stationary = np.abs(original - patch(current, start)).mean()
+    return bool(error + 2 < 0.75 * stationary)
+
+
+def footage_warnings(track, measurements, motion=None):
     """What to tell the person who chose this clip, before the character is in use."""
     points = np.asarray(track, dtype=np.float64)
     if not len(points):
@@ -287,8 +321,32 @@ def footage_warnings(track, measurements):
     if mouth < SMALL_MOUTH_PIXELS:
         found.append(f"嘴巴在畫面裡只有約 {mouth:.0f} 像素寬，說話時會糊，請用臉更大或解析度更高的影片")
     left, right = (np.linalg.norm(points[:, side] - points[:, NOSE_TIP], axis=1) for side in FACE_SIDES)
-    if np.median(np.abs(left - right) / np.maximum(left + right, 1e-6)) > TURNED_HEAD:
+    turn = np.abs(left - right) / np.maximum(left + right, 1e-6)
+    if np.median(turn) > TURNED_HEAD:
         found.append("臉大部分時間側向一邊，嘴型會歪，請用正面的影片")
+    elif len(turn) >= TURN_FRAMES:
+        sustained = np.convolve(
+            turn > TURNED_HEAD, np.ones(TURN_FRAMES), mode="valid",
+        )
+        starts = np.flatnonzero(sustained == TURN_FRAMES)
+        if starts.size:
+            found.append(
+                f"約第 {starts[0] / FRAME_RATE:.1f} 秒有轉頭，嘴型可能歪掉，"
+                "建議選用全程面向鏡頭的影片"
+            )
+    centres = points[:, [61, 291]].mean(axis=1)
+    widths = np.linalg.norm(points[:, 61] - points[:, 291], axis=1)
+    speed = np.linalg.norm(np.diff(centres, axis=0), axis=1)
+    speed /= np.maximum(np.minimum(widths[:-1], widths[1:]), 1e-6)
+    # 片頭鎖錯也會突然跳動，沒有畫面佐證就不拿這種跳點警告使用者。
+    if motion is not None:
+        speed[(speed > 0.25) & ~np.asarray(motion[1:], dtype=bool)] = 0
+    if speed.size and speed.max() > FAST_STEP:
+        seconds = (speed.argmax() + 1) / FRAME_RATE
+        found.append(
+            f"約第 {seconds:.1f} 秒臉移動太快，嘴型可能跟不上，"
+            "建議選用頭部移動較慢的影片"
+        )
     parted = np.mean([opened >= OPEN_PAIRS for opened, _ in measurements])
     if parted >= MIXED_MOUTH[1]:
         found.append("整段影片都露齒或張嘴，說話時表情會和待機時不同，建議改用閉嘴的影片")
@@ -415,6 +473,24 @@ def _long_range_region(detector, rgb, width: int, height: int):
     return _square_face_region(bounds, width, height)
 
 
+# 接續追蹤跟不上的落差，以嘴寬計；小於這個值是兩種偵測方式本來就有的誤差。
+TRACKER_LAG = 0.08
+
+
+def _redetected(mesh, rgb, points, width, height):
+    """不靠前一格，只看這一格重新找臉；找不到剛好一張臉就回 None。"""
+    left, top, right, bottom = _square_face_region(
+        [*points.min(axis=0), *points.max(axis=0)], width, height,
+    )
+    result = mesh.process(np.ascontiguousarray(rgb[top:bottom, left:right]))
+    faces = result.multi_face_landmarks or []
+    if len(faces) != 1:
+        return None
+    found = np.array([[point.x, point.y] for point in faces[0].landmark])
+    found = found * [right - left, bottom - top] + [left, top]
+    return found if np.isfinite(found).all() else None
+
+
 def _tracked_landmarks(mp, iterator, width, height, tracking):
     options = {
         "static_image_mode": False,
@@ -429,7 +505,8 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
         full = resources.enter_context(
             mp.solutions.face_mesh.FaceMesh(**options),
         )
-        local = long_range = region = None
+        local = long_range = region = single = previous = None
+        lagging = False
         for index, rgb in enumerate(iterator):
             origin = np.zeros(2)
             scale = np.array([width, height])
@@ -475,6 +552,25 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
                 region = _square_face_region(
                     [*minimum, *maximum], width, height,
                 )
+            # 接續追蹤在臉快速移動時會落後（快速點頭可差到一個嘴寬），停下來後還要幾格才追上。
+            moved = False
+            if previous is not None:
+                (start, _), (end, mouth) = map(_mouth_position, (previous, points))
+                moved = np.linalg.norm(end - start) > FAST_STEP * mouth
+            previous = points
+            if moved or lagging:
+                if single is None:
+                    single = resources.enter_context(mp.solutions.face_mesh.FaceMesh(
+                        **{**options, "static_image_mode": True},
+                    ))
+                found = _redetected(single, rgb, points, width, height)
+                lagging = False
+                if found is not None:
+                    (tracked, _), (actual, mouth) = map(_mouth_position, (points, found))
+                    lagging = np.linalg.norm(actual - tracked) > TRACKER_LAG * mouth
+                if lagging:
+                    points = found
+                    tracking["redetected"] = tracking.get("redetected", 0) + 1
             yield points
 
 
@@ -500,15 +596,21 @@ def generate_video_lips(video: Path, *, progress=None, warnings: list | None = N
             latest["rgb"] = rgb
             yield rgb
 
-    track, measurements = [], []
+    track, measurements, motion = [], [], []
+    previous = None
     try:
         measured = _tracked_landmarks(mp, remembered(), width, height, tracking)
         try:
             for index, points in enumerate(measured):
                 # Each frame is checked as it is measured, so a bad one fails at once.
                 contours_from_landmarks(points, width, height)
+                rgb = latest.get("rgb")
+                motion.append(index > 0 and _motion_matches(
+                    previous, rgb, track[-1], points,
+                ))
+                previous = rgb
                 track.append(points)
-                measurements.append(measure_inner_creases(points, latest.get("rgb")))
+                measurements.append(measure_inner_creases(points, rgb))
                 if progress:
                     progress(index + 1)
         finally:
@@ -518,9 +620,12 @@ def generate_video_lips(video: Path, *, progress=None, warnings: list | None = N
         if close is not None:
             close()
     if warnings is not None:
-        warnings.extend(footage_warnings(track, measurements))
-    for points in refine_inner_track(track, measurements):
-        frames.append(contours_from_landmarks(points, width, height))
+        warnings.extend(footage_warnings(track, measurements, motion))
+    for points, moved in zip(refine_inner_track(track, measurements), motion):
+        frame = contours_from_landmarks(points, width, height)
+        if moved:
+            frame["motionFromPrevious"] = True
+        frames.append(frame)
     if not frames:
         raise ValueError("Video has no decodable frames")
     if sha256_file(video) != video_hash:

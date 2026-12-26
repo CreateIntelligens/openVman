@@ -344,6 +344,9 @@ export function repairTrackingJumps(frames, maximumRun = 3) {
     if (!run || run > maximumRun) return;
     const before = wrap(stretch.start + stretch.length - 1), after = stretches[next].start;
     if (apart(before, after)) return;
+    // 追蹤器鎖錯也會整張臉一起跳，只有畫面能佐證真實位移。片頭沒有前一格可比。
+    for (let offset = 1; offset <= run + 1; offset++)
+      if (frames[wrap(before + offset)].motionFromPrevious === true) return;
     for (let offset = 0; offset < run; offset++)
       repaired[wrap(stretch.start + stretch.length + offset)] = frames[after];
   });
@@ -364,12 +367,7 @@ const FACE = {
 
 const SMOOTHING = [1, 4, 6, 4, 1];
 
-/**
- * Average each tracked lip point with its neighbouring frames, in video pixels.
- * The tracker wobbles by a pixel or so on a still face (beards make it worse), and the
- * teeth, drawn from these points, would shake with it. Neighbours that moved further
- * than a fifth of the mouth width are real motion and are left out. Returns new frames.
- */
+// 小幅抖動照常平均，快速移動時減少鄰格影響，避免轉向時嘴巴落後。
 export function smoothTracking(frames) {
   const count = frames.length;
   const placed = frames.map(frame => {
@@ -382,9 +380,13 @@ export function smoothTracking(frames) {
   });
   return frames.map((frame, index) => {
     const here = placed[index];
-    const near = SMOOTHING.map((weight, offset) => [weight, index + offset - 2])
-      .filter(([, j]) => j >= 0 && j < count
-        && Math.hypot(placed[j].centre[0] - here.centre[0], placed[j].centre[1] - here.centre[1]) <= 0.2 * here.width);
+    const step = j => Math.hypot(placed[j].centre[0] - here.centre[0],
+      placed[j].centre[1] - here.centre[1]) / here.width;
+    const speed = Math.max(index ? step(index - 1) : 0, index + 1 < count ? step(index + 1) : 0);
+    const influence = clamp((0.12 - speed) / 0.04, 0, 1);
+    const near = SMOOTHING.map((weight, offset) =>
+      [offset === 2 ? weight : weight * influence, index + offset - 2])
+      .filter(([weight, j]) => weight && j >= 0 && j < count && step(j) <= 0.2);
     const total = near.reduce((sum, [weight]) => sum + weight, 0);
     const average = (name, low = 0, high = SIZE) => frame[name].map((_, i) => clamp(
       (near.reduce((sum, [weight, j]) => sum + weight * (placed[j][name] ?? placed[index][name])[i], 0) / total
