@@ -121,9 +121,9 @@ def _sample(rgb, points):
     y = np.clip(points[:, 1], 0, height - 1.001)
     x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
     fx, fy = (x - x0)[:, None], (y - y0)[:, None]
-    image = rgb.astype(np.float64)
-    top = image[y0, x0] * (1 - fx) + image[y0, x0 + 1] * fx
-    bottom = image[y0 + 1, x0] * (1 - fx) + image[y0 + 1, x0 + 1] * fx
+    # 只有取到的點才轉成浮點數（乘上小數權重時）；整張先轉，1080p 每取一次就多複製 50 MB。
+    top = rgb[y0, x0] * (1 - fx) + rgb[y0, x0 + 1] * fx
+    bottom = rgb[y0 + 1, x0] * (1 - fx) + rgb[y0 + 1, x0 + 1] * fx
     return top * (1 - fy) + bottom * fy
 
 
@@ -473,6 +473,24 @@ def _long_range_region(detector, rgb, width: int, height: int):
     return _square_face_region(bounds, width, height)
 
 
+# 接續追蹤跟不上的落差，以嘴寬計；小於這個值是兩種偵測方式本來就有的誤差。
+TRACKER_LAG = 0.08
+
+
+def _redetected(mesh, rgb, points, width, height):
+    """不靠前一格，只看這一格重新找臉；找不到剛好一張臉就回 None。"""
+    left, top, right, bottom = _square_face_region(
+        [*points.min(axis=0), *points.max(axis=0)], width, height,
+    )
+    result = mesh.process(np.ascontiguousarray(rgb[top:bottom, left:right]))
+    faces = result.multi_face_landmarks or []
+    if len(faces) != 1:
+        return None
+    found = np.array([[point.x, point.y] for point in faces[0].landmark])
+    found = found * [right - left, bottom - top] + [left, top]
+    return found if np.isfinite(found).all() else None
+
+
 def _tracked_landmarks(mp, iterator, width, height, tracking):
     options = {
         "static_image_mode": False,
@@ -487,7 +505,8 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
         full = resources.enter_context(
             mp.solutions.face_mesh.FaceMesh(**options),
         )
-        local = long_range = region = None
+        local = long_range = region = single = previous = None
+        lagging = False
         for index, rgb in enumerate(iterator):
             origin = np.zeros(2)
             scale = np.array([width, height])
@@ -533,6 +552,25 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
                 region = _square_face_region(
                     [*minimum, *maximum], width, height,
                 )
+            # 接續追蹤在臉快速移動時會落後（快速點頭可差到一個嘴寬），停下來後還要幾格才追上。
+            moved = False
+            if previous is not None:
+                (start, _), (end, mouth) = map(_mouth_position, (previous, points))
+                moved = np.linalg.norm(end - start) > FAST_STEP * mouth
+            previous = points
+            if moved or lagging:
+                if single is None:
+                    single = resources.enter_context(mp.solutions.face_mesh.FaceMesh(
+                        **{**options, "static_image_mode": True},
+                    ))
+                found = _redetected(single, rgb, points, width, height)
+                lagging = False
+                if found is not None:
+                    (tracked, _), (actual, mouth) = map(_mouth_position, (points, found))
+                    lagging = np.linalg.norm(actual - tracked) > TRACKER_LAG * mouth
+                if lagging:
+                    points = found
+                    tracking["redetected"] = tracking.get("redetected", 0) + 1
             yield points
 
 
