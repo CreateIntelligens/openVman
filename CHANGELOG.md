@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-26]
+
+### Added
+
+- **[2026-12-26]** **可以產生裝到真 iPhone 的測試檔**：GitHub Actions 多產生一份沒有簽名的 `vman-iphone-unsigned`，用免費的 Apple ID 簽名後就能安裝，[步驟與測試項目](docs/guides/iphone-test-install.md)。還沒在真的 iPhone 上裝過。
+
 ## [2026-12-25]
 
 ### Added
