@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coverFrameMarker, createMarkerReader, frameFromMarker, frameOnScreen } from '../frame-sync.mjs';
+import { coverFrameMarker, createMarkerReader, frameFromMarker, frameOnScreen, drawnTime } from '../frame-sync.mjs';
 
 test('the marker names the frame even when the playback position is up to three frames off', () => {
   for (let frame = 0; frame < 30; frame++) for (const off of [-3, -1, 0, 2, 3])
@@ -64,3 +64,24 @@ test('the marked corner is painted over from its surroundings and nothing else c
 });
 
 test('covering the marker stays inside a tiny canvas', () => { painted(8, 4, 1, 2); });
+
+test('影格時間跟瀏覽器回報的對不上就不採用', t => {
+  const previous = globalThis.VideoFrame;
+  t.after(() => { if (previous) globalThis.VideoFrame = previous; else delete globalThis.VideoFrame; });
+  let open = 0;
+  const at = (seconds, currentTime, mediaTime) => {
+    globalThis.VideoFrame = class { timestamp = Math.round(seconds * 1e6); constructor() { open++; } close() { open--; } };
+    return drawnTime({ currentTime }, mediaTime);
+  };
+  // 解碼多走了幾格，這才是畫面上的那一格。
+  assert.equal(at(0.72, 0.7, 0.68), 0.72);
+  // Firefox 一律回報 0，照用嘴會停在第一格的位置。
+  for (const mediaTime of [0.04, 0.68, 7]) assert.equal(at(0, mediaTime, mediaTime), undefined);
+  assert.equal(at(0, 0.01, 0), 0);
+  // 跳到別的位置後直接重畫，回報的時間還是舊的，改跟播放位置比。
+  assert.equal(at(2, 2.01, undefined), 2);
+  assert.equal(at(0, 2.01, undefined), undefined);
+  assert.equal(open, 0, '快照都要釋放');
+  globalThis.VideoFrame = class { constructor() { throw new Error('not ready'); } };
+  assert.equal(drawnTime({ currentTime: 1 }, 1), undefined);
+});

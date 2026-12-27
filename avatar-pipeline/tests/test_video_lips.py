@@ -446,3 +446,153 @@ def test_good_footage_draws_no_warning(landmarks):
 def test_each_footage_problem_is_named_on_its_own(landmarks, change, said):
     (warning,) = video_lips.footage_warnings(*_footage(landmarks, **change))
     assert said in warning
+
+
+def test_motion_requires_matching_pixels(landmarks):
+    rgb = np.full((240, 320, 3), 180, dtype=np.uint8)
+    rgb[114:126, 130:190] = 40
+    moved = landmarks + [0, 32]
+    shifted = np.roll(rgb, 32, axis=0)
+    matches = video_lips._motion_matches
+    assert matches(rgb, shifted, landmarks, moved)
+    assert matches(shifted, rgb, moved, landmarks)
+    assert not matches(rgb, rgb, moved, landmarks)
+    assert not matches(rgb, rgb, landmarks, moved)
+
+
+def test_short_turn_and_fast_motion_have_times(landmarks):
+    track, measurements = _footage(landmarks)
+    turned, _ = _footage(landmarks, nose=205)
+    track[5:10] = turned[:5]
+    track[15] = track[15] + [10, 0]
+    turn, motion = video_lips.footage_warnings(track, measurements)
+    assert "0.2 秒" in turn and "轉頭" in turn
+    assert "0.6 秒" in motion and "太快" in motion
+    track[6:10] = track[:4]
+    track[15] = track[0]
+    assert video_lips.footage_warnings(track, measurements) == []
+
+
+def test_generated_motion_distinguishes_chin_lock_from_return(
+    tmp_path, monkeypatch, landmarks,
+):
+    video = tmp_path / "clip.webm"
+    video.write_bytes(b"synthetic")
+    rgb = np.full((240, 320, 3), 180, dtype=np.uint8)
+    rgb[114:126, 130:190] = 40
+    images = [rgb] * 18
+    images[8:10] = [np.roll(rgb, 32, axis=0)] * 2
+    shifted = landmarks + [0, 32]
+
+    def track(mp, iterator, *args):
+        for index, _ in enumerate(iterator):
+            yield shifted if index in (0, 1, 8, 9) else landmarks
+
+    monkeypatch.setitem(sys.modules, "mediapipe", SimpleNamespace())
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda path: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter(images))
+    monkeypatch.setattr(video_lips, "_tracked_landmarks", track)
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {})
+    warnings = []
+    frames = video_lips.generate_video_lips(video, warnings=warnings)["frames"]
+    assert [
+        i for i, frame in enumerate(frames) if frame.get("motionFromPrevious")
+    ] == [8, 10]
+    assert any("0.3 秒" in warning for warning in warnings)
+
+
+@pytest.mark.parametrize("single_finds_face", [True, False])
+def test_fast_motion_is_measured_without_the_lagging_tracker(landmarks, single_finds_face):
+    """接續追蹤每格只追上一半的距離；快速移動的那幾格要改用單張偵測。"""
+    height, width = 240, 320
+    truth = [0] * 5 + [40, 40] + [0] * 5
+    images = [np.full((height, width, 3), 180 + step % 7, np.uint8) for step in truth]
+    modes = []
+
+    class Mesh:
+        def __init__(self, **options):
+            self.single = options["static_image_mode"]
+            self.position, self.index = 0.0, 0
+            modes.append(self.single)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def process(self, rgb):
+            if self.single:
+                # 裁切過的畫面：從位址算回左上角，才能回報裁切座標裡的位置。
+                index = next(i for i, image in enumerate(images) if image is current[0])
+                if not single_finds_face:
+                    return SimpleNamespace(multi_face_landmarks=None)
+                points = (landmarks + [0, truth[index]] - crop[0]) / [rgb.shape[1], rgb.shape[0]]
+            else:
+                self.position += (truth[self.index] - self.position) / 2
+                self.index += 1
+                points = (landmarks + [0, self.position]) / [width, height]
+            return SimpleNamespace(multi_face_landmarks=[SimpleNamespace(
+                landmark=[SimpleNamespace(x=x, y=y) for x, y in points],
+            )])
+
+    current, crop = [None], [None]
+
+    def feed():
+        for image in images:
+            current[0] = image
+            yield image
+
+    region = video_lips._square_face_region
+
+    def remembered_region(bounds, *size):
+        found = region(bounds, *size)
+        crop[0] = np.array(found[:2])
+        return found
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(video_lips, "_square_face_region", remembered_region)
+        tracking = {"fullFrameFrames": 0, "roiFrames": 0, "relocations": 0}
+        mp = SimpleNamespace(solutions=SimpleNamespace(
+            face_mesh=SimpleNamespace(FaceMesh=Mesh), face_detection=None,
+        ))
+        tracked = list(video_lips._tracked_landmarks(mp, feed(), width, height, tracking))
+    error = [abs((points - landmarks)[:, 1].mean() - step) for points, step in zip(tracked, truth)]
+    assert modes == [False, True]
+    if single_finds_face:
+        # 剩下的落差都在「兩種偵測本來就有的誤差」以內。
+        mouth = np.linalg.norm(landmarks[291] - landmarks[61])
+        assert max(error) <= video_lips.TRACKER_LAG * mouth
+        assert tracking["redetected"] >= 3
+    else:
+        assert max(error) > 10  # 找不到臉就沿用原本的追蹤，不中止
+        assert "redetected" not in tracking
+
+
+def test_a_still_face_never_starts_the_second_detector(landmarks):
+    modes = []
+
+    class Mesh:
+        def __init__(self, **options):
+            modes.append(options["static_image_mode"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def process(self, rgb):
+            face = SimpleNamespace(landmark=[
+                SimpleNamespace(x=x, y=y) for x, y in landmarks / [320, 240]
+            ])
+            return SimpleNamespace(multi_face_landmarks=[face])
+
+    mp = SimpleNamespace(solutions=SimpleNamespace(
+        face_mesh=SimpleNamespace(FaceMesh=Mesh), face_detection=None,
+    ))
+    tracking = {"fullFrameFrames": 0, "roiFrames": 0, "relocations": 0}
+    frames = iter([np.zeros((240, 320, 3), np.uint8)] * 4)
+    points = list(video_lips._tracked_landmarks(mp, frames, 320, 240, tracking))
+    np.testing.assert_allclose(points, [landmarks] * 4)
+    assert modes == [False]

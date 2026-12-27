@@ -132,7 +132,7 @@ TTS、批次 ASR 與 Brain proxy 的每個外部節點都有連線上限（預�
 
 ### 對外嵌入
 
-第三方網站以 Avatar JavaScript SDK（`frontend/avatar-sdk/`，發布於 `/static/sdk/openvman-avatar-sdk.js`）搭配 Embed 金鑰載入角色，以 `playAudio()` 或 `pushPcm()` 提供自己的音訊驅動對嘴，或以 `ask(text)` 走對話模式：經 `POST /api/v1/chat/stream` 逐句取得回答，回答結束後以 `POST /api/v1/tts/stream` 整段合成並播放。SDK 初始化時依後台人物設定選用嘴型引擎，預設原版。選用實驗引擎需要人物的 `render_data.json.gz` 與宿主網站允許 `worker-src blob:`。整合方式見 [Avatar 外部整合指南](docs/guides/avatar-embed/README.md)。
+第三方網站以 Avatar JavaScript SDK（`frontend/avatar-sdk/`，發布於 `/static/sdk/openvman-avatar-sdk.js`）搭配 Embed 金鑰載入角色，以 `playAudio()` 或 `pushPcm()` 提供自己的音訊驅動對嘴，或以 `ask(text)` 走對話模式：經 `POST /api/v1/chat/stream` 逐句取得回答，回答結束後以 `POST /api/v1/tts/stream` 整段合成並播放。SDK 初始化時依後台人物設定選用嘴型引擎，預設原版。選用實驗引擎需要人物的 `render_data.json.gz` 與宿主網站允許 `worker-src blob:`。v2 會讓嘴型跟隨快速移動的影片影格。若短暫晃動曾讓嘴巴留在原地，請用原影片[重新產生嘴型資料](avatar-pipeline/README.md)並上傳，讓播放器取得畫面位移的比對結果。整合方式見 [Avatar 外部整合指南](docs/guides/avatar-embed/README.md)。
 
 官網訪客可以不登入試用：官網伺服器以 `POST /api/v1/trials` 為每位訪客建立專案與會到期的前台金鑰，訪客上傳一份 `.doc`、`.docx` 或 `.md` 後，回答改依該文件；可以打字，也可以按麥克風用講的。預設關閉，串接、設定與清理見 [官網虛擬人試用](docs/guides/website-trial.md)。
 

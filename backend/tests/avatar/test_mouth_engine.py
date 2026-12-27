@@ -242,3 +242,10 @@ def test_existing_responses_keep_their_original_fields(client, tmp_path):
 def test_switching_runs_off_the_event_loop():
     # Checking a long character's data takes seconds; chats on the same worker must not wait for it.
     assert not inspect.iscoroutinefunction(avatar_routes.update_character_mouth_engine)
+
+
+def test_motion_evidence_survives_upload():
+    frames = json.loads(gzip.decompress(sidecar()))["frames"]
+    frames[1]["motionFromPrevious"] = True
+    normalized = normalize_render_data(sidecar(frames=frames), limit=1_000_000)
+    assert json.loads(gzip.decompress(normalized))["frames"] == frames

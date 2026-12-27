@@ -922,3 +922,61 @@ test('with the measured face, the chin outline drops evenly and the neck below t
   assert.ok(outline.every(p => p.changed > 0.95), 'the outline is fully redrawn');
   assert.ok(Math.max(...neck.map(p => p.jaw)) < 0.05, `neck ${Math.max(...neck.map(p => p.jaw))}`);
 });
+
+test('只有畫面佐證的快速往返能通過跳點修補', () => {
+  for (const length of [1, 2, 3]) {
+    const trip = Array.from({ length: 16 }, (_, i) => {
+      const dy = i >= 6 && i < 6 + length ? 40 : 0;
+      return { ...frame(), region: [100, 200 + dy, 280, 380 + dy], face: Array(936).fill(90) };
+    });
+    trip[6].motionFromPrevious = trip[6 + length].motionFromPrevious = true;
+    assert.deepEqual(repairTrackingJumps(trip), trip);
+    delete trip[6].motionFromPrevious;
+    delete trip[6 + length].motionFromPrevious;
+    const start = [...trip.slice(6), ...trip.slice(0, 6)];
+    assert.equal(repairTrackingJumps(start)[0], start[length]);
+  }
+});
+
+test('短距離快速往返不被鄰格拉回', () => {
+  const trip = Array.from({ length: 14 }, () => frame());
+  trip[6].region = trip[7].region = [112, 200, 292, 380];
+  const smoothed = smoothTracking(trip);
+  for (const i of [5, 6, 7, 8]) assert.ok(Math.abs(smoothed[i].outer[0] - trip[i].outer[0]) < 1e-8);
+});
+
+const withVideoFrame = (t, timestamps) => {
+  const previous = globalThis.VideoFrame;
+  globalThis.VideoFrame = class { timestamp = timestamps.length > 1 ? timestamps.shift() : timestamps[0]; close() {} };
+  t.after(() => { if (previous) globalThis.VideoFrame = previous; else delete globalThis.VideoFrame; });
+};
+
+test('嘴型跟著畫進畫布的那一格，不是較早回報的那一格', async t => {
+  const { FramePlayer } = await import('../frame-player.mjs');
+  withVideoFrame(t, [18 * 40000]);
+  const video = { readyState: 2, currentTime: 0.72 };
+  const { player, draws } = stubPlayer(FramePlayer, new CharacterBinding(await rig()), video);
+  player.mediaTime = 17 / 25;
+  player.draw(false);
+  assert.equal(player.videoFrame, 18);
+  assert.equal(draws.length, 1, '沒有換格就只畫一次');
+});
+
+test('畫到一半影片換格就重畫', async t => {
+  const { FramePlayer } = await import('../frame-player.mjs');
+  withVideoFrame(t, [17 * 40000, 18 * 40000]);
+  const { player, draws } = stubPlayer(FramePlayer, new CharacterBinding(await rig()), { readyState: 2, currentTime: 0.72 });
+  player.mediaTime = 17 / 25;
+  player.draw(false);
+  assert.equal(player.videoFrame, 18);
+  assert.equal(draws.length, 2);
+});
+
+test('影格時間一律是 0 的瀏覽器，嘴型仍跟著影片走', async t => {
+  const { FramePlayer } = await import('../frame-player.mjs');
+  withVideoFrame(t, [0]);
+  const { player } = stubPlayer(FramePlayer, new CharacterBinding(await rig()), { readyState: 2, currentTime: 0.69 });
+  player.mediaTime = 17 / 25;
+  player.draw(false);
+  assert.equal(player.videoFrame, 17);
+});
