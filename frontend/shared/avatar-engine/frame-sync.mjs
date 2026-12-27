@@ -22,6 +22,28 @@ export function frameOnScreen(video, mediaTime, readMarker) {
     : Math.max(0, Math.round(mediaTime * FRAME_RATE));
 }
 
+/**
+ * 影片此刻顯示的是第幾秒，從 `VideoFrame` 讀；讀不到或不可信時回 undefined。
+ * 只拿時間、不拿它來畫：把快照畫上畫布會多傳一次畫面給顯示卡，透明影片的主執行緒會多用近一成。
+ * Firefox 的時間一律是 0，照用嘴會停在第一格，所以要跟瀏覽器回報的時間對過：解碼可能比回報的
+ * 多走幾格，但不會更早。影片循環回開頭的那一格也會被當成不可信，只差那一格。
+ */
+export function drawnTime(video, mediaTime) {
+  if (typeof VideoFrame !== "function") return undefined;
+  let snapshot;
+  try {
+    snapshot = new VideoFrame(video);
+  } catch {
+    return undefined; // 影片剛啟動，或瀏覽器不允許。
+  }
+  const seconds = snapshot.timestamp / 1e6;
+  snapshot.close();
+  const trusted = mediaTime === undefined
+    ? Math.abs(seconds - video.currentTime) <= 1.5 / FRAME_RATE
+    : seconds >= mediaTime - 0.5 / FRAME_RATE && seconds <= mediaTime + 1;
+  return trusted ? seconds : undefined;
+}
+
 /** A marker reader with a two-pixel canvas of its own, so the visible one is never read. */
 export function createMarkerReader(canvas = document.createElement("canvas")) {
   canvas.width = canvas.height = 2;

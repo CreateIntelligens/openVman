@@ -121,9 +121,9 @@ def _sample(rgb, points):
     y = np.clip(points[:, 1], 0, height - 1.001)
     x0, y0 = np.floor(x).astype(int), np.floor(y).astype(int)
     fx, fy = (x - x0)[:, None], (y - y0)[:, None]
-    image = rgb.astype(np.float64)
-    top = image[y0, x0] * (1 - fx) + image[y0, x0 + 1] * fx
-    bottom = image[y0 + 1, x0] * (1 - fx) + image[y0 + 1, x0 + 1] * fx
+    # 只有取到的點才轉成浮點數（乘上小數權重時）；整張先轉，1080p 每取一次就多複製 50 MB。
+    top = rgb[y0, x0] * (1 - fx) + rgb[y0, x0 + 1] * fx
+    bottom = rgb[y0 + 1, x0] * (1 - fx) + rgb[y0 + 1, x0 + 1] * fx
     return top * (1 - fy) + bottom * fy
 
 
@@ -277,7 +277,41 @@ FACE_SIDES = (234, 454)
 NOSE_TIP = 1
 
 
-def footage_warnings(track, measurements):
+FAST_STEP = 0.08
+TURN_FRAMES = 5
+
+
+def _mouth_position(points):
+    corners = points[[61, 291]]
+    return corners.mean(axis=0), np.linalg.norm(corners[1] - corners[0])
+
+
+def _motion_matches(previous, current, before, after):
+    """只有跟著追蹤點移動比留在原地更像原圖，才保留短暫跳動。"""
+    if previous is None or current is None:
+        return False
+    start, width = _mouth_position(before)
+    end, new_width = _mouth_position(after)
+    width = min(width, new_width)
+    if np.linalg.norm(end - start) <= 0.25 * width:
+        return False
+
+    # 固定取樣數，避免高解析度影片為了比對再複製整張圖。
+    offsets = np.mgrid[-8:9, -12:13].reshape(2, -1).T * (width / 20)
+
+    def patch(image, centre):
+        y, x = np.rint(offsets + centre[::-1]).astype(int).T
+        return image[y.clip(0, image.shape[0] - 1),
+                     x.clip(0, image.shape[1] - 1)].astype(float)
+
+    original = patch(previous, start)
+    moved = patch(current, end)
+    error = np.abs(original - moved).mean()
+    stationary = np.abs(original - patch(current, start)).mean()
+    return bool(error + 2 < 0.75 * stationary)
+
+
+def footage_warnings(track, measurements, motion=None):
     """What to tell the person who chose this clip, before the character is in use."""
     points = np.asarray(track, dtype=np.float64)
     if not len(points):
@@ -287,8 +321,32 @@ def footage_warnings(track, measurements):
     if mouth < SMALL_MOUTH_PIXELS:
         found.append(f"嘴巴在畫面裡只有約 {mouth:.0f} 像素寬，說話時會糊，請用臉更大或解析度更高的影片")
     left, right = (np.linalg.norm(points[:, side] - points[:, NOSE_TIP], axis=1) for side in FACE_SIDES)
-    if np.median(np.abs(left - right) / np.maximum(left + right, 1e-6)) > TURNED_HEAD:
+    turn = np.abs(left - right) / np.maximum(left + right, 1e-6)
+    if np.median(turn) > TURNED_HEAD:
         found.append("臉大部分時間側向一邊，嘴型會歪，請用正面的影片")
+    elif len(turn) >= TURN_FRAMES:
+        sustained = np.convolve(
+            turn > TURNED_HEAD, np.ones(TURN_FRAMES), mode="valid",
+        )
+        starts = np.flatnonzero(sustained == TURN_FRAMES)
+        if starts.size:
+            found.append(
+                f"約第 {starts[0] / FRAME_RATE:.1f} 秒有轉頭，嘴型可能歪掉，"
+                "建議選用全程面向鏡頭的影片"
+            )
+    centres = points[:, [61, 291]].mean(axis=1)
+    widths = np.linalg.norm(points[:, 61] - points[:, 291], axis=1)
+    speed = np.linalg.norm(np.diff(centres, axis=0), axis=1)
+    speed /= np.maximum(np.minimum(widths[:-1], widths[1:]), 1e-6)
+    # 片頭鎖錯也會突然跳動，沒有畫面佐證就不拿這種跳點警告使用者。
+    if motion is not None:
+        speed[(speed > 0.25) & ~np.asarray(motion[1:], dtype=bool)] = 0
+    if speed.size and speed.max() > FAST_STEP:
+        seconds = (speed.argmax() + 1) / FRAME_RATE
+        found.append(
+            f"約第 {seconds:.1f} 秒臉移動太快，嘴型可能跟不上，"
+            "建議選用頭部移動較慢的影片"
+        )
     parted = np.mean([opened >= OPEN_PAIRS for opened, _ in measurements])
     if parted >= MIXED_MOUTH[1]:
         found.append("整段影片都露齒或張嘴，說話時表情會和待機時不同，建議改用閉嘴的影片")
@@ -415,6 +473,24 @@ def _long_range_region(detector, rgb, width: int, height: int):
     return _square_face_region(bounds, width, height)
 
 
+# 接續追蹤跟不上的落差，以嘴寬計；小於這個值是兩種偵測方式本來就有的誤差。
+TRACKER_LAG = 0.08
+
+
+def _redetected(mesh, rgb, points, width, height):
+    """不靠前一格，只看這一格重新找臉；找不到剛好一張臉就回 None。"""
+    left, top, right, bottom = _square_face_region(
+        [*points.min(axis=0), *points.max(axis=0)], width, height,
+    )
+    result = mesh.process(np.ascontiguousarray(rgb[top:bottom, left:right]))
+    faces = result.multi_face_landmarks or []
+    if len(faces) != 1:
+        return None
+    found = np.array([[point.x, point.y] for point in faces[0].landmark])
+    found = found * [right - left, bottom - top] + [left, top]
+    return found if np.isfinite(found).all() else None
+
+
 def _tracked_landmarks(mp, iterator, width, height, tracking):
     options = {
         "static_image_mode": False,
@@ -429,7 +505,8 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
         full = resources.enter_context(
             mp.solutions.face_mesh.FaceMesh(**options),
         )
-        local = long_range = region = None
+        local = long_range = region = single = previous = None
+        lagging = False
         for index, rgb in enumerate(iterator):
             origin = np.zeros(2)
             scale = np.array([width, height])
@@ -475,11 +552,47 @@ def _tracked_landmarks(mp, iterator, width, height, tracking):
                 region = _square_face_region(
                     [*minimum, *maximum], width, height,
                 )
+            # 接續追蹤在臉快速移動時會落後（快速點頭可差到一個嘴寬），停下來後還要幾格才追上。
+            moved = False
+            if previous is not None:
+                (start, _), (end, mouth) = map(_mouth_position, (previous, points))
+                moved = np.linalg.norm(end - start) > FAST_STEP * mouth
+            previous = points
+            if moved or lagging:
+                if single is None:
+                    single = resources.enter_context(mp.solutions.face_mesh.FaceMesh(
+                        **{**options, "static_image_mode": True},
+                    ))
+                found = _redetected(single, rgb, points, width, height)
+                # 這一格找不到臉就先用追蹤的點；已知落後的話，下一格還要再試。
+                if found is not None:
+                    (tracked, _), (actual, mouth) = map(_mouth_position, (points, found))
+                    lagging = np.linalg.norm(actual - tracked) > TRACKER_LAG * mouth
+                    if lagging:
+                        points = found
+                        tracking["redetected"] = tracking.get("redetected", 0) + 1
             yield points
 
 
+# 轉頭到這個角度開始收嘴，到第二個角度完全閉上（使用者看過對照影片後選的）。
+CLOSING_YAW, CLOSED_YAW = 40, 48
+# 過了 60 度，追蹤到的臉反而會往正面縮，估出的角度跟著變小；轉回這個角度以內才算真的回來。
+RETURNED_YAW = 30
+
+
+def _still_turned(yaw):
+    """閉嘴之後到真的轉回來之前的每一格；影片會循環，所以走兩圈。"""
+    turned = np.zeros(len(yaw), dtype=bool)
+    closed = False
+    for index in [*range(len(yaw))] * 2:
+        angle = abs(yaw[index])
+        closed = angle >= CLOSED_YAW or (closed and angle > RETURNED_YAW)
+        turned[index] = closed
+    return turned
+
+
 def mouth_sample(points, rgb):
-    """以眼距消除遠近差異，保留嘴角周圍一圈以偵測側面侵入。"""
+    """這一格的左右轉角度（以眼距換算，不受遠近影響），和嘴巴連同嘴角外側的取樣。"""
     eyes = points[263] - points[33]
     span = max(float(np.linalg.norm(eyes)), 1)
     cheeks = (points[234] + points[454]) / 2
@@ -490,29 +603,51 @@ def mouth_sample(points, rgb):
     xy = centre + u.reshape(-1, 1) * axis + v.reshape(-1, 1) * [-axis[1], axis[0]]
     x, y = np.rint(xy).astype(int).T
     patch = rgb[y.clip(0, len(rgb)-1), x.clip(0, rgb.shape[1]-1), :3]
-    return yaw, np.linalg.norm(axis) / span, patch
+    return yaw, patch
+
+
+# 嘴部明暗分布跟這個人平常的相似度（1 是一模一樣）。說話時最低約 0.42，手、麥克風、布擋住時多半在 0.3 以下。
+BLOCKED_LIKENESS = 0.33
+# 嘴角外側皮膚的色調跟平常差多少。只看色調不看亮度；補上明暗分布剛好像嘴唇的東西，例如有紅色橫紋的杯子。
+BLOCKED_TINT = 0.1
+# 追蹤器鎖錯只有一兩格，真的被擋住不會這麼短。
+BLOCKED_FRAMES = 3
+
+
+def _blocked(patches):
+    """哪些格的嘴被擋住。主要比明暗分布而不是顏色：光線變了嘴的結構還在，被擋住就不在了，手跟臉同色也一樣。"""
+    patches = patches.astype(float)
+    typical = np.median(patches, axis=0)
+    grey, usual = patches.mean(axis=2), typical.mean(axis=1)
+
+    def standard(values):
+        values = values - values.mean(axis=-1, keepdims=True)
+        return values / (values.std(axis=-1, keepdims=True) + 4)
+
+    def tint(values):
+        # 取樣是 9 列 23 欄，左右各三欄在嘴角外側。
+        beside = values.reshape(*values.shape[:-2], 9, 23, 3)[..., [0, 1, 2, 20, 21, 22], :]
+        return beside / (beside.sum(axis=-1, keepdims=True) + 30)
+
+    unlike = (standard(grey) * standard(usual)).mean(axis=1) < BLOCKED_LIKENESS
+    unlike |= np.abs(tint(patches) - tint(typical)).sum(axis=-1).mean(axis=(1, 2)) > BLOCKED_TINT
+    # 每一格都看包含它的連續三格是不是全中；影片會循環，頭尾相連。
+    runs = [np.all([np.roll(unlike, -start - k) for k in range(BLOCKED_FRAMES)], axis=0)
+            for start in range(-BLOCKED_FRAMES + 1, 1)]
+    return np.any(runs, axis=0)
 
 
 def mouth_weights(samples):
     """預看危險格，讓嘴先收完，並把循環接縫視為相鄰兩格。"""
     if not samples:
         return []
-    yaw, widths, patches = zip(*samples)
-    widths = np.asarray(widths)
-    reference = np.median(patches, axis=0)
-    difference = np.abs(np.asarray(patches) - reference)
-    changed = (difference.max(axis=2) > 45).mean(axis=1)
-    # 點仍存在時也可能已經追到遮擋物，嘴寬相對眼距突變時一併退回。
-    drift = np.abs(widths / max(np.median(widths), 0.01) - 1)
-    weights = np.clip((32 - np.abs(yaw)) / 14, 0, 1)
-    # 物件邊緣先碰到嘴角，進入嘴部中央才有足夠畫素判定遮擋。
-    # 亮度改變也可能造成大量色差，但通常仍能看見唇縫的縱向對比。
-    columns = np.asarray(patches).reshape(len(samples), 9, 23, 3)
-    contrast = columns.std(axis=1).mean(axis=2)
-    blocked = (changed >= 0.27) & ((contrast < 9).mean(axis=1) > 0.25)
+    yaw, patches = zip(*samples)
+    weights = np.clip((CLOSED_YAW - np.abs(yaw)) / (CLOSED_YAW - CLOSING_YAW), 0, 1)
+    weights[_still_turned(yaw)] = 0
+    blocked = _blocked(np.asarray(patches))
+    # 物件邊緣會先碰到嘴角，前後多停幾格。
     for offset in range(-7, 8):
         weights[np.roll(blocked, offset)] = 0
-    weights[drift > 0.25] = 0
     limit = weights.copy()
     for distance in range(1, 5):
         for offset in (-distance, distance):
@@ -520,10 +655,7 @@ def mouth_weights(samples):
     return np.round(limit, 4).tolist()
 
 
-def generate_video_lips(
-    video: Path, *, progress=None, warnings: list | None = None,
-    mouth_guard: bool = False,
-):
+def generate_video_lips(video: Path, *, progress=None, warnings: list | None = None):
     """Track every 25 fps frame; a missing face fails the complete operation.
 
     Advice about the footage is appended to ``warnings``; it never stops the work.
@@ -545,17 +677,22 @@ def generate_video_lips(
             latest["rgb"] = rgb
             yield rgb
 
-    track, measurements, samples = [], [], []
+    track, measurements, motion, samples = [], [], [], []
+    previous = None
     try:
         measured = _tracked_landmarks(mp, remembered(), width, height, tracking)
         try:
             for index, points in enumerate(measured):
                 # Each frame is checked as it is measured, so a bad one fails at once.
                 contours_from_landmarks(points, width, height)
+                rgb = latest.get("rgb")
+                motion.append(index > 0 and _motion_matches(
+                    previous, rgb, track[-1], points,
+                ))
+                previous = rgb
                 track.append(points)
-                if mouth_guard:
-                    samples.append(mouth_sample(points, latest["rgb"]))
-                measurements.append(measure_inner_creases(points, latest.get("rgb")))
+                samples.append(mouth_sample(points, rgb))
+                measurements.append(measure_inner_creases(points, rgb))
                 if progress:
                     progress(index + 1)
         finally:
@@ -565,12 +702,19 @@ def generate_video_lips(
         if close is not None:
             close()
     if warnings is not None:
-        warnings.extend(footage_warnings(track, measurements))
-    for points in refine_inner_track(track, measurements):
-        frames.append(contours_from_landmarks(points, width, height))
-    if mouth_guard:
-        for frame, weight in zip(frames, mouth_weights(samples), strict=True):
+        warnings.extend(footage_warnings(track, measurements, motion))
+    weights = mouth_weights(samples)
+    # 整段都不必收嘴就不寫，正常人物的資料跟沒有這個功能時一樣。
+    guarded = min(weights, default=1) < 1
+    for points, moved, weight in zip(
+        refine_inner_track(track, measurements), motion, weights, strict=True,
+    ):
+        frame = contours_from_landmarks(points, width, height)
+        if moved:
+            frame["motionFromPrevious"] = True
+        if guarded:
             frame["mouthWeight"] = weight
+        frames.append(frame)
     if not frames:
         raise ValueError("Video has no decodable frames")
     if sha256_file(video) != video_hash:
@@ -614,14 +758,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--video", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--mouth-guard", action="store_true")
     args = parser.parse_args()
     if args.video.resolve() == args.output.resolve():
         parser.error("Output must not overwrite the input video")
     warnings: list[str] = []
-    payload = generate_video_lips(
-        args.video, warnings=warnings, mouth_guard=args.mouth_guard,
-    )
+    payload = generate_video_lips(args.video, warnings=warnings)
     write_video_lips(args.output, payload)
     print(json.dumps({
         "schema": payload["schema"],

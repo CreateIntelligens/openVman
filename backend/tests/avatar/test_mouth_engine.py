@@ -256,3 +256,10 @@ def test_optional_mouth_weight_survives_normalization():
         frame["mouthWeight"] = invalid
         with pytest.raises(RenderDataError):
             normalize_render_data(sidecar(**payload), limit=1_000_000)
+
+
+def test_motion_evidence_survives_upload():
+    frames = json.loads(gzip.decompress(sidecar()))["frames"]
+    frames[1]["motionFromPrevious"] = True
+    normalized = normalize_render_data(sidecar(frames=frames), limit=1_000_000)
+    assert json.loads(gzip.decompress(normalized))["frames"] == frames

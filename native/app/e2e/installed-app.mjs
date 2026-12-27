@@ -60,7 +60,12 @@ async function launch() {
 }
 async function quit() {
   await browser.close().catch(() => {});
-  app.kill();
+  // 連網頁的子行程一起關；只關外殼時它們會多活一下，馬上重開就連不進新視窗。
+  try {
+    execFileSync("taskkill", ["/PID", String(app.pid), "/T", "/F"], { stdio: "ignore" });
+  } catch {
+    // 已經結束了。
+  }
   await sleep(2000);
 }
 

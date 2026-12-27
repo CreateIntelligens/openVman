@@ -448,24 +448,237 @@ def test_each_footage_problem_is_named_on_its_own(landmarks, change, said):
     assert said in warning
 
 
-def test_occlusion_closes_early_even_across_loop(landmarks):
+def _mouth_picture():
+    """皮膚上一張有唇縫的嘴，明暗分布跟真的嘴一樣有高有低。"""
+    rgb = np.full((240, 320, 3), [205, 160, 140], dtype=np.uint8)
+    rgb[110:130, 125:195] = [170, 85, 85]
+    rgb[118:122, 130:190] = [70, 30, 30]
+    return rgb
+
+
+def _guarded(landmarks, pictures):
+    return video_lips.mouth_weights([
+        video_lips.mouth_sample(landmarks, picture) for picture in pictures
+    ])
+
+
+@pytest.fixture
+def facing(landmarks):
     landmarks[[1, 234, 454]] = [[160, 90], [60, 90], [260, 90]]
-    rgb = np.full((240, 320, 3), [201, 90, 80], dtype=np.uint8)
-    clear = video_lips.mouth_sample(landmarks, rgb)
-    blocked = video_lips.mouth_sample(landmarks, rgb * 0)
-    assert video_lips.mouth_weights([clear] * 12) == [1] * 12
-    weights = video_lips.mouth_weights([blocked] + [clear] * 30)
-    assert weights[0] == weights[7] == weights[-7] == 0 and weights[15] == 1
+    return landmarks
+
+
+@pytest.mark.parametrize("cover", ["flat", "mesh", "print", "red band"])
+def test_a_covered_mouth_closes_before_it_is_touched(facing, cover):
+    """單色、金屬網、印字的東西，和剛好像嘴唇的紅色橫紋，都不能把嘴畫在上面。"""
+    clear = _mouth_picture()
+    blocked = clear.copy()
+    area = blocked[95:145, 100:220]
+    rows, columns = np.indices(area.shape[:2])
+    area[:] = {
+        "flat": np.full(area.shape, 200),
+        "mesh": np.where(((rows // 3 + columns // 3) % 2)[..., None], 170, 60),
+        "print": np.where((columns // 4 % 3 == 0)[..., None], 40, 235),
+        "red band": np.where((np.abs(rows - 25) < 8)[..., None], [170, 40, 50], [245, 245, 242]),
+    }[cover]
+    # 遮擋跨過循環接縫：最後兩格和開頭兩格。
+    weights = _guarded(facing, [blocked] * 2 + [clear] * 36 + [blocked] * 2)
+    assert weights[0] == weights[8] == weights[-9] == 0
+    assert weights[18] == 1
     assert max(abs(np.diff(weights + weights[:1]))) <= 0.2 + 1e-9
-    landmarks[1, 0] += 100
-    turned = video_lips.mouth_sample(landmarks, rgb)
-    assert video_lips.mouth_weights([turned] * 12) == [0] * 12
 
 
-def test_textured_lighting_change_is_not_a_flat_occluder(landmarks):
-    landmarks[[1, 234, 454]] = [[160, 90], [60, 90], [260, 90]]
-    rgb = np.zeros((240, 320, 3), dtype=np.uint8)
-    rgb[::2] = 100
-    clear = video_lips.mouth_sample(landmarks, rgb)
-    brighter = video_lips.mouth_sample(landmarks, rgb + 60)
-    assert video_lips.mouth_weights([brighter] + [clear] * 30) == [1] * 31
+def test_ordinary_changes_do_not_close_the_mouth(facing):
+    clear = _mouth_picture()
+    brighter = np.clip(clear * 1.2, 0, 255).astype(np.uint8)
+    dimmer = (clear * 0.6).astype(np.uint8)
+    opened = clear.copy()
+    opened[116:128, 135:185] = [60, 20, 20]
+    pictures = [clear] * 20 + [brighter] * 6 + [dimmer] * 6 + [opened] * 6
+    assert _guarded(facing, pictures) == [1] * len(pictures)
+
+
+def test_one_wrongly_tracked_frame_is_not_an_occlusion(facing):
+    clear = _mouth_picture()
+    assert _guarded(facing, [clear * 0 + 90] * 2 + [clear] * 20) == [1] * 22
+
+
+def _turned(degrees):
+    patch = video_lips.mouth_sample(np.zeros((468, 2)) + np.arange(468)[:, None], _mouth_picture())[1]
+    return video_lips.mouth_weights([(angle, patch) for angle in degrees])
+
+
+def test_the_mouth_closes_with_the_turn_and_stays_closed_until_the_head_is_back():
+    assert _turned([0, 20, 39, -39] * 3) == [1] * 12
+    turn = [*range(0, 61, 2), *range(60, -1, -2)] + [0] * 6
+    weights = _turned(turn)
+    assert all(weight == 0 for angle, weight in zip(turn, weights) if angle >= video_lips.CLOSED_YAW)
+    assert weights[0] == weights[-1] == 1
+    # 過了 60 度估出的角度會倒退；還沒真的轉回來，嘴不能又張開。
+    deeper = [*range(0, 61, 2), 55, 48, 42, 36, 36, 42, 48, 55, *range(60, -1, -2)] + [0] * 6
+    closed = _turned(deeper)[30:40]
+    assert closed == [0] * 10
+
+
+def test_ordinary_footage_gets_no_weights(tmp_path, monkeypatch, facing):
+    video = tmp_path / "clip.webm"
+    video.write_bytes(b"synthetic")
+    pictures = [_mouth_picture()] * 12
+    monkeypatch.setitem(sys.modules, "mediapipe", SimpleNamespace())
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda path: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter(pictures))
+    monkeypatch.setattr(video_lips, "_tracked_landmarks", lambda mp, frames, *args: (facing for _ in frames))
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {})
+    assert not any("mouthWeight" in frame for frame in video_lips.generate_video_lips(video)["frames"])
+    pictures[4:8] = [_mouth_picture() * 0 + 90] * 4
+    assert all("mouthWeight" in frame for frame in video_lips.generate_video_lips(video)["frames"])
+
+
+def test_motion_requires_matching_pixels(landmarks):
+    rgb = np.full((240, 320, 3), 180, dtype=np.uint8)
+    rgb[114:126, 130:190] = 40
+    moved = landmarks + [0, 32]
+    shifted = np.roll(rgb, 32, axis=0)
+    matches = video_lips._motion_matches
+    assert matches(rgb, shifted, landmarks, moved)
+    assert matches(shifted, rgb, moved, landmarks)
+    assert not matches(rgb, rgb, moved, landmarks)
+    assert not matches(rgb, rgb, landmarks, moved)
+
+
+def test_short_turn_and_fast_motion_have_times(landmarks):
+    track, measurements = _footage(landmarks)
+    turned, _ = _footage(landmarks, nose=205)
+    track[5:10] = turned[:5]
+    track[15] = track[15] + [10, 0]
+    turn, motion = video_lips.footage_warnings(track, measurements)
+    assert "0.2 秒" in turn and "轉頭" in turn
+    assert "0.6 秒" in motion and "太快" in motion
+    track[6:10] = track[:4]
+    track[15] = track[0]
+    assert video_lips.footage_warnings(track, measurements) == []
+
+
+def test_generated_motion_distinguishes_chin_lock_from_return(
+    tmp_path, monkeypatch, landmarks,
+):
+    video = tmp_path / "clip.webm"
+    video.write_bytes(b"synthetic")
+    rgb = np.full((240, 320, 3), 180, dtype=np.uint8)
+    rgb[114:126, 130:190] = 40
+    images = [rgb] * 18
+    images[8:10] = [np.roll(rgb, 32, axis=0)] * 2
+    shifted = landmarks + [0, 32]
+
+    def track(mp, iterator, *args):
+        for index, _ in enumerate(iterator):
+            yield shifted if index in (0, 1, 8, 9) else landmarks
+
+    monkeypatch.setitem(sys.modules, "mediapipe", SimpleNamespace())
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda path: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter(images))
+    monkeypatch.setattr(video_lips, "_tracked_landmarks", track)
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {})
+    warnings = []
+    frames = video_lips.generate_video_lips(video, warnings=warnings)["frames"]
+    assert [
+        i for i, frame in enumerate(frames) if frame.get("motionFromPrevious")
+    ] == [8, 10]
+    assert any("0.3 秒" in warning for warning in warnings)
+
+
+@pytest.mark.parametrize("single_finds_face", [True, False])
+def test_fast_motion_is_measured_without_the_lagging_tracker(landmarks, single_finds_face):
+    """接續追蹤每格只追上一半的距離；快速移動的那幾格要改用單張偵測。"""
+    height, width = 240, 320
+    truth = [0] * 5 + [40, 40] + [0] * 5
+    images = [np.full((height, width, 3), 180 + step % 7, np.uint8) for step in truth]
+    modes = []
+
+    class Mesh:
+        def __init__(self, **options):
+            self.single = options["static_image_mode"]
+            self.position, self.index = 0.0, 0
+            modes.append(self.single)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def process(self, rgb):
+            if self.single:
+                # 裁切過的畫面：從位址算回左上角，才能回報裁切座標裡的位置。
+                index = next(i for i, image in enumerate(images) if image is current[0])
+                if not single_finds_face:
+                    return SimpleNamespace(multi_face_landmarks=None)
+                points = (landmarks + [0, truth[index]] - crop[0]) / [rgb.shape[1], rgb.shape[0]]
+            else:
+                self.position += (truth[self.index] - self.position) / 2
+                self.index += 1
+                points = (landmarks + [0, self.position]) / [width, height]
+            return SimpleNamespace(multi_face_landmarks=[SimpleNamespace(
+                landmark=[SimpleNamespace(x=x, y=y) for x, y in points],
+            )])
+
+    current, crop = [None], [None]
+
+    def feed():
+        for image in images:
+            current[0] = image
+            yield image
+
+    region = video_lips._square_face_region
+
+    def remembered_region(bounds, *size):
+        found = region(bounds, *size)
+        crop[0] = np.array(found[:2])
+        return found
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(video_lips, "_square_face_region", remembered_region)
+        tracking = {"fullFrameFrames": 0, "roiFrames": 0, "relocations": 0}
+        mp = SimpleNamespace(solutions=SimpleNamespace(
+            face_mesh=SimpleNamespace(FaceMesh=Mesh), face_detection=None,
+        ))
+        tracked = list(video_lips._tracked_landmarks(mp, feed(), width, height, tracking))
+    error = [abs((points - landmarks)[:, 1].mean() - step) for points, step in zip(tracked, truth)]
+    assert modes == [False, True]
+    if single_finds_face:
+        # 剩下的落差都在「兩種偵測本來就有的誤差」以內。
+        mouth = np.linalg.norm(landmarks[291] - landmarks[61])
+        assert max(error) <= video_lips.TRACKER_LAG * mouth
+        assert tracking["redetected"] >= 3
+    else:
+        assert max(error) > 10  # 找不到臉就沿用原本的追蹤，不中止
+        assert "redetected" not in tracking
+
+
+def test_a_still_face_never_starts_the_second_detector(landmarks):
+    modes = []
+
+    class Mesh:
+        def __init__(self, **options):
+            modes.append(options["static_image_mode"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def process(self, rgb):
+            face = SimpleNamespace(landmark=[
+                SimpleNamespace(x=x, y=y) for x, y in landmarks / [320, 240]
+            ])
+            return SimpleNamespace(multi_face_landmarks=[face])
+
+    mp = SimpleNamespace(solutions=SimpleNamespace(
+        face_mesh=SimpleNamespace(FaceMesh=Mesh), face_detection=None,
+    ))
+    tracking = {"fullFrameFrames": 0, "roiFrames": 0, "relocations": 0}
+    frames = iter([np.zeros((240, 320, 3), np.uint8)] * 4)
+    points = list(video_lips._tracked_landmarks(mp, frames, 320, 240, tracking))
+    np.testing.assert_allclose(points, [landmarks] * 4)
+    assert modes == [False]

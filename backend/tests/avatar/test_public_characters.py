@@ -157,7 +157,7 @@ def test_private_character_is_not_public_but_owner_and_grantee_can_read(
         )
         assert response.status_code == 200
         assert response.content == b"private-video"
-        assert response.headers["cache-control"] == "private, no-store"
+        assert response.headers["cache-control"] == "private, no-cache"
 
 
 def test_unregistered_character_is_not_listed_or_publicly_readable(client):

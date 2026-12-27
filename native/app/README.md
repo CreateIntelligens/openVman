@@ -9,9 +9,9 @@
 | Windows | `Vman_*_x64-setup.exe` | 沒有簽章，會跳出「已保護您的電腦」，按「其他資訊 → 仍要執行」 |
 | macOS（Intel 與 Apple 晶片） | `Vman_*_universal.dmg` | 沒有經過 Apple 公證，第一次會被擋。到「系統設定 → 隱私權與安全性」按「仍要打開」 |
 | Android（arm64） | `*arm64*.apk` | 測試版，要允許安裝不明來源的 App。每次打包的測試簽章不同，換新版要先解除安裝，設定與登入會一併清掉 |
-| iPhone | 沒有可安裝的檔案 | 目前只在模擬器打包；裝到真的 iPhone 要有 Apple 開發者帳號 |
+| iPhone | `Vman-iphone-unsigned.ipa` | 沒有簽名，不能直接點開安裝。要接電腦用 Apple ID 簽名，免費帳號七天後過期，步驟見[裝到 iPhone 測試](../../docs/guides/iphone-test-install.md) |
 
-安裝檔在 [GitHub Actions](../../.github/workflows/app.yml) 每次執行的成品裡：`vman-windows-installer`、`vman-macos`、`vman-android`。
+安裝檔在 [GitHub Actions](../../.github/workflows/app.yml) 每次執行的成品裡：`vman-windows-installer`、`vman-macos`、`vman-android`、`vman-iphone-unsigned`。
 
 ## 使用
 
@@ -62,7 +62,7 @@ GitHub Actions 在 `main` 以外的分支打包並操作打包好的 App：
 | Windows | 安裝後用 `e2e/installed-app.mjs` 操作，再解除安裝 |
 | macOS | 從磁碟映像安裝，檢查簽章與麥克風權限說明，再用 `e2e/apple.mjs` 操作 |
 | Android | 在模擬器上用 `e2e/android.mjs` 操作 |
-| iPhone | 裝進模擬器，用 `e2e/apple.mjs` 操作 |
+| iPhone | 裝進模擬器，用 `e2e/apple.mjs` 操作；實機用的安裝檔只檢查內容，沒有執行 |
 
 自己打包 Windows 版，先裝 Rust 與 Visual Studio Build Tools，再到本目錄執行 `npx @tauri-apps/cli@2.13.1 build`。其他平台的步驟看 workflow。
 

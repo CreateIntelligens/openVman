@@ -1,4 +1,4 @@
-import { coverFrameMarker, createMarkerReader, frameOnScreen } from "./frame-sync.mjs";
+import { coverFrameMarker, createMarkerReader, drawnTime, frameOnScreen } from "./frame-sync.mjs";
 import { CharacterBinding, MouthDynamics, decodeMouthPose } from "./character-adapter.mjs";
 import { SurfaceRenderer } from "./renderer.mjs";
 import { DEFAULT_TUNING, resolveTuning } from "./tuning.mjs";
@@ -62,9 +62,15 @@ export class FramePlayer {
     ctx.globalAlpha = 1;
     if (fresh) {
       ctx.globalCompositeOperation = "copy";
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       // After a seek the last reported time may still be the old frame's; the marker is not.
-      this.videoFrame = frameOnScreen(video, force ? undefined : this.mediaTime, this.readMarker);
+      const reported = force ? undefined : this.mediaTime;
+      const paint = () => ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      // 從回呼到畫完之間，影片可能已經換到下一格；畫的前後各看一次，換了就重畫，畫面與嘴型才是同一格。
+      const before = drawnTime(video, reported);
+      paint();
+      const time = drawnTime(video, reported);
+      if (time !== before) paint();
+      this.videoFrame = frameOnScreen(video, time ?? reported, this.readMarker);
       coverFrameMarker(ctx, video, canvas.width, canvas.height);
       this.lastPresented = presented;
     }

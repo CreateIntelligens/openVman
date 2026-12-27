@@ -131,6 +131,8 @@ def _validate_video_geometry(payload: dict) -> dict:
             if not 0 <= weight <= 1:
                 raise RenderDataError(ERROR_MESSAGE)
             clean["mouthWeight"] = weight
+        if frame.get("motionFromPrevious") is True:
+            clean["motionFromPrevious"] = True
         clean_frames.append(clean)
     result = {
         "schema": "openvman.render.v2",
