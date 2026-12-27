@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
   CharacterBinding, LATENT_REST, MouthDynamics, createDentalProfile,
-  decodeMouthPose, loadCharacter, 
+  decodeMouthPose, loadCharacter,
 } from '../character-adapter.mjs';
 import { prepareTrack, repairTrackingJumps, smoothTracking } from '../lip-track.mjs';
 
