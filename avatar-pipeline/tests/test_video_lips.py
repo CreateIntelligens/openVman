@@ -498,6 +498,14 @@ def test_ordinary_changes_do_not_close_the_mouth(facing):
     assert _guarded(facing, pictures) == [1] * len(pictures)
 
 
+@pytest.mark.parametrize("contrast", [0.25, 0.1, 0.02])
+def test_dark_or_flat_footage_keeps_its_mouth(facing, contrast):
+    """對比很低的影片，每格都跟平常一樣，不能整段被當成擋住。"""
+    noise = np.random.default_rng(1).normal(0, 1, (24, 240, 320, 1))
+    pictures = np.clip(60 + (_mouth_picture() - 150.0) * contrast + noise, 0, 255).astype(np.uint8)
+    assert _guarded(facing, pictures) == [1] * 24
+
+
 def test_one_wrongly_tracked_frame_is_not_an_occlusion(facing):
     clear = _mouth_picture()
     assert _guarded(facing, [clear * 0 + 90] * 2 + [clear] * 20) == [1] * 22

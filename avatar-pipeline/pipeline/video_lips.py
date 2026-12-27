@@ -606,10 +606,12 @@ def mouth_sample(points, rgb):
     return yaw, patch
 
 
-# 嘴部明暗分布跟這個人平常的相似度（1 是一模一樣）。說話時最低約 0.42，手、麥克風、布擋住時多半在 0.3 以下。
-BLOCKED_LIKENESS = 0.33
+# 嘴部明暗分布跟這個人平常的相似度（1 是一模一樣）。43 支正常影片連續三格最低 0.5，手、麥克風、布擋住時多半在 0.3 以下。
+BLOCKED_LIKENESS = 0.4
 # 嘴角外側皮膚的色調跟平常差多少。只看色調不看亮度；補上明暗分布剛好像嘴唇的東西，例如有紅色橫紋的杯子。
 BLOCKED_TINT = 0.1
+# 嘴部平常的明暗差（標準差）至少要這麼多，比相似度才有意義。
+READABLE_CONTRAST = 3
 # 追蹤器鎖錯只有一兩格，真的被擋住不會這麼短。
 BLOCKED_FRAMES = 3
 
@@ -622,7 +624,8 @@ def _blocked(patches):
 
     def standard(values):
         values = values - values.mean(axis=-1, keepdims=True)
-        return values / (values.std(axis=-1, keepdims=True) + 4)
+        # 下限只防除以零：暗或對比低的影片，跟平常一樣時相似度仍要是 1。
+        return values / np.maximum(values.std(axis=-1, keepdims=True), 1)
 
     def tint(values):
         # 取樣是 9 列 23 欄，左右各三欄在嘴角外側。
@@ -630,6 +633,8 @@ def _blocked(patches):
         return beside / (beside.sum(axis=-1, keepdims=True) + 30)
 
     unlike = (standard(grey) * standard(usual)).mean(axis=1) < BLOCKED_LIKENESS
+    # 平常就看不出嘴的明暗，相似度只剩雜訊，改由膚色判斷。
+    unlike &= usual.std() >= READABLE_CONTRAST
     unlike |= np.abs(tint(patches) - tint(typical)).sum(axis=-1).mean(axis=(1, 2)) > BLOCKED_TINT
     # 每一格都看包含它的連續三格是不是全中；影片會循環，頭尾相連。
     runs = [np.all([np.roll(unlike, -start - k) for k in range(BLOCKED_FRAMES)], axis=0)

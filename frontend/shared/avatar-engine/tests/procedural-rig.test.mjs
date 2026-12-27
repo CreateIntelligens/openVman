@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
   CharacterBinding, LATENT_REST, MouthDynamics, createDentalProfile,
-  decodeMouthPose, loadCharacter, repairTrackingJumps, smoothTracking,
+  decodeMouthPose, loadCharacter, 
 } from '../character-adapter.mjs';
+import { prepareTrack, repairTrackingJumps, smoothTracking } from '../lip-track.mjs';
 
 const loop = (rx, ry) => Array.from({ length: 20 }, (_, i) => {
   const angle = i * Math.PI / 10;
@@ -993,4 +994,14 @@ test('影格時間一律是 0 的瀏覽器，嘴型仍跟著影片走', async t 
   player.mediaTime = 17 / 25;
   player.draw(false);
   assert.equal(player.videoFrame, 17);
+});
+
+test('修跳點借了鄰格的形狀，收嘴的權重仍是影片當格的', () => {
+  const clip = Array.from({ length: 16 }, () => ({ ...frame(), region: [100, 200, 280, 380] }));
+  Object.assign(clip[0], { region: [100, 300, 280, 480], mouthWeight: 0.4 });
+  clip[1].mouthWeight = 1;
+  const track = prepareTrack(clip);
+  assert.equal(track[0].region[1], 200, '第一格的位置借自後面');
+  assert.equal(track[0].mouthWeight, 0.4);
+  assert.ok(!('mouthWeight' in track[2]), '沒有權重的格不會多出權重');
 });
