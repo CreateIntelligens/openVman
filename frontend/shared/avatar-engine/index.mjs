@@ -1,5 +1,6 @@
 import { FramePlayer } from "./frame-player.mjs";
-import { loadCharacter, repairTrackingJumps, smoothTracking, validateLipFrame } from "./character-adapter.mjs";
+import { loadCharacter, validateLipFrame } from "./character-adapter.mjs";
+import { prepareTrack } from "./lip-track.mjs";
 import { MOUTH_TUNING, resolveTuning } from "./tuning.mjs";
 import { StreamingPlaybackController } from "./inference/streaming-playback.mjs";
 
@@ -280,7 +281,7 @@ export class AvatarEngine {
   applyCharacterData(data) {
     if (this.disposed) throw new Error("人物引擎已關閉");
     this.player?.dispose({ keepVideo: true });
-    const character = { ...this.rig, frames: smoothTracking(repairTrackingJumps(data.frames)) };
+    const character = { ...this.rig, frames: prepareTrack(data.frames) };
     [this.canvas.width, this.canvas.height] = data.frameSize;
     this.player = new FramePlayer(this.canvas, this.video, character, this.tuning);
     this.player.videoSource = this.options.videoSource;

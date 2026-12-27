@@ -1,7 +1,7 @@
 export interface RenderData {
   schema: 'openvman.render.v2'; frameRate: 25; frameSize: [number, number];
   geometrySource: 'mediapipe-video';
-  frames: {region: [number, number, number, number]; outer: number[]; inner: number[]}[];
+  frames: {region: [number, number, number, number]; outer: number[]; inner: number[]; mouthWeight?: number}[];
 }
 export interface EngineOptions {
   canvas: HTMLCanvasElement;

@@ -448,6 +448,114 @@ def test_each_footage_problem_is_named_on_its_own(landmarks, change, said):
     assert said in warning
 
 
+def _mouth_picture():
+    """皮膚上一張有唇縫的嘴，明暗分布跟真的嘴一樣有高有低。"""
+    rgb = np.full((240, 320, 3), [205, 160, 140], dtype=np.uint8)
+    rgb[110:130, 125:195] = [170, 85, 85]
+    rgb[118:122, 130:190] = [70, 30, 30]
+    return rgb
+
+
+def _guarded(landmarks, pictures):
+    return video_lips.mouth_weights([
+        video_lips.mouth_sample(landmarks, picture) for picture in pictures
+    ])
+
+
+@pytest.fixture
+def facing(landmarks):
+    landmarks[[1, 234, 454]] = [[160, 90], [60, 90], [260, 90]]
+    return landmarks
+
+
+@pytest.mark.parametrize("cover", ["flat", "mesh", "print", "red band"])
+def test_a_covered_mouth_closes_before_it_is_touched(facing, cover):
+    """單色、金屬網、印字的東西，和剛好像嘴唇的紅色橫紋，都不能把嘴畫在上面。"""
+    clear = _mouth_picture()
+    blocked = clear.copy()
+    area = blocked[95:145, 100:220]
+    rows, columns = np.indices(area.shape[:2])
+    area[:] = {
+        "flat": np.full(area.shape, 200),
+        "mesh": np.where(((rows // 3 + columns // 3) % 2)[..., None], 170, 60),
+        "print": np.where((columns // 4 % 3 == 0)[..., None], 40, 235),
+        "red band": np.where((np.abs(rows - 25) < 8)[..., None], [170, 40, 50], [245, 245, 242]),
+    }[cover]
+    # 遮擋跨過循環接縫：最後兩格和開頭兩格。
+    weights = _guarded(facing, [blocked] * 2 + [clear] * 36 + [blocked] * 2)
+    assert weights[0] == weights[8] == weights[-9] == 0
+    assert weights[18] == 1
+    assert max(abs(np.diff(weights + weights[:1]))) <= 0.2 + 1e-9
+
+
+def test_ordinary_changes_do_not_close_the_mouth(facing):
+    clear = _mouth_picture()
+    brighter = np.clip(clear * 1.2, 0, 255).astype(np.uint8)
+    dimmer = (clear * 0.6).astype(np.uint8)
+    opened = clear.copy()
+    opened[116:128, 135:185] = [60, 20, 20]
+    pictures = [clear] * 20 + [brighter] * 6 + [dimmer] * 6 + [opened] * 6
+    assert _guarded(facing, pictures) == [1] * len(pictures)
+
+
+@pytest.mark.parametrize("contrast", [0.25, 0.1, 0.02])
+def test_dark_or_flat_footage_keeps_its_mouth(facing, contrast):
+    """對比很低的影片，每格都跟平常一樣，不能整段被當成擋住。"""
+    noise = np.random.default_rng(1).normal(0, 1, (24, 240, 320, 1))
+    pictures = np.clip(60 + (_mouth_picture() - 150.0) * contrast + noise, 0, 255).astype(np.uint8)
+    assert _guarded(facing, pictures) == [1] * 24
+
+
+def test_a_drop_in_exposure_is_not_an_occlusion(facing):
+    clear = _mouth_picture()
+    darker = (clear * 0.35).astype(np.uint8)
+    assert _guarded(facing, [clear] * 20 + [darker] * 8) == [1] * 28
+
+
+def test_a_clip_mostly_in_profile_speaks_again_when_facing_forward(facing):
+    front = video_lips.mouth_sample(facing, _mouth_picture())[1]
+    side = np.random.default_rng(2).integers(0, 255, front.shape, dtype=np.uint8)
+    weights = video_lips.mouth_weights([(0, front)] * 30 + [(55, side)] * 60)
+    assert weights[15] == 1
+    assert weights[60] == 0
+
+
+def test_one_wrongly_tracked_frame_is_not_an_occlusion(facing):
+    clear = _mouth_picture()
+    assert _guarded(facing, [clear * 0 + 90] * 2 + [clear] * 20) == [1] * 22
+
+
+def _turned(degrees):
+    patch = video_lips.mouth_sample(np.zeros((468, 2)) + np.arange(468)[:, None], _mouth_picture())[1]
+    return video_lips.mouth_weights([(angle, patch) for angle in degrees])
+
+
+def test_the_mouth_closes_with_the_turn_and_stays_closed_until_the_head_is_back():
+    assert _turned([0, 20, 39, -39] * 3) == [1] * 12
+    turn = [*range(0, 61, 2), *range(60, -1, -2)] + [0] * 6
+    weights = _turned(turn)
+    assert all(weight == 0 for angle, weight in zip(turn, weights) if angle >= video_lips.CLOSED_YAW)
+    assert weights[0] == weights[-1] == 1
+    # 過了 60 度估出的角度會倒退；還沒真的轉回來，嘴不能又張開。
+    deeper = [*range(0, 61, 2), 55, 48, 42, 36, 36, 42, 48, 55, *range(60, -1, -2)] + [0] * 6
+    closed = _turned(deeper)[30:40]
+    assert closed == [0] * 10
+
+
+def test_ordinary_footage_gets_no_weights(tmp_path, monkeypatch, facing):
+    video = tmp_path / "clip.webm"
+    video.write_bytes(b"synthetic")
+    pictures = [_mouth_picture()] * 12
+    monkeypatch.setitem(sys.modules, "mediapipe", SimpleNamespace())
+    monkeypatch.setattr(video_lips, "_video_dimensions", lambda path: (320, 240))
+    monkeypatch.setattr(video_lips, "_rgb_frames", lambda *args: iter(pictures))
+    monkeypatch.setattr(video_lips, "_tracked_landmarks", lambda mp, frames, *args: (facing for _ in frames))
+    monkeypatch.setattr(video_lips, "_detector_provenance", lambda mp: {})
+    assert not any("mouthWeight" in frame for frame in video_lips.generate_video_lips(video)["frames"])
+    pictures[4:8] = [_mouth_picture() * 0 + 90] * 4
+    assert all("mouthWeight" in frame for frame in video_lips.generate_video_lips(video)["frames"])
+
+
 def test_motion_requires_matching_pixels(landmarks):
     rgb = np.full((240, 320, 3), 180, dtype=np.uint8)
     rgb[114:126, 130:190] = 40

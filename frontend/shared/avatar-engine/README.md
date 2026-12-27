@@ -6,6 +6,8 @@
 
 `openvman.render.v2` 包含 frameRate=25、frameSize、geometrySource=`mediapipe-video`，每幀為 `region`（原影片裁切框xyxy，必須是正方形）、`outer`／`inner`（各20點、40個180單位局部xy）。產製端直接從人物影片以MediaPipe追蹤，不讀原模板、姿態、密集參考或rig。瀏覽器依量測的嘴唇環建立程序網格，解剖位移、牙冠輪廓、口腔著色與融合範圍均由本專案程式產生，沒有抽出的二進位資產下載。載入時會用穩定的量測修補一到三格的孤立跳點，例如追蹤器剛開始鎖在下巴。若跳入、跳出或途中有一格帶 `motionFromPrevious: true`，代表[產製時](../../../avatar-pipeline/README.md)比對過相鄰畫面，整段保留。舊資料仍照原規則修補，短暫快速往返可能被誤修，需要重新產生資料才能區分。舊引擎會忽略新欄位。這個引擎只讀v2；沒有 `render_data.json.gz` 的人物不能切到實驗，照常由原版 runtime 播放（後台的「嘴型」選單會停用）。
 
+單格可帶選用的 `mouthWeight`（0～1，沒有就是 1），由[產生嘴型資料的工具](../../../avatar-pipeline/README.md)在側臉或嘴被擋住時寫入，已經平順過。播放器在語音動態平滑之後，依當格權重縮小嘴的開合與牙齒，0 就直接用影片畫素，不把兩張圖疊在一起。跳點修復只借鄰格的形狀，不借權重。
+
 `loadGnmCharacter(base)` 改顯示[照片人物（gnm）](gnm/README.md)：聲音、worker 與嘴型模型是同一份，只換畫面，所以在兩種人物之間切換不必再點一次畫面。照片人物沒有影片，這時 `visibleVideo` 是 `null`，頁面不能等影片播放；`suspend()` 停止說話與繪圖，直到成功載入下一個人物；載入失敗時仍保持停止。
 
 ## 嘴型控制
