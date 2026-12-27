@@ -616,10 +616,13 @@ READABLE_CONTRAST = 3
 BLOCKED_FRAMES = 3
 
 
-def _blocked(patches):
+def _blocked(patches, facing):
     """哪些格的嘴被擋住。主要比明暗分布而不是顏色：光線變了嘴的結構還在，被擋住就不在了，手跟臉同色也一樣。"""
+    # 平常的樣子只看臉朝前的格子，側臉佔多數的影片轉回正面時才不會被當成擋住。
+    if facing.sum() < BLOCKED_FRAMES:
+        return np.zeros(len(patches), dtype=bool)
     patches = patches.astype(float)
-    typical = np.median(patches, axis=0)
+    typical = np.median(patches[facing], axis=0)
     grey, usual = patches.mean(axis=2), typical.mean(axis=1)
 
     def standard(values):
@@ -630,7 +633,8 @@ def _blocked(patches):
     def tint(values):
         # 取樣是 9 列 23 欄，左右各三欄在嘴角外側。
         beside = values.reshape(*values.shape[:-2], 9, 23, 3)[..., [0, 1, 2, 20, 21, 22], :]
-        return beside / (beside.sum(axis=-1, keepdims=True) + 30)
+        # 太暗的點看不出色調，分母的下限讓它接近 0；其餘只看比例，變暗不算換了顏色。
+        return beside / np.maximum(beside.sum(axis=-1, keepdims=True), 60)
 
     unlike = (standard(grey) * standard(usual)).mean(axis=1) < BLOCKED_LIKENESS
     # 平常就看不出嘴的明暗，相似度只剩雜訊，改由膚色判斷。
@@ -649,7 +653,7 @@ def mouth_weights(samples):
     yaw, patches = zip(*samples)
     weights = np.clip((CLOSED_YAW - np.abs(yaw)) / (CLOSED_YAW - CLOSING_YAW), 0, 1)
     weights[_still_turned(yaw)] = 0
-    blocked = _blocked(np.asarray(patches))
+    blocked = _blocked(np.asarray(patches), np.abs(yaw) < CLOSING_YAW)
     # 物件邊緣會先碰到嘴角，前後多停幾格。
     for offset in range(-7, 8):
         weights[np.roll(blocked, offset)] = 0

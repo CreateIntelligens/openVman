@@ -506,6 +506,20 @@ def test_dark_or_flat_footage_keeps_its_mouth(facing, contrast):
     assert _guarded(facing, pictures) == [1] * 24
 
 
+def test_a_drop_in_exposure_is_not_an_occlusion(facing):
+    clear = _mouth_picture()
+    darker = (clear * 0.35).astype(np.uint8)
+    assert _guarded(facing, [clear] * 20 + [darker] * 8) == [1] * 28
+
+
+def test_a_clip_mostly_in_profile_speaks_again_when_facing_forward(facing):
+    front = video_lips.mouth_sample(facing, _mouth_picture())[1]
+    side = np.random.default_rng(2).integers(0, 255, front.shape, dtype=np.uint8)
+    weights = video_lips.mouth_weights([(0, front)] * 30 + [(55, side)] * 60)
+    assert weights[15] == 1
+    assert weights[60] == 0
+
+
 def test_one_wrongly_tracked_frame_is_not_an_occlusion(facing):
     clear = _mouth_picture()
     assert _guarded(facing, [clear * 0 + 90] * 2 + [clear] * 20) == [1] * 22
