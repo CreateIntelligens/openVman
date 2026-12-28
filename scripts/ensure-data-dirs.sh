@@ -33,6 +33,8 @@ DATA_DIRS=(
   "backend/data"
   "backend/logs"
   "data"
+  "data/avatar-jobs"
+  "data/avatar-jobs/gnm"
   "data/gnm-models"
 )
 

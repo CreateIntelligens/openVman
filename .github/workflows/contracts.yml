@@ -27,7 +27,10 @@ on:
       - "tests/test_sdk_docker_inputs.py"
       - "tests/test_document_privacy.py"
       - "tests/test_shared_embedding_compose.py"
+      - "tests/test_gnm_pipeline_compose.py"
+      - "scripts/ensure-data-dirs.sh"
       - "docker-compose.yml"
+      - "docker-compose.dev.yml"
       - "docker-compose.shared-embedding.yml"
       - "contracts/**"
       - "brain/api/protocol/**"
@@ -93,6 +96,9 @@ jobs:
 
       - name: Check the dev stack can share production's embedding
         run: python3 -m pytest tests/test_shared_embedding_compose.py -q
+
+      - name: Check the gnm worker sees only its own folders
+        run: python3 -m pytest tests/test_gnm_pipeline_compose.py -q
 
       - name: Check entrypoint boundaries and owned source sizes
         run: python3 -m pytest tests/test_entry_boundaries.py -q

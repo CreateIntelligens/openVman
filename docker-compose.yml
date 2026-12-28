@@ -350,9 +350,19 @@ services:
     cpus: 8
     tmpfs:
       - /tmp:size=1g
+    # 這個服務會解析上傳的照片，只給它工作資料夾與模型：data/ 裡還有帳號資料庫。
+    # 資料夾不存在就停下，不讓 Docker 用 root 建出沒人寫得進去的。
     volumes:
-      - ./data:/data
-      - "${GNM_MODELS_DIR:-./data/gnm-models}:/models"
+      - type: bind
+        source: ./data/avatar-jobs/gnm
+        target: /data/avatar-jobs/gnm
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${GNM_MODELS_DIR:-./data/gnm-models}"
+        target: /models
+        bind:
+          create_host_path: false
     environment:
       - TZ=Asia/Taipei
       - REDIS_URL=redis://redis:6379

@@ -19,7 +19,7 @@ docker run --rm --network none --memory 12g --memory-swap 12g --cpus 8 --tmpfs /
 
 ## 給後台用的 worker
 
-`docker compose --profile gnm up -d gnm-pipeline` 啟動。第一次會下載 3.6 GB 模型到 `GNM_MODELS_DIR`（預設 `./data/gnm-models`），下載完才開始接工作；之後每次啟動會核對雜湊。沒有啟動時，後台送出會直接回「gnm 產製服務沒有啟動」，不會排進去等。
+先執行 `./scripts/ensure-data-dirs.sh` 建好資料夾，再用 `docker compose --profile gnm up -d gnm-pipeline` 啟動。它只看得到 `data/avatar-jobs/gnm`（照片與結果）和模型資料夾，結果由 backend 收進人物資料夾；資料夾不存在時會直接停下，不會由 Docker 用 root 建立。第一次會下載 3.6 GB 模型到 `GNM_MODELS_DIR`（預設 `./data/gnm-models`），下載完才開始接工作；之後每次啟動會核對雜湊。沒有啟動時，後台送出會直接回「gnm 產製服務沒有啟動」，不會排進去等。
 
 - 從 `vman:gnm-pipeline` 佇列一次做一件，和原版的轉檔佇列分開。進度寫進 backend 建立的工作紀錄。
 - 開始前主機可用記憶體不到 `GNM_START_AVAILABLE_GB`（25）就每 2 分鐘再看一次，最多等 6 小時；執行中連續低於 `GNM_STOP_AVAILABLE_GB`（14）就停掉這一件，可以重跑。
