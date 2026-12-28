@@ -24,7 +24,7 @@ openVman 採用三層（邏輯上為四層）解耦架構，將「低延遲的�
 
 #### 2.4 外部感官層 (Gateway / External Sensory Layer)
 * **角色**：外部連結器。
-* **職責**：文件預處理 (pdf-inspector fast path / Docling 主轉換 / AnyDoc fallback / Markdown canonicalization)、視覺分析插件、非同步腳本執行。
+* **職責**：文件預處理 (pdf-inspector fast path / Gemini 讀掃描頁 / Docling 主轉換 / AnyDoc fallback / Markdown canonicalization)、視覺分析插件、非同步腳本執行。
 * **路徑**：`backend/app/gateway/`
 * **執行角色**：不是獨立的 image。知識文件上傳在 `backend` 程序內同步轉檔；媒體上傳（`/api/v1/uploads`）放進 `redis` 佇列，由 `gateway-worker`（同一個 backend image，跑 `arq app.gateway.worker.WorkerSettings`）處理。
 
@@ -47,7 +47,7 @@ openVman 採用三層（邏輯上為四層）解耦架構，將「低延遲的�
 | LLM（`LLM_PROVIDER`：Gemini、OpenAI、Azure、Claude、Groq、vLLM） | Brain | 對話推理；Gemini Live 也用於即時語音 |
 | Clef、Jev（Decisions API） | Brain | 每輪決策與個資掃描 |
 | TTS（IndexTTS、VoxCPM、CosyVoice、Gemini TTS、Edge TTS） | Backend | 語音合成；IndexTTS 等跑在外部 GPU 節點。壓測時最先成為瓶頸的就是外部 TTS |
-| ASR（R2T2、Breeze、SenseVoice、OpenAI、Gemini Live） | Backend | 語音辨識 |
+| ASR（R2T2、Breeze、OpenAI、Gemini Live） | Backend | 語音辨識 |
 | 2MD（URL 轉 Markdown） | Brain | 網頁工具 |
 
 ---
@@ -86,7 +86,7 @@ graph TD
     subgraph External["外部服務"]
         LLM[LLM：Gemini、OpenAI、Azure、Claude、Groq、vLLM<br/>決策：Clef、Jev]
         TTS[TTS：IndexTTS、VoxCPM、CosyVoice、Gemini TTS、Edge TTS]
-        ASR[ASR：R2T2、Breeze、SenseVoice、OpenAI、Gemini Live]
+        ASR[ASR：R2T2、Breeze、OpenAI、Gemini Live]
     end
 
     Api --> LLM
@@ -124,7 +124,7 @@ graph TD
 
 1. **文字對話流**：前台辨識語音（`POST /api/v1/asr/transcribe` 或 `WS /api/v1/asr/stream`）→ Backend `/api/v1/chat/stream` 轉給 `api-chat`，逐句 SSE 回傳 → 前台收到 `done` 後以整段回覆呼叫 `/api/v1/tts/stream`（或 `/v1/audio/speech`）→ 播放並把 PCM 交給 WASM runtime 對嘴。
 2. **即時語音流**：前台 `WS /api/v1/ws/{client_id}` → Backend `BrainLiveRelay` 開內部 WebSocket 到 `api-chat` 的 `/brain/internal/live/{relay_session_id}`，由 Brain 的 Gemini Live session 處理。
-3. **知識庫流**：Admin 上傳檔案 → Backend 的 Gateway 路由在程序內轉成 Markdown（.md/.txt/.csv 直通；PDF 先試 pdf-inspector fast path，其餘 PDF／Office 走 Docling，失敗時回退 AnyDoc）→ `POST /brain/knowledge/upload` 給 `api`，寫入工作區並在背景重新索引。原始檔走 `/api/v1/knowledge/raw/upload` 轉到 Brain 的 `/brain/knowledge/raw/upload`。
+3. **知識庫流**：Admin 上傳檔案 → Backend 的 Gateway 路由在程序內轉成 Markdown（.md/.txt/.csv 直通；PDF 先試 pdf-inspector fast path，掃描頁由 Gemini 讀，其餘 PDF／Office 走 Docling，失敗時回退 AnyDoc）→ `POST /brain/knowledge/upload` 給 `api`，寫入工作區並在背景重新索引。原始檔走 `/api/v1/knowledge/raw/upload` 轉到 Brain 的 `/brain/knowledge/raw/upload`。
 4. **媒體流**：`POST /api/v1/uploads` → 任務進 `redis` → `gateway-worker` 處理後經 Backend 的 `/api/v1/internal/enrich` 轉給 `api-chat`，注入該 session 的 context。
 
 ### 6. 後續擴充

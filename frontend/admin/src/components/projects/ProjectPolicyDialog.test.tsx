@@ -148,7 +148,7 @@ describe("ProjectPolicyDialog", () => {
     api.fetchProjectPolicy.mockResolvedValue({
       ...UNRESTRICTED,
       tts_engine_order: ["cosyvoice", "voxcpm", "gemini-tts"],
-      asr_engine_order: ["r2t2-dev", "sensevoice", "openai"],
+      asr_engine_order: ["r2t2-dev", "r2t2", "openai"],
     });
     renderDialog();
 
@@ -157,7 +157,7 @@ describe("ProjectPolicyDialog", () => {
     expect(within(tts).getAllByRole("listitem").map((row) => row.firstChild?.textContent))
       .toEqual(["1. CosyVoice", "2. VoxCPM", "3. Gemini TTS"]);
     expect(within(asr).getAllByRole("listitem").map((row) => row.firstChild?.textContent))
-      .toEqual(["1. R2T2 dev", "2. SenseVoice", "3. OpenAI"]);
+      .toEqual(["1. R2T2 dev", "2. R2T2", "3. OpenAI"]);
     expect(screen.getByText("沒指定引擎與聲音時照這個順序試；空白用部署順序")).toBeTruthy();
     expect(screen.getByText("指定引擎之後的備援順序；空白用部署順序")).toBeTruthy();
   });
@@ -216,7 +216,7 @@ describe("ProjectPolicyDialog", () => {
     ]);
     expect(Array.from(asr.options).map((option) => [option.value, option.textContent])).toEqual([
       ["", "選擇要新增的引擎…"],
-      ["breeze", "Breeze"], ["r2t2", "R2T2"], ["r2t2-dev", "R2T2 dev"], ["sensevoice", "SenseVoice"], ["openai", "OpenAI"],
+      ["breeze", "Breeze"], ["r2t2", "R2T2"], ["r2t2-dev", "R2T2 dev"], ["openai", "OpenAI"],
       ["gemini-live-batch", "Gemini 整段辨識"],
     ]);
     fireEvent.change(tts, { target: { value: "indextts" } });

@@ -3,12 +3,12 @@
 
 本文提供給協助處理環境與驗證的同事，說明如何在 openVman 專案中驗證知識庫文件 ingestion 流程是否正常。
 
-> 實作現況：目前不是透過獨立 `docling-serve` 容器轉檔。Backend container 內直接安裝 `pdf-inspector`、`docling` 與 Rust-backed `firecrawl-anydoc`。PDF 會先嘗試 `pdf-inspector` fast path；只有 text-based、高信心、Markdown 非空、無 OCR 頁與 encoding issue 時才採用。其餘 PDF / Office 文件會走 in-process Docling，失敗時依設定 fallback 到 AnyDoc。
+> 實作現況：目前不是透過獨立 `docling-serve` 容器轉檔。Backend container 內直接安裝 `pdf-inspector`、`docling` 與 Rust-backed `firecrawl-anydoc`。PDF 會先嘗試 `pdf-inspector` fast path；只有 text-based、高信心、Markdown 非空、無 OCR 頁與 encoding issue 時才採用。有掃描頁的 PDF 由 Gemini 逐頁看圖抄成 Markdown，其餘 PDF / Office 文件走 in-process Docling，失敗時依設定 fallback 到 AnyDoc。映像檔不含 OCR 引擎。
 
 | 入口或階段 | 目前行為 |
 |---|---|
 | 知識上傳 `.md` / `.txt` / `.csv` | 直接轉發，不經 parser |
-| 知識上傳 PDF | pdf-inspector 安全 fast path → Docling → AnyDoc fallback |
+| 知識上傳 PDF | pdf-inspector 安全 fast path → 有掃描頁就由 Gemini 讀那幾頁 → Docling → AnyDoc fallback |
 | 知識上傳 DOCX / PPTX / XLSX | Docling → AnyDoc fallback |
 | `/api/v1/documents/convert` 的 `.md` / `.markdown` / `.txt` | UTF-8 直接讀取 |
 | `/api/v1/documents/convert` 其他格式 | AnyDoc 直接轉 Markdown |
@@ -21,6 +21,7 @@
 office/pdf source
   -> workspace/raw/
   -> PDF fast path: pdf-inspector when safe
+  -> PDF with scanned pages: Gemini reads those pages
   -> Backend in-process Docling convert
   -> fallback: AnyDoc convert
   -> workspace/knowledge/*.md
@@ -222,6 +223,9 @@ docker compose logs --tail=200 backend
 - `pdf_inspector_ok`
 - `pdf_inspector_fallback`
 - `pdf_inspector_failed`
+- `scanned_pdf_read`（掃描頁讀完，附頁數與秒數）
+- `page_reader_short_answer`（某頁內容太短，重讀一次）
+- `scanned_pdf_failed`（有頁讀不出來，整份失敗，訊息會寫第幾頁）
 - `docling_ingest_failed`
 - `fallback=anydoc`
 - `document_ingest_failed`
@@ -231,7 +235,7 @@ docker compose logs --tail=200 backend
 - `pdf_repair_rebuilt_caveat` (Ghostscript fallback 重建警告)
 - `pdf_repair_failed_all_backends` (所有修復手段皆失敗)
 
-若有 `pdf_inspector_fallback`，表示 PDF fast path 沒被採用，系統會繼續走 Docling。若有 `fallback=anydoc`，表示 Docling 沒成功，但系統可能已退回 AnyDoc。修復層的紀錄會於轉換失敗時自動觸發。
+若有 `pdf_inspector_fallback`，表示 PDF fast path 沒被採用，有掃描頁就由 Gemini 讀，否則走 Docling。若有 `fallback=anydoc`，表示 Docling 沒成功，但系統可能已退回 AnyDoc。修復層的紀錄會於轉換失敗時自動觸發。
 
 #### 7.3 raw 有保存，但 knowledge 沒有 `.md`
 
@@ -272,13 +276,29 @@ DOCLING_FALLBACK_TO_ANYDOC=true
 DOCUMENT_MAX_UPLOAD_BYTES=104857600
 PDF_REPAIR_ENABLED=true
 PDF_REPAIR_TIMEOUT_MS=120000
+DOCUMENT_READER_MODEL=gemini-3.5-flash-lite
+DOCUMENT_READER_TIMEOUT_SECONDS=60
+DOCUMENT_READER_CONCURRENCY=8
+DOCUMENT_READER_TOTAL_SECONDS=200
+DOCUMENT_READER_MAX_PAGES=100
 ```
 
 調整建議：
 
 - 若發現文字型 PDF 轉出品質不穩，可提高 `PDF_INSPECTOR_MIN_CONFIDENCE` 或暫時將 `PDF_INSPECTOR_ENABLED=false`。
-- 掃描 PDF、混合型 PDF、encoding 有問題的 PDF 會自動回 Docling，不需要人工切換。
+- 掃描 PDF 與混合型 PDF 的掃描頁自動交給 Gemini，有文字的頁照用原檔文字；encoding 有問題的 PDF 走 Docling。不需要人工切換。
+- 掃描頁很多時每頁都是一次付費呼叫；`DOCUMENT_READER_MAX_PAGES` 限制一份最多幾頁，超過會請使用者分份上傳。
 - 若需停用 PDF 結構自動修復機制，可將 `PDF_REPAIR_ENABLED` 設為 `false`。
+
+### 掃描頁與圖片的讀法
+
+`backend/app/gateway/page_reader.py` 把圖縮到最長邊 3200 像素、用高解析度送 Gemini，要求逐字照抄、不猜。金鑰用專案自己的，沒有就用系統共用的；用量記成 `document_read`。
+
+- 空白頁不送；只有照片、沒有字的頁由模型明確回報，不算漏讀。內容少於 200 字會重讀最多兩次，取最完整的一次，因為模型偶爾只回幾個字卻顯示正常結束。
+- 任何一頁讀不出來，整份上傳失敗並說明第幾頁，不會存進少一頁的文件。
+- 數字極密的頁（一頁三百多個數字）仍可能漏掉一列，重要規格表上傳後要對一次原稿。
+- 上傳的圖片與影片影格也走這裡；部署自己開了 VLM 時先用 VLM。
+- 沒有 OCR 後備：同一批型錄頁 Tesseract 會漏掉小數點。
 
 ### 11. PDF 結構修復與預檢層 (PDF Repair Layer)
 

@@ -2016,14 +2016,14 @@ def test_asr_preview_returns_the_transcript_and_the_engine_that_answered(monkeyp
     response = client.post(
         "/api/v1/asr/preview",
         files={"file": ("preview.webm", _silent_wav(), "audio/webm")},
-        data={"provider": "sensevoice"},
+        data={"provider": "r2t2"},
     )
 
     assert response.status_code == 200
     body = response.json()
     assert body["text"] == "今仔日天氣袂䆀"
     assert body["provider"] == "breeze"
-    assert seen["preferred"] == "sensevoice"
+    assert seen["preferred"] == "r2t2"
     # R2T2 照生效的語言分流決定解碼語言，所以分流要一路傳到 transcribe()。
     assert seen["routes"] == body["language_routes"]
     # 操作者要能比較兩家引擎誰快，所以回傳這一次實測到的耗時。
@@ -2050,7 +2050,7 @@ def test_asr_engines_lists_only_configured_engines(monkeypatch):
 
     cfg = _make_test_config(
         asr_breeze_url="http://breeze", asr_r2t2_url="http://r2t2", asr_r2t2_dev_url="",
-        asr_sensevoice_url="", whisper_api_key="",
+        whisper_api_key="",
         asr_r2t2_stream_url="ws://r2t2", asr_r2t2_secret_key="k",
         asr_r2t2_dev_stream_url="", asr_r2t2_dev_secret_key="",
     )
@@ -2370,11 +2370,11 @@ def test_asr_uses_breeze_and_reports_taiwanese_when_route_is_on(monkeypatch, tmp
     upload = UploadFile(filename="clip.wav", file=__import__("io").BytesIO(_silent_wav()))
     runtime = get_auth_runtime()
     user = runtime.users.create_root(username="ai360", password_hash="unused")
-    for engine in ("sensevoice", "breeze"):
+    for engine in ("r2t2", "breeze"):
         runtime.resources.upsert_system_resource(
             resource_type=ResourceType.ASR_ENGINE, resource_id=engine,
         )
-    runtime.account_access.set_asr_provider(user.id, "sensevoice")
+    runtime.account_access.set_asr_provider(user.id, "r2t2")
     account = CurrentAccount(user=user, transport=AuthTransport.BEARER)
     response = asyncio.run(module.asr_routes.transcribe_for_account(
         account=account, file=upload, project_id="proj-hospital",
@@ -2383,7 +2383,7 @@ def test_asr_uses_breeze_and_reports_taiwanese_when_route_is_on(monkeypatch, tmp
 
     body = json.loads(response.body)
     assert calls["preferred"] == "breeze"
-    assert calls["allowed_providers"] == {"breeze", "sensevoice"}
+    assert calls["allowed_providers"] == {"breeze", "r2t2"}
     # 專案詞表帶給 Breeze 當前文。
     assert calls["prompt"] == "沉水泵、污泥泵" and calls["prompt_project"] == "proj-hospital"
     assert calls["routes_args"] == ("proj-hospital", ["zh", "nan"])
@@ -2424,11 +2424,11 @@ def test_taiwanese_only_route_uses_the_taiwanese_engine_without_a_check(monkeypa
     upload = UploadFile(filename="clip.wav", file=__import__("io").BytesIO(_silent_wav()))
     runtime = get_auth_runtime()
     user = runtime.users.create_root(username="ai360", password_hash="unused")
-    for engine in ("sensevoice", "breeze"):
+    for engine in ("r2t2", "breeze"):
         runtime.resources.upsert_system_resource(
             resource_type=ResourceType.ASR_ENGINE, resource_id=engine,
         )
-    runtime.account_access.set_asr_provider(user.id, "sensevoice")
+    runtime.account_access.set_asr_provider(user.id, "r2t2")
     account = CurrentAccount(user=user, transport=AuthTransport.BEARER)
     response = asyncio.run(module.asr_routes.transcribe_for_account(
         account=account, file=upload, project_id="proj-hospital",

@@ -111,7 +111,6 @@ def probe_targets(cfg: Any = None) -> list[ProbeTarget]:
         ("breeze", "asr_breeze_url"),
         ("r2t2", "asr_r2t2_url"),
         ("r2t2-dev", "asr_r2t2_dev_url"),
-        ("sensevoice", "asr_sensevoice_url"),
     ):
         if url := url_of(field):
             targets.append(ProbeTarget(

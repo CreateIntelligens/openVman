@@ -14,7 +14,6 @@ python-multipart>=0.0.9,<1
 redis[hiredis]>=5.0,<6
 arq>=0.25,<1
 openai>=1.12,<2
-pytesseract>=0.3,<1
 pyyaml>=6,<7
 readability-lxml>=0.8,<1
 youtube-transcript-api>=1.2.4,<2

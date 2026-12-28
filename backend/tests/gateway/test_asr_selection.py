@@ -19,7 +19,7 @@ def runtime(monkeypatch):
     # 選過的引擎被收回授權後，退回部署設定的 ASR_PROVIDER（不再有後台全站預設）。
     monkeypatch.setattr(
         "app.auth.settings_routes.get_tts_config",
-        lambda: SimpleNamespace(asr_provider="sensevoice"),
+        lambda: SimpleNamespace(asr_provider="r2t2"),
     )
     runtime.resources.list_by_type.return_value = [
         SimpleNamespace(resource_id="openai"),
@@ -47,7 +47,7 @@ def test_worker_rechecks_revoked_asr_preference(runtime, account_type):
         account=SimpleNamespace(user=user), runtime=runtime,
     )
     assert profile.value == "openai"
-    assert profile.effective == "sensevoice"
+    assert profile.effective == "r2t2"
     assert _account_asr_provider(queued_job) is None
 
 

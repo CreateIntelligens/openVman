@@ -110,7 +110,7 @@ class TestDispatch:
 
     @pytest.mark.asyncio
     async def test_timeout(self):
-        async def slow_describe(path, tid):
+        async def slow_describe(path, tid, project_id):
             await asyncio.sleep(10)
             return IngestionResult(content_type="image_description", content="")
 

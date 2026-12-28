@@ -117,11 +117,6 @@ except ImportError:
     _fake_openai.OpenAI = MagicMock  # type: ignore[attr-defined]
     sys.modules.setdefault("openai", _fake_openai)
 
-# Stub pytesseract (may not be installed in test env)
-_fake_pytesseract = types.ModuleType("pytesseract")
-_fake_pytesseract.image_to_string = MagicMock(return_value="")  # type: ignore[attr-defined]
-sys.modules.setdefault("pytesseract", _fake_pytesseract)
-
 # Stub PIL/Pillow only when it is missing: upload validation reads real image
 # headers through it, so a stub would hide size/format checks.
 try:

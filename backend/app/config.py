@@ -282,6 +282,26 @@ class TTSRouterConfig(BaseSettings):
         default=True,
         validation_alias="DOCLING_FALLBACK_TO_ANYDOC",
     )
+    # 圖片與 PDF 的掃描頁交給這個 Gemini 模型讀。
+    document_reader_model: str = Field(
+        default="gemini-3.5-flash-lite", validation_alias="DOCUMENT_READER_MODEL",
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+    )
+    document_reader_timeout_seconds: float = Field(
+        default=60, gt=0, validation_alias="DOCUMENT_READER_TIMEOUT_SECONDS",
+    )
+    # 同時讀幾頁。
+    document_reader_concurrency: int = Field(
+        default=8, ge=1, le=32, validation_alias="DOCUMENT_READER_CONCURRENCY",
+    )
+    # 上傳請求要在 nginx 的 300 秒內回來：超過這個秒數就不再送下一批，整份失敗。
+    document_reader_total_seconds: float = Field(
+        default=200, gt=0, validation_alias="DOCUMENT_READER_TOTAL_SECONDS",
+    )
+    # 每一頁都是一次付費呼叫。實測一批 8 頁約 9 秒，100 頁約 2 分鐘。
+    document_reader_max_pages: int = Field(
+        default=100, gt=0, validation_alias="DOCUMENT_READER_MAX_PAGES",
+    )
     pdf_inspector_enabled: bool = Field(
         default=True,
         validation_alias="PDF_INSPECTOR_ENABLED",
@@ -360,12 +380,7 @@ class TTSRouterConfig(BaseSettings):
     vision_clef_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
 
     # --- ASR ---
-    # "breeze" | "r2t2" | "r2t2-dev" | "sensevoice" | "openai" | "gemini-live-batch"
-    # 都是整檔上傳、無串流端點：使用者講完才開始辨識。我們要的是華語逐字稿：
-    # breeze 把臺語轉寫成華語，sensevoice 則保留臺語漢字，所以它
-    # 退居備援——全掛時臺語漢字仍比「音訊轉錄失敗」六個字進 prompt 好。
-    #
-    # 四個選項沒有一個是 Whisper，叫 WHISPER_PROVIDER 只會讓人以為改了沒用。
+    # "breeze" | "r2t2" | "r2t2-dev" | "openai" | "gemini-live-batch"
     # 舊名留著讀，既有部署的 .env 不必跟著改。
     asr_provider: str = Field(
         default="breeze",
@@ -380,8 +395,6 @@ class TTSRouterConfig(BaseSettings):
     asr_openai_base_url: str = Field(default="", validation_alias="ASR_OPENAI_BASE_URL")
     # Breeze-ASR-26（MediaTek Research）：POST /transcribe，multipart ``file``。
     asr_breeze_url: str = ""
-    # SenseVoice-Small（阿里）：POST /api/v1/asr，multipart ``files`` + ``keys``。
-    asr_sensevoice_url: str = ""
     # Confucius4-R2T2（網易有道，Qwen3-ASR-1.7B）：POST /transcribe，multipart
     # ``file`` + ``language`` + ``context``（熱詞）。輸出簡體。同一台也有 WebSocket 串流。
     # 部署接 .35（vLLM 版，對外是 asr.5gao.ai），2026-10-05 起它是主機。

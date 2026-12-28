@@ -26,7 +26,7 @@ describe("AsrControls", () => {
   it("沒選過時直接顯示實際在用的引擎，不再有「預設」選項", async () => {
     render(
       <AsrControls
-        provider={{ value: "", effective: "breeze", allowed: ["breeze", "sensevoice"] }}
+        provider={{ value: "", effective: "breeze", allowed: ["breeze", "r2t2"] }}
         onChange={() => {}}
       />,
     );
@@ -34,13 +34,13 @@ describe("AsrControls", () => {
     expect(combobox.textContent).toContain("Breeze-ASR-26");
     fireEvent.click(combobox);
     const labels = (await screen.findAllByRole("option")).map((o) => o.textContent);
-    expect(labels).toEqual(["Breeze-ASR-26", "SenseVoice-Small"]);
+    expect(labels).toEqual(["Breeze-ASR-26", "Confucius4-R2T2"]);
   });
 
   it("在用的引擎沒授權給這個帳號時也列出來，選單不會一片空白", () => {
     render(
       <AsrControls
-        provider={{ value: "", effective: "breeze", allowed: ["sensevoice", "openai"] }}
+        provider={{ value: "", effective: "breeze", allowed: ["r2t2", "openai"] }}
         onChange={() => {}}
       />,
     );
@@ -53,7 +53,7 @@ describe("AsrControls", () => {
     const onChange = vi.fn();
     render(
       <AsrControls
-        provider={{ value: "", effective: "breeze", allowed: ["breeze", "sensevoice"] }}
+        provider={{ value: "", effective: "breeze", allowed: ["breeze", "r2t2"] }}
         onChange={onChange}
       />,
     );
@@ -61,30 +61,30 @@ describe("AsrControls", () => {
     fireEvent.mouseDown(await screen.findByRole("option", { name: /Breeze-ASR-26/ }));
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("combobox", { name: "語音辨識引擎" }));
-    fireEvent.mouseDown(await screen.findByRole("option", { name: /SenseVoice-Small/ }));
-    expect(onChange).toHaveBeenCalledWith("sensevoice");
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /Confucius4-R2T2/ }));
+    expect(onChange).toHaveBeenCalledWith("r2t2");
   });
 
   it("顯示引擎的名稱而不是代號", () => {
     render(
       <AsrControls
         provider={{
-          value: "sensevoice",
-          effective: "sensevoice",
-          allowed: ["breeze", "sensevoice"],
+          value: "r2t2",
+          effective: "r2t2",
+          allowed: ["breeze", "r2t2"],
         }}
         onChange={() => {}}
       />,
     );
     expect(screen.getByRole("combobox", { name: "語音辨識引擎" }).textContent).toContain(
-      "SenseVoice-Small",
+      "Confucius4-R2T2",
     );
   });
 
   it("選過的引擎被收回授權時，顯示實際生效的那個", () => {
     render(
       <AsrControls
-        provider={{ value: "openai", effective: "breeze", allowed: ["breeze", "sensevoice"] }}
+        provider={{ value: "openai", effective: "breeze", allowed: ["breeze", "r2t2"] }}
         onChange={() => {}}
       />,
     );
