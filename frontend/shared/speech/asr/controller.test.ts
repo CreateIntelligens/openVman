@@ -204,19 +204,19 @@ describe('SpeechController (shared state machine)', () => {
       vadRecognizer: vad,
       serverRecorder: recorder,
       onError,
-      initialProvider: { value: '', effective: 'breeze', allowed: ['breeze', 'sensevoice'] },
+      initialProvider: { value: '', effective: 'breeze', allowed: ['breeze', 'r2t2'] },
     })
 
     await controller.startListening()
     expect(vad.start).toHaveBeenCalled()
 
-    // 切換為 sensevoice
-    const setPromise = controller.setProvider('sensevoice')
+    // 切換為 r2t2
+    const setPromise = controller.setProvider('r2t2')
 
     // 先停收音
     expect(vad.stop).toHaveBeenCalled()
     // 樂觀更新
-    expect(controller.currentProvider.value).toBe('sensevoice')
+    expect(controller.currentProvider.value).toBe('r2t2')
 
     const success = await setPromise
     expect(success).toBe(false)
@@ -273,6 +273,6 @@ describe('SpeechController (shared state machine)', () => {
   })
 
   it('伺服器引擎清單跟後端 SERVER_ASR_PROVIDERS 同一組（取代 D7 的「預設」選項）', () => {
-    expect([...SERVER_ASR_ENGINES].sort()).toEqual(['breeze', 'gemini-live-batch', 'openai', 'r2t2', 'r2t2-dev', 'sensevoice'])
+    expect([...SERVER_ASR_ENGINES].sort()).toEqual(['breeze', 'gemini-live-batch', 'openai', 'r2t2', 'r2t2-dev'])
   })
 })

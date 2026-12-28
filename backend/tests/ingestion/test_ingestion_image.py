@@ -91,48 +91,37 @@ class TestDescribeWithVision:
         assert result.content == "描述結果"
 
 
-class TestOcrFallback:
+class TestReaderFallback:
     @pytest.mark.asyncio
-    async def test_ocr_when_no_api_key(self, _fake_image):
+    async def test_a_disabled_vlm_is_not_a_blank_description(self, _fake_image):
+        """compose 一律填 VISION_LLM_API_KEY；VLM 沒開時曾把空字串當成讀到了。"""
         with (
-            patch("app.gateway.ingestion_image.get_tts_config", return_value=_vision_cfg(api_key="")),
-            patch("app.gateway.ingestion_image._ocr_fallback", return_value="OCR文字") as mock_ocr,
+            patch("app.gateway.ingestion_image.get_tts_config", return_value=_vision_cfg()),
+            patch("app.gateway.ingestion_image.read_image", return_value="銘牌 AB-123") as reader,
         ):
-            result = await describe(_fake_image, "trace-3")
+            result = await describe(_fake_image, "trace-3", "p1")
 
-        mock_ocr.assert_called_once_with(_fake_image, "trace-3")
-        assert result.content == "OCR文字"
+        assert reader.call_args.kwargs["project_id"] == "p1"
+        assert result.content == "銘牌 AB-123"
 
     @pytest.mark.asyncio
-    async def test_ocr_when_vision_fails(self, _fake_image):
+    async def test_reader_takes_over_when_the_vlm_fails(self, _fake_image):
         with (
             patch("app.gateway.ingestion_image.get_tts_config", return_value=_vision_cfg()),
             patch("app.gateway.ingestion_image._describe_with_vision", new_callable=AsyncMock, side_effect=RuntimeError("API error")),
-            patch("app.gateway.ingestion_image._ocr_fallback", return_value="OCR fallback"),
+            patch("app.gateway.ingestion_image.read_image", return_value="fallback"),
         ):
             result = await describe(_fake_image, "trace-4")
 
-        assert result.content == "OCR fallback"
+        assert result.content == "fallback"
 
-
-class TestGracefulDegradation:
     @pytest.mark.asyncio
     async def test_all_fail_returns_fallback_message(self, _fake_image):
         with (
             patch("app.gateway.ingestion_image.get_tts_config", return_value=_vision_cfg(api_key="")),
-            patch("app.gateway.ingestion_image._ocr_fallback", side_effect=RuntimeError("OCR fail")),
+            patch("app.gateway.ingestion_image.read_image", side_effect=RuntimeError("no reader")),
         ):
             result = await describe(_fake_image, "trace-5")
 
         assert result.content_type == "image_description"
-        assert "無法使用" in result.content
-
-    @pytest.mark.asyncio
-    async def test_empty_ocr_falls_through(self, _fake_image):
-        with (
-            patch("app.gateway.ingestion_image.get_tts_config", return_value=_vision_cfg(api_key="")),
-            patch("app.gateway.ingestion_image._ocr_fallback", return_value=""),
-        ):
-            result = await describe(_fake_image, "trace-6")
-
         assert "無法使用" in result.content

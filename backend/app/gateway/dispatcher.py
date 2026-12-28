@@ -32,11 +32,13 @@ async def _process(
     Imports are kept at call-time so that handlers can be patched in tests.
     """
     if category == "document":
-        return ingest_document(file_path, trace_id, get_tts_config())
+        return await asyncio.to_thread(
+            ingest_document, file_path, trace_id, get_tts_config(), asr_project_id,
+        )
 
     if category == "image":
         from app.gateway.ingestion_image import describe as describe_image
-        return await describe_image(file_path, trace_id)
+        return await describe_image(file_path, trace_id, asr_project_id)
 
     if category == "audio":
         from app.gateway.ingestion_audio import transcribe as transcribe_audio
@@ -51,7 +53,7 @@ async def _process(
 
     if category == "video":
         from app.gateway.ingestion_video import describe as describe_video
-        return await describe_video(file_path, trace_id)
+        return await describe_video(file_path, trace_id, asr_project_id)
 
     return IngestionResult(
         content_type="unsupported",

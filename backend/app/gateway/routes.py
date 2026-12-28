@@ -184,7 +184,9 @@ async def _prepare_document_upload(
             project_id=project_id,
             headers=headers,
         )
-        result = await asyncio.to_thread(ingest_document, tmp_path, trace_id=trace_id, cfg=cfg)
+        result = await asyncio.to_thread(
+            ingest_document, tmp_path, trace_id=trace_id, cfg=cfg, project_id=project_id,
+        )
         return (
             f"{safe_stem}.md",
             result.content.encode("utf-8"),
@@ -633,7 +635,7 @@ async def upload_raw_knowledge_documents(
     "/api/v1/knowledge/upload",
     tags=["Knowledge"],
     summary="上傳知識文件",
-    description="上傳文件到知識庫。`.md`、`.txt`、`.csv` 直接轉發；PDF 先嘗試 pdf-inspector fast path，其他 PDF / Office 文件由 Docling 轉成 Markdown，失敗時回退 AnyDoc，再交由 Brain 存檔與重整索引。\n\n**所需欄位 (Form)**：\n- `files` (Form, list[UploadFile]): 要上傳的檔案\n- `target_dir` (Form, str, 預設 ''): 目標資料夾\n- `project_id` (Form, str, 預設 'default'): 專案 ID",
+    description="上傳文件到知識庫。`.md`、`.txt`、`.csv` 直接轉發；PDF 先嘗試 pdf-inspector fast path，掃描頁由 Gemini 讀，其他 PDF / Office 文件由 Docling 轉成 Markdown，失敗時回退 AnyDoc，再交由 Brain 存檔與重整索引。\n\n**所需欄位 (Form)**：\n- `files` (Form, list[UploadFile]): 要上傳的檔案\n- `target_dir` (Form, str, 預設 ''): 目標資料夾\n- `project_id` (Form, str, 預設 'default'): 專案 ID",
 )
 async def upload_knowledge_documents(
     files: list[UploadFile] = File(...),

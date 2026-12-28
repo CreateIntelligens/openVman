@@ -55,7 +55,7 @@ describe('ASR API Client (shared core)', () => {
   it('fetchMyAsrProvider 送出正確路徑並解析回應', async () => {
     const mockRequest = vi.fn().mockResolvedValue(
       new Response(
-        JSON.stringify({ value: 'sensevoice', effective: 'sensevoice', allowed: ['sensevoice'] }),
+        JSON.stringify({ value: 'r2t2', effective: 'r2t2', allowed: ['r2t2'] }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
     )
@@ -63,9 +63,9 @@ describe('ASR API Client (shared core)', () => {
 
     const profile = await fetchMyAsrProvider(http)
     expect(mockRequest).toHaveBeenCalledWith(MY_ASR_PROVIDER_PATH)
-    expect(profile.value).toBe('sensevoice')
-    expect(profile.effective).toBe('sensevoice')
-    expect(profile.allowed).toEqual(['sensevoice'])
+    expect(profile.value).toBe('r2t2')
+    expect(profile.effective).toBe('r2t2')
+    expect(profile.allowed).toEqual(['r2t2'])
   })
 
   it('setMyAsrProvider 送出 PUT 請求與 JSON body', async () => {
@@ -89,7 +89,7 @@ describe('ASR API Client (shared core)', () => {
   it('transcribeOnServer 送出 FormData 包含 clip 與 filename', async () => {
     const mockRequest = vi.fn().mockResolvedValue(
       new Response(
-        JSON.stringify({ text: '測試文字', provider: 'sensevoice', elapsed_seconds: 0.12 }),
+        JSON.stringify({ text: '測試文字', provider: 'r2t2', elapsed_seconds: 0.12 }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       ),
     )
@@ -103,7 +103,7 @@ describe('ASR API Client (shared core)', () => {
       expect.objectContaining({ method: 'POST' }),
     )
     expect(result.text).toBe('測試文字')
-    expect(result.provider).toBe('sensevoice')
+    expect(result.provider).toBe('r2t2')
   })
 
   it('transcribeOnServer 在後端一直不回時逾時，不讓辨識卡住', async () => {

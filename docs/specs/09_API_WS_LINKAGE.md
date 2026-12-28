@@ -79,7 +79,7 @@ sequenceDiagram
 
     A->>B: POST /api/v1/knowledge/upload
     B->>B: 分類、標準化
-    Note over B: .md/.txt/.csv 直通；PDF 先嘗試 pdf-inspector；其餘 PDF / Office 文件走 Docling，失敗時 fallback 至 AnyDoc
+    Note over B: .md/.txt/.csv 直通；PDF 先嘗試 pdf-inspector；掃描頁由 Gemini 讀；其餘 PDF / Office 文件走 Docling，失敗時 fallback 至 AnyDoc
     B->>BR: POST /brain/knowledge/upload
     BR->>BR: LanceDB Re-indexing
     BR-->>B: 上傳結果 / reindex 已排程

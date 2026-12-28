@@ -30,7 +30,7 @@ from app.routes import asr, tts
 from app.service import TTSRouterService
 from app.tts_cache import make_cache_key
 
-_ENGINES = ("breeze", "openai", "sensevoice", "gemini-live", "r2t2-live")
+_ENGINES = ("breeze", "openai", "r2t2", "gemini-live", "r2t2-live")
 _GRANTED_ENGINES = ("breeze", "openai", "gemini-live", "r2t2-live")
 _VOICES = {
     "index-a": {"provider": "indextts"},
@@ -61,8 +61,7 @@ def env(monkeypatch):
     monkeypatch.setenv("ASR_PROVIDER", "breeze")
     monkeypatch.setenv("ASR_BREEZE_URL", "http://breeze.test")
     monkeypatch.setenv("WHISPER_API_KEY", "test-only")
-    monkeypatch.setenv("ASR_SENSEVOICE_URL", "http://sensevoice.test")
-    monkeypatch.setenv("ASR_R2T2_URL", "")
+    monkeypatch.setenv("ASR_R2T2_URL", "http://r2t2.test")
     monkeypatch.setenv("ASR_R2T2_DEV_URL", "")
     runtime = get_auth_runtime()
     root = runtime.users.create_root(username="ai360", password_hash="unused")
@@ -132,7 +131,7 @@ def env(monkeypatch):
         return run
 
     monkeypatch.setattr(ingestion_audio, "_TRANSCRIBERS", {
-        engine: adapter(engine) for engine in ("breeze", "openai", "sensevoice")
+        engine: adapter(engine) for engine in ("breeze", "openai", "r2t2")
     })
     env = SimpleNamespace(
         runtime=runtime, root=root, owner=owner, token=token, app=app,
@@ -183,6 +182,18 @@ def test_unset_policy_keeps_old_preference_and_fallback(env):
     assert env.attempts == ["breeze", "openai"]
 
 
+def test_retired_only_allowlist_blocks_explicit_and_implicit_asr(env):
+    env.runtime.resources.upsert_system_resource(
+        resource_type=ResourceType.ASR_ENGINE, resource_id="retired",
+    )
+    _policy(env, allowed_asr_engines=["retired"])
+    env.runtime.resources.unregister(ResourceType.ASR_ENGINE, "retired")
+
+    assert _transcribe(env).status_code == 403
+    assert _transcribe(env, "breeze").status_code == 403
+    assert env.attempts == []
+
+
 def test_explicit_provider_outside_project_is_403_before_inference(env):
     _policy(env, allowed_asr_engines=["breeze"])
     assert _transcribe(env, "openai").status_code == 403
@@ -192,14 +203,14 @@ def test_explicit_provider_outside_project_is_403_before_inference(env):
 
 
 def test_explicit_provider_still_needs_the_account_grant(env):
-    _policy(env, allowed_asr_engines=["breeze", "sensevoice"])
-    assert _transcribe(env, "sensevoice").status_code == 403
+    _policy(env, allowed_asr_engines=["breeze", "r2t2"])
+    assert _transcribe(env, "r2t2").status_code == 403
     assert env.attempts == []
 
 
 def test_blocked_preference_falls_to_project_default(env):
     _policy(env, allowed_asr_engines=["openai", "breeze"], default_asr_engine="openai")
-    env.runtime.account_access.set_asr_provider(env.owner.id, "sensevoice")
+    env.runtime.account_access.set_asr_provider(env.owner.id, "r2t2")
     response = _transcribe(env)
     assert response.json()["provider"] == "openai"
     assert env.attempts == ["openai"]
@@ -222,7 +233,7 @@ def test_fallback_and_deployment_default_stay_inside_project(env):
     response = _transcribe(env)
     assert response.status_code == 200
     assert response.json()["provider"] == ""
-    # 部署預設 breeze 與沒授權的 sensevoice 都不能當備援。
+    # 部署預設 breeze 與沒授權的 r2t2 都不能當備援。
     assert env.attempts == ["openai"]
 
 
@@ -281,7 +292,7 @@ def test_media_job_without_project_is_unchanged(env):
 
 
 def test_media_job_respects_project_policy(env):
-    _policy(env, allowed_asr_engines=["openai", "sensevoice"])
+    _policy(env, allowed_asr_engines=["openai", "r2t2"])
     preferred, allowed = worker._media_asr_scope(
         {"owner_user_id": env.owner.id, "project_id": "p1"},
     )

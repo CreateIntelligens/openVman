@@ -36,7 +36,7 @@ STREAM_ASR_PROVIDERS = frozenset({
 
 # 伺服器端引擎：音檔會送上來，走 transcribe() 與 fallback chain。
 SERVER_ASR_PROVIDERS = frozenset({
-    "breeze", "r2t2", "r2t2-dev", "sensevoice", "openai", "gemini-live-batch",
+    "breeze", "r2t2", "r2t2-dev", "openai", "gemini-live-batch",
 })
 
 # 能指定給台語分流的批次引擎：Gemini 聽不懂台語。
@@ -58,12 +58,20 @@ TRIAL_OPEN_KEY = "trial_open"
 TRIAL_OPEN = "on"
 TRIAL_CLOSED = "off"
 
-_ASR_PROVIDERS = SERVER_ASR_PROVIDERS | STREAM_ASR_PROVIDERS | {BROWSER_ASR_PROVIDER}
+ASR_PROVIDERS = SERVER_ASR_PROVIDERS | STREAM_ASR_PROVIDERS | {BROWSER_ASR_PROVIDER}
 _ALLOWED_VALUES: dict[str, frozenset[str]] = {
-    ASR_USER_CHOICES_KEY: _ASR_PROVIDERS,
+    ASR_USER_CHOICES_KEY: ASR_PROVIDERS,
     TTS_GEMINI_ROUTE_KEY: TTS_GEMINI_ROUTES,
     TRIAL_OPEN_KEY: frozenset({TRIAL_OPEN, TRIAL_CLOSED}),
 }
+
+
+def _stored_value(row: sqlite3.Row) -> str:
+    value = row["value"]
+    if row["key"] == ASR_USER_CHOICES_KEY:
+        # 全部退役仍是明確的空清單，不能回退到部署預設。
+        return ",".join(v for v in value.split(",") if v in ASR_PROVIDERS)
+    return value
 
 
 class SystemSettingsRepository:
@@ -76,17 +84,17 @@ class SystemSettingsRepository:
         """Return the stored override, or None to fall back to the environment."""
         with self.database.transaction() as connection:
             row = connection.execute(
-                "SELECT value FROM system_settings WHERE key = ?",
+                "SELECT key, value FROM system_settings WHERE key = ?",
                 (key,),
             ).fetchone()
-        return row["value"] if row is not None else None
+        return _stored_value(row) if row is not None else None
 
     def all(self) -> dict[str, str]:
         with self.database.transaction() as connection:
             rows = connection.execute(
                 "SELECT key, value FROM system_settings"
             ).fetchall()
-        return {row["key"]: row["value"] for row in rows}
+        return {row["key"]: _stored_value(row) for row in rows}
 
     def allowed_values(self, key: str) -> frozenset[str]:
         try:
@@ -214,6 +222,7 @@ def _append_settings_audit(
 __all__ = [
     "ASR_USER_CHOICES_KEY",
     "BROWSER_ASR_PROVIDER",
+    "ASR_PROVIDERS",
     "SERVER_ASR_PROVIDERS",
     "TAIWANESE_ASR_PROVIDERS",
     "STREAM_ASR_PROVIDERS",

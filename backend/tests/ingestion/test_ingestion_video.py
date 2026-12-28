@@ -128,7 +128,7 @@ class TestDescribe:
     async def test_success_multiple_frames(self, fake_video):
         fake_frames = ["/tmp/f1.jpg", "/tmp/f2.jpg"]
 
-        async def mock_describe_image(path, trace_id):
+        async def mock_describe_image(path, trace_id, project_id):
             return IngestionResult(content_type="image_description", content=f"描述{path}")
 
         with (
