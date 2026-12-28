@@ -505,7 +505,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 * 頁面標題與副標題使用 `page-title`／`page-subtitle`，按鈕與輸入欄位使用 `btn`／`input`。`tailwind.config.js` 與 `src/index.css` 將語意色（`primary`、`surface`、`danger` 等）以 `R G B` 三通道暴露，讓 Tailwind 透明度修飾符（如 `bg-primary/20`）正確運算。手機頁面內距為 `p-4`，側欄在 `md` 以下隱藏並以導覽抽屜開啟。
 * 前台與後台不共用 Tailwind；兩者的色彩 token 都取自 `contracts/frontend-theme.css`。
 * 後台頁首右上角有字級控制（`A−`／`A+` 與「第幾段／5」；手機寬度頁首放不下，改放在導覽抽屜底部、帳號名稱上方），五段依序是根字級的 100%、112.5%、125%、137.5%、150%，第 1 段是原本大小。由 `context/FontSizeContext.tsx` 設在 `html` 的 `font-size`，後台的字與間距都用 rem，所以每一頁一起等比放大；選擇存在這個瀏覽器、依帳號分開（`scopedStorage` 的 `admin-font-size`，跟深淺色同一套），登出回登入頁時恢復原本大小。
-* 頁首依自己實際寬度換算成 rem 決定要不要顯示文字（`TOP_BAR_FULL_WIDTH_REM`，48rem）：字級放大後若放不下，「專案」標籤、帳號名稱與「切換淺色／深色」文字收起，「API 金鑰」與「登出」只留圖示（保留 aria-label 與 title），專案選單至少 7rem，不再和按鈕疊在一起（VH-479）。對話頁的快速問答面板往上展開時，高度上限算到頁首下緣為止，標題列與 × 不會被頁首蓋住。
+* 頁首依自己實際寬度換算成 rem 決定要不要顯示文字（`TOP_BAR_FULL_WIDTH_REM`，48rem）：字級放大後若放不下，「專案」標籤、帳號名稱與「切換淺色／深色」文字收起，「API 金鑰」與「登出」只留圖示（保留 aria-label 與 title），專案選單至少 7rem，不再和按鈕疊在一起（VH-479）。對話頁的快速問答面板往上展開時，高度上限算到頁首下緣為止；輸入框上方連最小高度（120px）都放不下時，改成固定在頁首下方的畫面內（蓋住輸入框），標題列與 × 都不會被頁首蓋住。
 * 後台輸入框提示字（`input`／`textarea` 的 placeholder）一律用固定色 `content-placeholder`（`--ov-color-content-placeholder`），比 `content-subtle` 深，不用 Tailwind 預設淺灰；需要寫 Tailwind class 時用 `placeholder:text-content-placeholder`。
 * 放在側欄或分割面板裡的表格，排版要看面板本身的寬度而不是視窗寬度：把外層設成 `[container-type:inline-size]`，再用 `tailwind.config.js` 的 `cq-md:` 變體（container 至少 48rem）切換多欄排版。知識庫題庫表格就是這樣做的。
 

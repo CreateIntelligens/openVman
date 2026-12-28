@@ -15,14 +15,38 @@ interface QuickQaPanelProps {
  */
 /** 面板下緣與輸入框的間距（mb-2）加上離畫面頂端留的一點空隙，單位 px。 */
 const PANEL_GAP = 16;
-/** 再擠也至少留標題列加一列項目的高度。 */
+/** 往上展開至少要放得下標題列加一列項目；不夠就改成貼在頁首下方、蓋在輸入框上。 */
 const PANEL_MIN_HEIGHT = 120;
+/** 改成貼在頁首下方時，離頁首與畫面底部各留的空隙，單位 px。 */
+const OVERLAY_MARGIN = 8;
+
+type PanelPlacement =
+  | { kind: "above"; maxHeight: number }
+  | { kind: "overlay"; top: number; left: number; width: number; maxHeight: number };
+
+/**
+ * 面板上緣不能超過頁首下緣（VH-479：最大字級時標題列與 × 被頁首蓋掉一半）。輸入框上方
+ * 夠放就往上展開，高度以實際空間為上限；連最小高度都放不下（視窗很矮、字級很大）時，
+ * 改成固定在頁首下方的畫面內，寧可蓋住輸入框，也不讓標題列與 × 被頁首蓋住。
+ */
+export function placePanel(anchor: DOMRect, ceiling: number, viewportHeight: number): PanelPlacement {
+  const spaceAbove = anchor.top - ceiling - PANEL_GAP;
+  if (spaceAbove >= PANEL_MIN_HEIGHT) return { kind: "above", maxHeight: spaceAbove };
+  const top = ceiling + OVERLAY_MARGIN;
+  return {
+    kind: "overlay",
+    top,
+    left: anchor.left,
+    width: anchor.width,
+    maxHeight: Math.max(0, viewportHeight - top - OVERLAY_MARGIN),
+  };
+}
 
 export default function QuickQaPanel({ open, onClose, onSelectQuestion, toggleRef }: QuickQaPanelProps) {
   const { nodesTree, loading, error, fetchTree } = useQaNodes();
   const [currentPath, setCurrentPath] = useState<QaNode[]>([]);
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
-  const [spaceAbove, setSpaceAbove] = useState<number | null>(null);
+  const [placement, setPlacement] = useState<PanelPlacement | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -60,10 +84,9 @@ export default function QuickQaPanel({ open, onClose, onSelectQuestion, toggleRe
     const anchor = panel.parentElement;
     if (!anchor) return;
     const update = () => {
-      // 頁首固定在最上面，面板不能長到它底下（VH-479：最大字級時標題列與 × 被頁首蓋掉一半）。
       const topBar = document.querySelector("[data-app-topbar]");
       const ceiling = topBar ? Math.max(0, topBar.getBoundingClientRect().bottom) : 0;
-      setSpaceAbove(Math.max(PANEL_MIN_HEIGHT, anchor.getBoundingClientRect().top - ceiling - PANEL_GAP));
+      setPlacement(placePanel(anchor.getBoundingClientRect(), ceiling, window.innerHeight));
     };
     update();
     window.addEventListener("resize", update);
@@ -125,7 +148,14 @@ export default function QuickQaPanel({ open, onClose, onSelectQuestion, toggleRe
       role="dialog"
       aria-labelledby="quick-qa-panel-title"
       tabIndex={-1}
-      style={spaceAbove === null ? undefined : { maxHeight: `min(60vh, 28rem, ${spaceAbove}px)` }}
+      style={
+        placement === null ? undefined
+          : placement.kind === "above" ? { maxHeight: `min(60vh, 28rem, ${placement.maxHeight}px)` }
+          : {
+            position: "fixed", top: placement.top, bottom: "auto", left: placement.left, right: "auto",
+            width: placement.width, marginBottom: 0, maxHeight: `${placement.maxHeight}px`,
+          }
+      }
       className="absolute bottom-full left-0 right-0 z-20 mb-2 flex max-h-[min(60vh,28rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface-raised shadow-lg focus:outline-none"
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-border bg-surface px-4">
