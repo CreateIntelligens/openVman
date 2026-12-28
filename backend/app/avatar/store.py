@@ -16,6 +16,7 @@ import os
 import shutil
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -139,12 +140,35 @@ class AvatarStore:
             raise
         return self._summary(target)
 
-    def delete_character(self, char_id: str) -> None:
+    def delete_character(
+        self, char_id: str, *, unregister: Callable[[], object] = lambda: None,
+    ) -> None:
+        """Remove the files and, through ``unregister``, the registration: both or neither.
+
+        先把整個資料夾搬到隱藏的暫存位置再撤銷登錄，撤銷失敗就搬回來；刪檔放最後，
+        刪不乾淨也只是占空間，人物已經不在了。
+        """
         cid = normalize_char_id(char_id)
         path = self._dir(cid)
         if not path.is_dir():
             raise CharacterNotFound(f"角色不存在：{cid}")
-        shutil.rmtree(path)
+        trash = Path(tempfile.mkdtemp(dir=self._base, prefix=".deleted.tmp."))
+        moved = trash / "character"
+        try:
+            os.rename(path, moved)
+        except OSError:
+            trash.rmdir()
+            raise
+        try:
+            unregister()
+        except Exception:
+            os.rename(moved, path)
+            trash.rmdir()
+            raise
+        try:
+            shutil.rmtree(trash)
+        except OSError:
+            logger.exception("character_files_left_behind folder=%s", trash.name)
 
     def rename_character(self, char_id: str, new_char_id: str) -> dict[str, Any]:
         cid = normalize_char_id(char_id)

@@ -356,3 +356,23 @@ def test_requests_during_a_rebuild_add_exactly_one_more_run(monkeypatch):
         assert runs == ["p"] * 3
 
     asyncio.run(scenario())
+
+
+def test_an_unreadable_fragment_is_named_in_the_log(tmp_path, monkeypatch, caplog):
+    from infra.pipeline import CheckpointStore
+
+    graph, workspace = _graph_workspace(tmp_path, monkeypatch)
+    docs = [workspace / "knowledge" / name for name in ("good.md", "broken.md")]
+    for doc in docs:
+        doc.write_text("內容", encoding="utf-8")
+    sink = graph._GraphSink("p", CheckpointStore(tmp_path / "state.json"))
+    for doc, text in zip(docs, ('{"nodes": [{"id": "ok"}]}', "{"), strict=True):
+        cache = graph._fragment_cache_path("p", graph._relative(doc, sink.workspace_root))
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(text, encoding="utf-8")
+
+    with caplog.at_level("WARNING", logger="brain.knowledge.graph"):
+        assert sink.collected_fragments(docs)["nodes"] == [{"id": "ok"}]
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == 1
+    assert "broken.md" in messages[0] and "project=p" in messages[0]

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { AccountProfile } from "../../api/auth";
 import type { CollapsedGroups } from "../../hooks/useNavigationGroups";
 import { canOpenAccountKeys, isVendorUser } from "../../utils/accountPermissions";
@@ -12,6 +12,13 @@ import {
   type Tab,
   type TabAccess,
 } from "./navigation";
+
+/**
+ * 頁首放得下全部文字的最小寬度，以 rem 計（VH-479）。字級是放大整頁的 rem，但 lg: 等斷點
+ * 看的是視窗 px，最大字級時斷點仍判斷「很寬」，文字全擺出來就擠成一團、專案選單被壓扁。
+ * 所以改看頁首實際寬度換算成 rem：比這個窄就收起文字只留圖示，專案選單才有位置。
+ */
+export const TOP_BAR_FULL_WIDTH_REM = 48;
 
 interface TopBarProps {
   active: Tab;
@@ -53,6 +60,23 @@ export default function TopBar({
 }: TopBarProps) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+
+  // 視窗寬度與字級都會改變頁首能放幾個 rem；字級變了寬度 px 不變，ResizeObserver 不會通知，
+  // 所以字級也列為依賴。
+  useLayoutEffect(() => {
+    const header = headerRef.current;
+    if (!header) return;
+    const update = () => {
+      const rootPx = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+      setCompact(header.clientWidth / rootPx < TOP_BAR_FULL_WIDTH_REM);
+    };
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(header);
+    return () => observer?.disconnect();
+  }, [fontLevel]);
   const activeProject = projects.find((p) => p.project_id === projectId);
   // 試用專案一天可能上百個，不放進選單；正在看的那個例外，才看得出自己在哪。
   const listedProjects = projects.filter((p) => !p.trial || p.project_id === projectId);
@@ -70,7 +94,7 @@ export default function TopBar({
   }, [open]);
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 min-w-0 shrink-0 items-center gap-2 md:gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur">
+    <header ref={headerRef} data-app-topbar="" data-compact={compact ? "" : undefined} className="sticky top-0 z-30 flex h-14 min-w-0 shrink-0 items-center gap-2 md:gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur">
       <button
         type="button"
         onClick={onOpenMobileNav}
@@ -86,11 +110,11 @@ export default function TopBar({
       </div>
 
       {/* 平板加固定側欄時寬度最緊，先讓位給專案名稱。 */}
-      <span className="hidden shrink-0 text-xs font-semibold text-content-subtle lg:inline">
+      <span className={`hidden shrink-0 text-xs font-semibold text-content-subtle ${compact ? "" : "lg:inline"}`}>
         專案
       </span>
 
-      <div ref={wrapRef} className="ml-auto min-w-0 flex-1 md:relative md:ml-0 md:mr-auto md:flex-initial">
+      <div ref={wrapRef} className="ml-auto min-w-0 flex-1 md:relative md:ml-0 md:mr-auto md:min-w-[7rem] md:flex-initial">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
@@ -193,21 +217,24 @@ export default function TopBar({
       </div>
 
       {canOpenAccountKeys(account) && (
-        <button type="button" onClick={onOpenApiKeys} className="btn btn-ghost hidden h-9 shrink-0 px-3 md:inline-flex" aria-label="管理帳號 API 金鑰">API 金鑰</button>
+        <button type="button" onClick={onOpenApiKeys} title="API 金鑰" className={`btn btn-ghost hidden h-9 shrink-0 md:inline-flex ${compact ? "w-9 px-0" : "px-3"}`} aria-label="管理帳號 API 金鑰">
+          {compact ? <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">key</span> : "API 金鑰"}
+        </button>
       )}
 
       {/* 手機的帳號名稱、API 金鑰與登出都在導覽抽屜的底部（MobileNavDrawer）。 */}
       <div className="hidden shrink-0 items-center gap-2 border-l border-border pl-3 md:flex">
-        <span className="max-w-[5rem] truncate text-sm text-content-muted lg:max-w-[9rem]" title={account.username}>
+        <span className={`max-w-[5rem] truncate text-sm text-content-muted lg:max-w-[9rem] ${compact ? "hidden" : ""}`} title={account.username}>
           {account.username}
         </span>
         <button
           type="button"
           onClick={onLogout}
-          className="btn btn-ghost h-9 shrink-0 px-3"
+          title="登出"
+          className={`btn btn-ghost h-9 shrink-0 ${compact ? "w-9 px-0" : "px-3"}`}
         >
           <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">logout</span>
-          <span>登出</span>
+          <span className={compact ? "sr-only" : undefined}>登出</span>
         </button>
       </div>
 
@@ -224,12 +251,12 @@ export default function TopBar({
         onClick={onToggleTheme}
         title={themeAction}
         aria-label={themeAction}
-        className="flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-md text-sm text-content-muted transition-colors hover:bg-surface-sunken hover:text-content lg:w-auto lg:px-3"
+        className={`flex h-9 w-9 shrink-0 items-center justify-center gap-2 rounded-md text-sm text-content-muted transition-colors hover:bg-surface-sunken hover:text-content ${compact ? "" : "lg:w-auto lg:px-3"}`}
       >
         <span aria-hidden="true" className="material-symbols-outlined text-[1.125rem]">
           {theme === "dark" ? "light_mode" : "dark_mode"}
         </span>
-        <span className="hidden whitespace-nowrap lg:inline">{theme === "dark" ? "切換淺色" : "切換深色"}</span>
+        <span className={`hidden whitespace-nowrap ${compact ? "" : "lg:inline"}`}>{theme === "dark" ? "切換淺色" : "切換深色"}</span>
       </button>
     </header>
   );

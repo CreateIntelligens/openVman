@@ -192,15 +192,16 @@ export default function QuestionEditor({
           <div className="grid gap-1">
             <label className={fieldClass}>語言
               <select className="input w-full" aria-required="true" value={language} disabled={disabled}
-                aria-describedby="question-language-hint"
+                aria-describedby={missingLanguage ? "question-language-hint" : undefined}
                 onChange={(event) => chooseLanguage(event.target.value as KnowledgeLanguage | "")}>
                 <option value="">選擇語言</option>
                 {Object.entries(KNOWLEDGE_LANGUAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            <p id="question-language-hint" className="text-xs text-content-muted">
-              {missingLanguage ? "先選語言，才能填寫題目。" : "分類只列出這個語言的分類。"}
-            </p>
+            {/* 選了語言後不再加說明：沒有語言資料夾的專案會列出全部分類，寫「只列出這個語言的分類」反而誤導（VH-446）。 */}
+            {missingLanguage && (
+              <p id="question-language-hint" className="text-xs text-content-muted">先選語言，才能填寫題目。</p>
+            )}
           </div>
         )}
         <fieldset disabled={disabled || missingLanguage} className="space-y-4">

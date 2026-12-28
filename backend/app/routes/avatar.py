@@ -24,6 +24,7 @@ from app.auth.resources import (
     resolve_admin_scope,
     resolve_resource,
 )
+from app.auth.repository_errors import ResourceConflictError
 from app.auth.runtime import AuthRuntime, get_auth_runtime
 from app.avatar import jobs as avatar_jobs
 from app.avatar.gnm_sidecar import GnmDataError
@@ -43,6 +44,7 @@ from app.avatar.validation import (
     validate_video_bytes,
 )
 from app.config import get_tts_config
+from app.utils.log_safe import log_safe
 from app.utils.upload import (
     UploadLimitError,
     as_http_exception,
@@ -166,6 +168,29 @@ def _refuse_foreign_row(
         raise HTTPException(status_code=409, detail=f"角色 ID 已被使用：{char_id}")
 
 
+def _register_new_character(
+    runtime: AuthRuntime, char_id: str, label: str, project_id: str | None,
+) -> None:
+    """Register an uploaded character; a leftover row is reused only when it is the same."""
+    visibility = ResourceVisibility.PROJECT if project_id else ResourceVisibility.SYSTEM_PUBLIC
+    metadata: dict[str, object] = {"label": label} if label else {}
+    try:
+        runtime.resources.register(
+            resource_type=ResourceType.AVATAR_CHARACTER,
+            resource_id=char_id,
+            owner_user_id=None,
+            visibility=visibility,
+            owner_project_id=project_id,
+            metadata=metadata,
+        )
+    except ResourceConflictError:
+        row = runtime.resources.get(ResourceType.AVATAR_CHARACTER, char_id)
+        if row is None or (row.owner_project_id, row.visibility) != (project_id, visibility):
+            raise
+        logger.warning("character reuses a leftover registration char_id=%s", log_safe(char_id))
+        runtime.resources.update_metadata(ResourceType.AVATAR_CHARACTER, char_id, metadata)
+
+
 def _job_in_scope(
     runtime: AuthRuntime, admin: CurrentAccount, job: dict,
 ) -> bool:
@@ -287,28 +312,22 @@ async def create_character(
     except InvalidUpload as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
 
+    store = get_store()
     try:
-        character = get_store().create_character(
+        character = store.create_character(
             char_id=cid, label=label, video_bytes=video_bytes, data_bytes=data_bytes
         )
-        try:
-            visibility = (
-                ResourceVisibility.PROJECT
-                if norm_project_id
-                else ResourceVisibility.SYSTEM_PUBLIC
-            )
-            runtime.resources.register(
-                resource_type=ResourceType.AVATAR_CHARACTER,
-                resource_id=cid,
-                owner_user_id=None,
-                visibility=visibility,
-                owner_project_id=norm_project_id,
-                metadata={"label": label} if label else {},
-            )
-        except Exception:
-            pass
     except CharacterExists as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    try:
+        _register_new_character(runtime, cid, label, norm_project_id)
+    except Exception as exc:
+        # 沒登錄的人物誰都讀不到：把檔案收回，同一個 ID 才能重新上傳。
+        logger.exception("character_register_failed char_id=%s", log_safe(cid))
+        store.delete_character(cid)
+        if isinstance(exc, ResourceConflictError):
+            raise HTTPException(status_code=409, detail=f"角色 ID 已被使用：{cid}") from exc
+        raise HTTPException(status_code=500, detail="角色登錄失敗，沒有建立，請再上傳一次") from exc
     return {"status": "ok", "character": character}
 
 
@@ -465,13 +484,15 @@ async def delete_character(
         raise HTTPException(status_code=404, detail=f"角色不存在：{cid}")
     _guard_not_bound(cid)
     try:
-        store.delete_character(cid)
-        try:
-            runtime.resources.unregister(ResourceType.AVATAR_CHARACTER, cid)
-        except Exception:
-            pass
+        store.delete_character(
+            cid,
+            unregister=lambda: runtime.resources.unregister(ResourceType.AVATAR_CHARACTER, cid),
+        )
     except CharacterNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("character_delete_failed char_id=%s", log_safe(cid))
+        raise HTTPException(status_code=500, detail="角色刪除失敗，角色還在，請再試一次") from exc
     return {"status": "ok", "char_id": cid}
 
 
@@ -591,7 +612,7 @@ async def create_gnm_job(
     _admin: CurrentAccount = Depends(require_admin),
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ):
-    """排一件 gnm 產製，約 7 分鐘；用 GET /api/v1/avatar/jobs/{job_id} 追進度。
+    """排一件 gnm 產製，約 7～12 分鐘；用 GET /api/v1/avatar/jobs/{job_id} 追進度。
 
     只產生資料，不切換引擎，失敗也不影響原版。照片限 png／jpg／webp，上限同圖片來源。
     """
@@ -673,6 +694,13 @@ async def rename_character(
                 owner_user_id=None,
                 visibility=ResourceVisibility.SYSTEM_PUBLIC,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            store.rename_character(new_cid, cid)
+            if isinstance(exc, ResourceConflictError):
+                logger.warning("character rename lost its new id to another char_id=%s", log_safe(new_cid))
+                raise HTTPException(
+                    status_code=409, detail=f"角色 ID 已被使用：{new_cid}",
+                ) from exc
+            logger.exception("character_register_failed char_id=%s", log_safe(new_cid))
+            raise HTTPException(status_code=500, detail="角色改名失敗，已還原") from exc
     return {"status": "ok", "character": character}

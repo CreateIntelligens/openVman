@@ -158,6 +158,28 @@ describe("useSessionBrowser filters (VH-452)", () => {
     expect(result.current.filtersDirty).toBe(false);
   });
 
+  it("puts the sort back to the most recently updated as well (VH-478)", async () => {
+    const { result } = await renderBrowser();
+    await waitFor(() => expect(result.current.sessions).toHaveLength(2));
+    act(() => result.current.setSortKey("message_count"));
+    act(() => result.current.applyFilters());
+    expect(result.current.sessions.map((s) => s.session_id)).toEqual(["old", "new"]);
+    expect(result.current.canResetFilters).toBe(true);
+
+    act(() => result.current.resetFilters());
+
+    expect(result.current.sortKey).toBe("updated_at");
+    expect(result.current.sessions.map((s) => s.session_id)).toEqual(["new", "old"]);
+    expect(result.current.canResetFilters).toBe(false);
+    expect(result.current.filtersDirty).toBe(false);
+  });
+
+  it("offers the reset when only the sort was changed (VH-478)", async () => {
+    const { result } = await renderBrowser();
+    act(() => result.current.setSortKey("created_at"));
+    expect(result.current.canResetFilters).toBe(true);
+  });
+
   it("will not apply a range longer than 3 months (VH-451)", async () => {
     const { result } = await renderBrowser();
     act(() => {

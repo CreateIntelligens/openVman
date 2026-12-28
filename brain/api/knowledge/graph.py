@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,6 +35,7 @@ from knowledge.graph_extractor import (
 )
 from knowledge.workspace import ensure_workspace_scaffold, get_workspace_root
 
+logger = logging.getLogger("brain.knowledge.graph")
 
 GRAPH_SUBDIR = "graphify-out"
 MAX_HTML_NODES = 5000
@@ -357,8 +359,11 @@ class _GraphSink:
                     nodes.extend(frag.get("nodes", []))
                     edges.extend(frag.get("edges", []))
                     hyperedges.extend(frag.get("hyperedges", []))
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001 - 一份壞掉不該讓整張圖譜做不出來
+                    logger.warning(
+                        "graph_fragment_unreadable project=%s document=%r error=%s",
+                        self.project_id, rel, type(exc).__name__,
+                    )
         return {
             "nodes": nodes,
             "edges": edges,
