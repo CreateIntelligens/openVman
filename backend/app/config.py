@@ -294,9 +294,13 @@ class TTSRouterConfig(BaseSettings):
     document_reader_concurrency: int = Field(
         default=8, ge=1, le=32, validation_alias="DOCUMENT_READER_CONCURRENCY",
     )
-    # 每一頁都是一次付費呼叫，上傳請求也要在 nginx 的 300 秒內回來。
+    # 上傳請求要在 nginx 的 300 秒內回來：超過這個秒數就不再送下一批，整份失敗。
+    document_reader_total_seconds: float = Field(
+        default=200, gt=0, validation_alias="DOCUMENT_READER_TOTAL_SECONDS",
+    )
+    # 每一頁都是一次付費呼叫。實測一批 8 頁約 9 秒，100 頁約 2 分鐘。
     document_reader_max_pages: int = Field(
-        default=200, gt=0, validation_alias="DOCUMENT_READER_MAX_PAGES",
+        default=100, gt=0, validation_alias="DOCUMENT_READER_MAX_PAGES",
     )
     pdf_inspector_enabled: bool = Field(
         default=True,

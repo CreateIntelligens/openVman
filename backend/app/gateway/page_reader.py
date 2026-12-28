@@ -25,12 +25,14 @@ from app.usage_ledger_client import record_usage_event
 
 logger = logging.getLogger("gateway.page_reader")
 
+# 沒有文字的頁要明講。空白回覆分不出是「這頁沒字」還是「模型漏讀」。
+_NO_TEXT = "［本頁沒有文字］"
 _PLAIN_UNITS = "數字和單位用一般文字寫，例如 5MΩ、m³/min、45°，不要用 LaTeX 或 $ 符號。"
 PAGE_PROMPT = (
     "這是文件掃描出來的一頁。把頁面上的文字完整抄成 Markdown，照閱讀順序，"
     "標題用 #，表格用 Markdown 表格。只抄看得到的字，不翻譯、不改寫、不補充、不摘要；"
     "型號、數字、單位逐字照抄。看不清楚的地方寫［看不清楚］，不要猜。"
-    "整頁沒有文字就什麼都不要輸出。只輸出內容，不要加說明。" + _PLAIN_UNITS
+    f"整頁都沒有文字（例如只有照片）就只輸出 {_NO_TEXT}。只輸出內容，不要加說明。" + _PLAIN_UNITS
 )
 IMAGE_PROMPT = (
     "用繁體中文說明這張圖片。圖上有文字時，先把文字完整逐字抄下來，"
@@ -175,11 +177,13 @@ def _read(jpeg: bytes, prompt: str, *, trace_id: str, **ask: Any) -> str:
     """
     best = _ask_gemini(jpeg, prompt, **ask)
     for _ in range(_SHORT_RETRIES):
-        if len(best) >= _SHORT_ANSWER:
+        if len(best) >= _SHORT_ANSWER or best == _NO_TEXT:
             break
         logger.info("page_reader_short_answer trace_id=%s chars=%d", trace_id, len(best))
         best = max(best, _ask_gemini(jpeg, prompt, **ask), key=len)
-    return best
+    if not best:
+        raise PageReadError("Gemini returned nothing for the page")
+    return "" if best == _NO_TEXT else best
 
 
 def read_image(file_path: str, *, trace_id: str, cfg: Any, project_id: str = "") -> str:
@@ -222,11 +226,13 @@ def read_scanned_pdf(
         )
 
     import pypdfium2 as pdfium
+    from docling.utils.locks import pypdfium2_lock
 
     texts = {page.page: page.markdown for page in found}
     api_key = _gemini_key(project_id)
     workers = int(knob(cfg, "document_reader_concurrency"))
     started = time.monotonic()
+    deadline = started + knob(cfg, "document_reader_total_seconds")
 
     def one(job: tuple[int, bytes]) -> tuple[int, str]:
         index, jpeg = job
@@ -238,23 +244,32 @@ def read_scanned_pdf(
         except PageReadError as exc:
             raise PageReadError(f"PDF 第 {index + 1} 頁是掃描圖，讀不出文字（{exc}）") from exc
 
-    document = pdfium.PdfDocument(file_path)
+    with pypdfium2_lock:
+        document = pdfium.PdfDocument(file_path)
     try:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            # PDFium 不能多執行緒，所以在這裡畫圖；一次只畫一批，幾百頁的圖不會同時佔記憶體。
+            # 一次只畫一批，上百頁的圖不會同時佔記憶體。
             for start in range(0, len(scanned), workers):
+                # 前面的代理到時間就斷線，再讀下去只是替沒人收的結果付費。
+                if time.monotonic() > deadline:
+                    raise PageReadError(
+                        f"掃描頁太多，時間內只讀完 {start}／{len(scanned)} 頁，請分成幾份上傳"
+                    )
                 batch = []
                 for index in scanned[start:start + workers]:
-                    page = document[index]
-                    scale = _MAX_SIDE / max(page.get_size())
-                    picture = page.render(scale=scale).to_pil()
+                    # PDFium 整個程序只能一次一個呼叫，別的上傳和 Docling 也在用，共用 Docling 那把鎖。
+                    with pypdfium2_lock:
+                        page = document[index]
+                        scale = _MAX_SIDE / max(page.get_size())
+                        picture = page.render(scale=scale).to_pil().copy()
                     darkest, lightest = picture.convert("L").getextrema()
                     # 空白頁不必花錢問，問了也只會得到一句「看不清楚」。
                     if lightest - darkest > _BLANK_CONTRAST:
                         batch.append((index, _jpeg(picture)))
                 texts.update(pool.map(one, batch))
     finally:
-        document.close()
+        with pypdfium2_lock:
+            document.close()
 
     logger.info(
         "scanned_pdf_read trace_id=%s file=%s scanned=%d pages=%d seconds=%.1f",

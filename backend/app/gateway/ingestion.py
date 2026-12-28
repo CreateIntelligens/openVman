@@ -395,6 +395,9 @@ def _attempt_pdf_repair_backend(
             repaired_markdown = _ingest_without_repair(
                 repaired_file_path, trace_id, cfg, "docling", project_id,
             )
+        except ScannedPageError:
+            # 修好了，是讀圖失敗；換一個修復工具只會把同樣的頁再付費讀一次。
+            raise
         except Exception as exc:
             logger.warning(
                 "pdf_repair_rerun_failed trace_id=%s backend=%s err=%s",
@@ -433,6 +436,8 @@ def _attempt_pdf_repair_backend(
             pages_after,
         )
         return _to_ingestion_result(repaired_markdown, page_count=pages_after)
+    except ScannedPageError:
+        raise
     except Exception as exc:
         logger.warning(
             "pdf_repair_backend_exception trace_id=%s backend=%s err=%s",

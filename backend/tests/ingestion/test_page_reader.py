@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -14,7 +15,7 @@ from app.gateway.ingestion import ScannedPageError, ingest_document
 
 _CFG = SimpleNamespace(
     document_reader_model="gemini-test", document_reader_timeout_seconds=5,
-    document_reader_concurrency=2, document_reader_max_pages=5,
+    document_reader_concurrency=2, document_reader_max_pages=5, document_reader_total_seconds=60,
     pdf_inspector_enabled=False, pdf_repair_enabled=True, docling_fallback_to_anydoc=True,
 )
 
@@ -136,6 +137,27 @@ class TestScannedPdf:
         assert self._read(_pdf(tmp_path, 2, blank=1), _pages(False, True)) == "text 0"
         assert gemini.requests == []
 
+    def test_a_page_with_only_a_photo_is_not_a_failure(self, gemini, tmp_path):
+        gemini.answers = [_answer(page_reader._NO_TEXT)]
+        assert self._read(_pdf(tmp_path, 2), _pages(False, True)) == "text 0"
+        assert len(gemini.requests) == 1
+
+    def test_a_page_that_stays_silent_fails_the_file(self, gemini, tmp_path):
+        """空白回覆曾被當成「這頁沒字」，混合型 PDF 會少一頁還顯示成功。"""
+        gemini.answers = [_answer("")]
+        with pytest.raises(page_reader.PageReadError, match="第 2 頁"):
+            self._read(_pdf(tmp_path, 2), _pages(False, True))
+
+    def test_no_new_pages_are_paid_for_after_the_deadline(self, gemini, tmp_path, monkeypatch):
+        gemini.answers = [_answer("x" * 300)]
+        # 每次呼叫花 31 秒：第一批兩頁讀完就超過 60 秒。
+        monkeypatch.setattr(page_reader, "time", SimpleNamespace(
+            monotonic=lambda: 31 * len(gemini.requests), sleep=lambda _: None,
+        ))
+        with pytest.raises(page_reader.PageReadError, match="2／4 頁"):
+            self._read(_pdf(tmp_path, 4), _pages(*[True] * 4))
+        assert len(gemini.requests) == 2
+
     def test_a_short_answer_is_asked_for_again_and_the_fullest_kept(self, gemini, tmp_path):
         """型錄最密的一頁有時只回一個數字，看起來卻像正常結束。"""
         full = "規格 " * 100
@@ -169,6 +191,34 @@ def test_a_scanned_upload_never_reaches_docling_or_repair(gemini, tmp_path):
             ingest_document(_pdf(tmp_path, 1), "t", _CFG, "p1")
     convert.assert_not_called()
     repair.assert_not_called()
+
+
+def test_a_page_failure_after_repair_is_not_repaired_again(gemini, tmp_path):
+    broken = tmp_path / "broken.pdf"
+    broken.write_bytes(b"%PDF-1.4 broken")
+
+    def repair(command, timeout):
+        Path(command[-1]).write_bytes(Path(_pdf(tmp_path, 1)).read_bytes())
+        return True
+
+    calls = []
+
+    def pages(path):
+        calls.append(path)
+        if path == str(broken):
+            raise RuntimeError("xref")
+        return _pages(True)(path)
+
+    gemini.answers = [httpx.Response(400, json={})]
+    with (
+        patch.dict("sys.modules", pdf_inspector=SimpleNamespace(extract_pages_markdown=pages)),
+        patch("app.gateway.ingestion._convert", side_effect=RuntimeError("xref")),
+        patch("app.gateway.ingestion._run_cmd", side_effect=repair),
+        patch("app.gateway.ingestion._lightweight_pdf_sanity_check", return_value=True),
+        pytest.raises(ScannedPageError),
+    ):
+        ingest_document(str(broken), "t", _CFG, "p1")
+    assert len(calls) == 2
 
 
 def test_docling_runs_without_its_own_ocr(monkeypatch):

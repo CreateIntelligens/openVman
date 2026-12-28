@@ -279,7 +279,8 @@ PDF_REPAIR_TIMEOUT_MS=120000
 DOCUMENT_READER_MODEL=gemini-3.5-flash-lite
 DOCUMENT_READER_TIMEOUT_SECONDS=60
 DOCUMENT_READER_CONCURRENCY=8
-DOCUMENT_READER_MAX_PAGES=200
+DOCUMENT_READER_TOTAL_SECONDS=200
+DOCUMENT_READER_MAX_PAGES=100
 ```
 
 調整建議：
@@ -293,7 +294,7 @@ DOCUMENT_READER_MAX_PAGES=200
 
 `backend/app/gateway/page_reader.py` 把圖縮到最長邊 3200 像素、用高解析度送 Gemini，要求逐字照抄、不猜。金鑰用專案自己的，沒有就用系統共用的；用量記成 `document_read`。
 
-- 空白頁不送。內容少於 200 字會重讀最多兩次，取最完整的一次，因為模型偶爾只回幾個字卻顯示正常結束。
+- 空白頁不送；只有照片、沒有字的頁由模型明確回報，不算漏讀。內容少於 200 字會重讀最多兩次，取最完整的一次，因為模型偶爾只回幾個字卻顯示正常結束。
 - 任何一頁讀不出來，整份上傳失敗並說明第幾頁，不會存進少一頁的文件。
 - 數字極密的頁（一頁三百多個數字）仍可能漏掉一列，重要規格表上傳後要對一次原稿。
 - 上傳的圖片與影片影格也走這裡；部署自己開了 VLM 時先用 VLM。
