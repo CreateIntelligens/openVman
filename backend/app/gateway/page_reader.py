@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+import math
 import re
 import time
 from collections.abc import Callable
@@ -45,7 +46,8 @@ IMAGE_PROMPT = (
 _MAX_SIDE = 3200
 _RESOLUTION = "MEDIA_RESOLUTION_HIGH"
 _SHORT_ANSWER = 200
-_BLANK_CONTRAST = 16
+# 只略過純色頁；淡色字的頁明暗差也很小，寧可多問一次。
+_BLANK_CONTRAST = 2
 _SHORT_RETRIES = 2
 _BUSY_WAITS = (1.0, 4.0)
 _MAX_OUTPUT_TOKENS = 16384
@@ -100,10 +102,13 @@ def _jpeg(image: Any) -> bytes:
 
 def _ask_gemini(
     jpeg: bytes, prompt: str, *, cfg: Any, api_key: str, project_id: str,
+    deadline: float = math.inf,
 ) -> str:
     """Gemini's answer for one picture; an empty string means it saw nothing."""
     model = cfg.document_reader_model
     started = time.monotonic()
+    if started >= deadline:
+        raise PageReadError("超過讀取時限")
     request = {
         "url": f"{GOOGLE_API_BASE}/{model}:generateContent",
         "headers": {"x-goog-api-key": api_key},
@@ -120,13 +125,15 @@ def _ask_gemini(
                 "mediaResolution": _RESOLUTION,
             },
         },
-        "timeout": knob(cfg, "document_reader_timeout_seconds"),
+        "timeout": min(knob(cfg, "document_reader_timeout_seconds"), deadline - started),
     }
     try:
         response = httpx.post(**request)
         for wait in _BUSY_WAITS:
-            if response.status_code not in _RETRY_STATUS:
+            remaining = deadline - time.monotonic() - wait
+            if response.status_code not in _RETRY_STATUS or remaining <= 0:
                 break
+            request["timeout"] = min(request["timeout"], remaining)
             time.sleep(wait)
             response = httpx.post(**request)
     except httpx.HTTPError as exc:
@@ -239,7 +246,7 @@ def read_scanned_pdf(
         try:
             return index, _read(
                 jpeg, PAGE_PROMPT, trace_id=f"{trace_id}-p{index + 1}",
-                cfg=cfg, api_key=api_key, project_id=project_id,
+                cfg=cfg, api_key=api_key, project_id=project_id, deadline=deadline,
             )
         except PageReadError as exc:
             raise PageReadError(f"PDF 第 {index + 1} 頁是掃描圖，讀不出文字（{exc}）") from exc
@@ -267,6 +274,9 @@ def read_scanned_pdf(
                     if lightest - darkest > _BLANK_CONTRAST:
                         batch.append((index, _jpeg(picture)))
                 texts.update(pool.map(one, batch))
+    except pdfium.PdfiumError as exc:
+        # 已經知道有掃描頁，不能退回 Docling：它不看圖，會少掉這些頁還顯示成功。
+        raise PageReadError(f"掃描頁畫不出來：{exc}") from exc
     finally:
         with pypdfium2_lock:
             document.close()

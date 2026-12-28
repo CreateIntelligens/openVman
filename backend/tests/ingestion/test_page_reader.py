@@ -158,6 +158,29 @@ class TestScannedPdf:
             self._read(_pdf(tmp_path, 4), _pages(*[True] * 4))
         assert len(gemini.requests) == 2
 
+    def test_a_page_that_cannot_be_drawn_fails_the_file(self, gemini, tmp_path, monkeypatch):
+        import pypdfium2 as pdfium
+
+        def broken(self, **_):
+            raise pdfium.PdfiumError("bad page")
+
+        monkeypatch.setattr(pdfium.PdfPage, "render", broken)
+        with pytest.raises(page_reader.PageReadError, match="bad page"):
+            self._read(_pdf(tmp_path, 2), _pages(False, True))
+
+    def test_faint_text_is_still_sent(self, gemini, tmp_path):
+        gemini.answers = [_answer("淡色字 " * 60)]
+        sheet = Image.new("RGB", (120, 160), "white")
+        sheet.paste((244, 244, 244), (20, 20, 60, 40))
+        sheet.save(tmp_path / "faint.pdf")
+        assert "淡色字" in self._read(str(tmp_path / "faint.pdf"), _pages(True))
+
+    def test_a_request_near_the_deadline_gets_only_the_time_left(self, gemini, tmp_path):
+        gemini.answers = [_answer("x" * 300)]
+        cfg = SimpleNamespace(**{**vars(_CFG), "document_reader_total_seconds": 3})
+        page_reader.read_scanned_pdf(_pdf(tmp_path, 1), trace_id="t", cfg=cfg, pages=_pages(True))
+        assert 0 < gemini.requests[0]["timeout"] <= 3
+
     def test_a_short_answer_is_asked_for_again_and_the_fullest_kept(self, gemini, tmp_path):
         """型錄最密的一頁有時只回一個數字，看起來卻像正常結束。"""
         full = "規格 " * 100
