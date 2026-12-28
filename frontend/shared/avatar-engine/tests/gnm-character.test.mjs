@@ -359,3 +359,15 @@ test('a character that loads after a suspension is on screen again', () => onPag
   await assert.rejects(load());
   assert.ok(engine.player.running);
 }));
+
+test('a photo keeps its own opening unless the caller explicitly selects one', () => {
+  const engine = Object.create(AvatarEngine.prototype);
+  const { made } = player();
+  assert.equal(made.tuning.opening, 1.3);
+  assert.equal(engine.setTuning({ speed: 1.2 }).opening, 1.8);
+  made.setTuning(engine.tuning);
+  assert.equal(made.tuning.opening, 1.3);
+  engine.player = made;
+  assert.equal(engine.setTuning({ opening: 1.8 }).opening, 1.8);
+  assert.equal(engine.setTuning({ opening: NaN }).opening, 1.3);
+});

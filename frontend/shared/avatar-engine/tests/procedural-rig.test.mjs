@@ -286,11 +286,11 @@ test('opening moves the lower lip most and the upper lip a little, with both lip
   const spreadLift = rest.upper[1] - spread.upper[1];
   // As in the original, a spread sound lifts the upper lip a little; the lower lip still parts it.
   assert.ok(spreadLift > 0 && spreadLift < spread.lower[1] - rest.lower[1], 'spread sounds lift the upper lip a little');
-  const outerY = (pose, index) => pose.skin[(80 + index) * 7 + 1];
-  const moved = outerY(open, 60) - outerY(rest, 60);
-  // The lower lip moves as one piece; its inner edge stays a little higher while the
-  // original's overlap is taken up.
-  assert.ok(moved >= lowerDrop * 0.9 && moved <= lowerDrop * 1.6, `outer lip ${moved} against inner ${lowerDrop}`);
+  // A wide vowel stretches the lips vertically without scaling up the whole mouth.
+  for (const pose of [open, snapshot(binding, WIDE)]) {
+    const ratio = pose.width / rest.width;
+    assert.ok(ratio > 0.97 && ratio < 1.03, `width relative to rest: ${ratio}`);
+  }
 });
 
 test('the jaw carries the chin while the nose and the crop edge stay still', async () => {
@@ -387,9 +387,7 @@ test('a smiling frame never folds the skin over its own opening', async () => {
   }
 });
 
-test('each lip keeps close to its own thickness as the mouth opens', async () => {
-  // The original moves each lip as a piece; letting the inner and outer edges drift
-  // apart made the lips swell, most on thin upper lips and smiling videos.
+test('a wider vowel pulls the upper lip thinner without swelling the lower lip', async () => {
   const smiling = (lift) => {
     const ring = (a, b) => Array.from({ length: 20 }, (_, i) => {
       const angle = i * Math.PI / 10, x = -Math.cos(angle) * a;
@@ -400,15 +398,19 @@ test('each lip keeps close to its own thickness as the mouth opens', async () =>
   for (const frame of [(await rig()).frames[0], smiling(8)]) {
     const binding = new CharacterBinding({ ...await loadCharacter(), frames: [frame] });
     const rest = binding.restFrame(0);
-    for (const name of ['e', 'i', 'o', 'a', 'ai']) {
-      binding.update(0, SOUNDS[name]);
-      for (const i of [10, 20, 30, 50, 60, 70]) {
+    const measure = strength => {
+      binding.update(0, SOUNDS.a.map((value, k) => k < 6 ? value * strength : value));
+      return [20, 60].map(i => {
         const inner = rest.innerLocal[i][1] + binding.innerShift[i * 2 + 1];
         const outer = rest.outerLocal[i][1] + binding.outerShift[i * 2 + 1];
-        const ratio = Math.abs(outer - inner) / rest.thickness[i];
-        assert.ok(ratio > 0.84 && ratio < 1.16, `${name} point ${i}: thickness ${ratio}`);
-      }
-    }
+        return Math.abs(outer - inner) / rest.thickness[i];
+      });
+    };
+    const closed = measure(0), half = measure(0.5), wide = measure(1);
+    for (const ratio of closed) assert.ok(Math.abs(ratio - 1) < 0.03, `closed ${ratio}`);
+    assert.ok(half[0] < closed[0] - 0.1 && wide[0] < half[0] - 0.05, `upper ${half} to ${wide}`);
+    assert.ok(wide[0] >= 0.59 && wide[0] <= 0.71, `upper ${wide[0]}`);
+    assert.ok(wide[1] >= 0.73 && wide[1] <= half[1] && half[1] <= closed[1], `lower ${half} to ${wide}`);
   }
 });
 
@@ -531,7 +533,7 @@ test('peak openings read clearly while small ones stay small', async () => {
   assert.ok(widthOf(SOUNDS.ai) > 0.12, `ai ${widthOf(SOUNDS.ai)}`);
   assert.ok(widthOf(SOUNDS.a) > 0.11, `a ${widthOf(SOUNDS.a)}`);
   assert.ok(widthOf(WIDE) > 0.2, `wide ${widthOf(WIDE)}`);
-  assert.ok(widthOf(SOUNDS.u) < 0.08, `u ${widthOf(SOUNDS.u)}`);
+  assert.ok(widthOf(SOUNDS.u) < widthOf(SOUNDS.a) * 0.5, `u ${widthOf(SOUNDS.u)}`);
 });
 
 test('extreme finite model output remains bounded and mouth gap stays positive', async () => {
@@ -849,16 +851,35 @@ test('the lower teeth stay with an open lower lip even when the jaw reads near z
   }
 });
 
-test('speech shows the upper teeth, more the wider it opens, and only the edge of the lower', async () => {
+test('a softly spoken vowel clears the overlap and reveals the mouth interior', async () => {
+  const binding = new CharacterBinding(await rig());
+  const quiet = SOUNDS.a.map((value, k) => k < 6 ? value * 0.2 : value);
+  const g = binding.update(0, quiet);
+  assert.ok(g.gap / g.width > 0.02 && g.exposure > 0.4, `gap ${g.gap / g.width}, exposure ${g.exposure}`);
+});
+
+test('upper teeth occupy at most 32 percent of the opening even with teeth turned up', async () => {
+  const binding = new CharacterBinding(await rig());
+  for (const teeth of [1, 1.8]) {
+    binding.tuning = { ...binding.tuning, teeth };
+    for (const sound of [...Object.values(SOUNDS), WIDE]) {
+      const { dental } = binding.update(0, sound);
+      const showing = dental.upperEdge - dental.upperLip;
+      assert.ok(showing <= 0.32 * dental.opening + 1e-9, `${showing} of ${dental.opening}`);
+    }
+  }
+});
+
+test('upper teeth stop at the cap while more of the lower row shows on wide vowels', async () => {
   const binding = new CharacterBinding(await rig());
   const showing = controls => {
-    const { dental, opening, width } = binding.update(0, controls);
-    return { upper: dental.upperEdge - dental.upperLip, lower: opening / width - (dental.lowerEdge - dental.upperLip) };
+    const { dental } = binding.update(0, controls);
+    return { upper: dental.upperEdge - dental.upperLip, lower: dental.opening - (dental.lowerEdge - dental.upperLip) };
   };
   assert.ok(showing(SOUNDS.bilabial).upper < 0.005, 'behind the lips on m, b, p');
   const [e, a, wide] = [SOUNDS.e, SOUNDS.a, WIDE].map(showing);
-  assert.ok(e.upper > 0.01 && a.upper > e.upper && wide.upper > a.upper, `${e.upper} ${a.upper} ${wide.upper}`);
-  assert.ok(wide.lower < wide.upper * 0.75, `lower ${wide.lower} vs upper ${wide.upper}`);
+  assert.ok(e.upper > 0.01 && a.upper > e.upper && Math.abs(a.upper - 0.055) < 1e-6 && wide.upper === a.upper, `${e.upper} ${a.upper} ${wide.upper}`);
+  assert.ok(wide.lower > a.lower && Math.abs(wide.lower - 0.06) < 1e-6, `lower ${wide.lower} vs upper ${wide.upper}`);
 });
 
 test('a smile does not come back between two words', async () => {
@@ -934,7 +955,9 @@ test('嘴型權重先收嘴，遮擋時停畫，舊資料與滿權重相同', as
   assert.equal(render(0).neutral, true);
   assert.ok(render(0.5).gap < full.gap);
   assert.ok(render(0.5).gap > render(0).gap);
-  assert.ok(render(0.5).dental.upperEdge < full.dental.upperEdge);
+  // The lip itself drops as the mouth closes. Measure how much tooth remains below it.
+  const showing = ({ dental }) => dental.upperEdge - dental.upperLip;
+  assert.ok(showing(render(0.5)) < showing(full));
   for (const invalid of [-1, 2, NaN, null]) assert.throws(() => render(invalid));
 });
 
