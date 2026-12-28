@@ -597,6 +597,7 @@ async def create_gnm_job(
     store = get_store()
     if not store.exists(cid):
         raise HTTPException(status_code=404, detail=f"角色不存在：{cid}")
+    made_at = store.made_at(cid)
     resource = runtime.resources.get(ResourceType.AVATAR_CHARACTER, cid)
     jobs_dir = Path(cfg.avatar_jobs_dir)
     jobs_dir.mkdir(parents=True, exist_ok=True)
@@ -615,6 +616,7 @@ async def create_gnm_job(
             source_name=photo.filename or "photo",
             source_path=tmp_path,
             suffix=suffix,
+            made_at=made_at,
         )
         tmp_path = None
     except UploadLimitError as exc:

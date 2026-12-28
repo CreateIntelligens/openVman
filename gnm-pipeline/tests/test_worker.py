@@ -139,6 +139,18 @@ def test_a_worker_that_was_stopped_in_order_left_nothing_to_fail():
     assert redis.waiting == ["j1:1"] and redis.record["state"] == "running"
 
 
+def test_a_job_that_cannot_even_start_is_failed_and_the_reason_kept_for_the_log(job, monkeypatch, caplog):
+    start, redis, _ = job
+
+    async def refuse(*args, **options):
+        raise OSError(11, "Resource temporarily unavailable")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", refuse)
+    start("")
+    assert redis.record["state"] == "failed" and "unavailable" not in redis.record["error"]
+    assert "unavailable" in caplog.text
+
+
 def test_a_deleted_job_is_not_brought_back(job):
     start, redis, _ = job
     redis.store.clear()

@@ -1,5 +1,6 @@
 """Adding gnm data to a character from one photo, by way of the queue."""
 
+import asyncio
 import io
 import json
 
@@ -90,6 +91,66 @@ def test_one_at_a_time_for_a_character(ready):
     worker(redis, job, made=None, state="failed", error="照片裡找不到臉")
     assert client.get("/api/v1/avatar/jobs").json()["jobs"][0]["error"] == "照片裡找不到臉"
     assert ask(client).status_code == 200
+
+
+def test_an_old_photo_is_not_run_again_while_a_new_one_is_made(ready):
+    client, redis, pool, _ = ready
+    old = ask(client).json()["job"]
+    worker(redis, old, made=None, state="failed", error="照片裡找不到臉")
+    new = ask(client).json()["job"]
+    assert client.post(f"/api/v1/avatar/jobs/{old['job_id']}/retry").status_code == 409
+    # Done, but nobody has looked yet, so the character does not have it.
+    worker(redis, new)
+    assert client.post(f"/api/v1/avatar/jobs/{old['job_id']}/retry").status_code == 409
+    assert client.get(f"/api/v1/avatar/jobs/{new['job_id']}").json()["job"]["state"] == "done"
+    assert client.post(f"/api/v1/avatar/jobs/{old['job_id']}/retry").status_code == 200
+    assert len(pool.calls) == 3
+
+
+def test_two_requests_at_the_same_moment_make_one_job(ready, monkeypatch):
+    _, redis, pool, tmp_path = ready
+    for name in ("get", "set"):                      # a real Redis lets the other request go on here
+        plain = getattr(redis, name)
+
+        async def slow(*args, _plain=plain, **options):
+            await asyncio.sleep(0)
+            return await _plain(*args, **options)
+
+        monkeypatch.setattr(redis, name, slow)
+
+    async def both():
+        photos = [tmp_path / f"{n}.png" for n in range(2)]
+        for path in photos:
+            path.write_bytes(photo())
+        return await asyncio.gather(*(avatar_jobs.submit_gnm_job(
+            char_id="hero", label="主角", project_id=None, created_by="a", source_name="me.png",
+            source_path=str(path), suffix=".png", made_at="") for path in photos), return_exceptions=True)
+
+    answers = asyncio.run(both())
+    assert [type(answer) for answer in answers].count(avatar_jobs.JobPending) == 1, answers
+    assert len(pool.calls) == 1
+
+
+def test_a_character_made_anew_under_the_same_name_does_not_get_it(ready, monkeypatch):
+    client, redis, _, tmp_path = ready
+    job = ask(client).json()["job"]
+    store = avatar_routes.get_store()
+    store.delete_character("hero")
+    monkeypatch.setattr("app.avatar.store._now", lambda: "2099-01-01T00:00:00Z")
+    store.create_character(char_id="hero", label="別人", video_bytes=b"v", data_bytes=b"d")
+    worker(redis, job)
+    done = client.get(f"/api/v1/avatar/jobs/{job['job_id']}").json()["job"]
+    assert done["state"] == "failed" and "重新建立" in done["error"]
+    assert not (tmp_path / "avatar/hero" / GNM_FILENAME).exists()
+
+
+def test_a_character_that_was_only_changed_still_gets_it(ready):
+    client, redis, _, tmp_path = ready
+    job = ask(client).json()["job"]
+    avatar_routes.get_store().update_label("hero", "新名字")
+    worker(redis, job)
+    assert client.get(f"/api/v1/avatar/jobs/{job['job_id']}").json()["job"]["state"] == "done"
+    assert (tmp_path / "avatar/hero" / GNM_FILENAME).exists()
 
 
 def test_nobody_to_do_it_is_said_at_once(ready):

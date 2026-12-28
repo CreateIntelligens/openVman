@@ -46,6 +46,7 @@ LOW_READINGS = 3                     # a short dip does not end a job
 STEPS = ("photo", "cut out", "face", "teeth", "pack")
 FINISHED = re.compile(rf"({'|'.join(STEPS)}): \d+ s$")
 UNSUITABLE = "unsuitable: "
+BROKEN = "產製失敗，請重跑；仍然失敗就換一張照片"
 
 
 def available_gb(path: str = "/proc/meminfo") -> float:
@@ -124,7 +125,7 @@ async def build_gnm_face(ctx: dict[str, Any], data: dict[str, Any]) -> dict[str,
         return {"state": "done"}
     # What the photo's owner can act on is shown; anything else goes to the log.
     logger.error("job_failed job_id=%s code=%s output=%s", job_id, code, "\n".join(noise)[-2000:])
-    error = stopped or reason or "產製失敗，請重跑；仍然失敗就換一張照片"
+    error = stopped or reason or BROKEN
     await write_status(redis, job_id, state="failed", error=error)
     return {"state": "failed", "error": error}
 
@@ -133,10 +134,15 @@ async def run(ctx: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     """build_gnm_face with its time limit; arq's own would leave the record saying "running" for ever."""
     try:
         return await asyncio.wait_for(build_gnm_face(ctx, data), JOB_SECONDS)
+    except Retry:                    # waiting for memory
+        raise
     except TimeoutError:
-        await write_status(ctx["status_redis"], str(data["job_id"]), state="failed",
-                           error="產製超過時間上限，已停止，請重跑")
-        return {"state": "failed"}
+        error = "產製超過時間上限，已停止，請重跑"
+    except Exception:                # e.g. no process could be started: the record must not stay "running"
+        logger.exception("job_crashed job_id=%s", data["job_id"])
+        error = BROKEN
+    await write_status(ctx["status_redis"], str(data["job_id"]), state="failed", error=error)
+    return {"state": "failed"}
 
 
 async def fail_interrupted(redis: Redis) -> None:

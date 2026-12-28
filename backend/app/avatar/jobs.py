@@ -21,6 +21,8 @@ import logging
 import shutil
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,7 @@ from typing import Any
 from app.auth.models import ResourceType, ResourceVisibility
 from app.auth.runtime import AuthRuntime
 from app.avatar.gnm_sidecar import GNM_FILENAME, GnmDataError
-from app.avatar.store import AvatarStore, CharacterExists, CharacterNotFound
+from app.avatar.store import AvatarStore, CharacterExists, CharacterNotFound, CharacterReplaced
 from app.config import get_tts_config
 from app.gateway.queue import get_arq_pool
 from app.gateway.redis_pool import get_redis
@@ -49,6 +51,7 @@ GNM_QUEUE_NAME = "vman:gnm-pipeline"
 GNM_JOB_FUNCTION = "build_gnm_face"
 # worker 活著時每 30 秒更新一次、會自己過期；沒有這個 key 就沒有人會來做。
 GNM_HEALTH_KEY = GNM_QUEUE_NAME + ":health-check"
+GNM_LOCK_PREFIX = "vman:avatar-pipeline:gnm-lock:"
 KIND_GNM = "gnm"
 
 STATE_QUEUED = "queued"
@@ -241,6 +244,27 @@ async def _gnm_queue() -> tuple[Any, Any]:
     return redis, pool
 
 
+@asynccontextmanager
+async def _only_job(redis: Any, char_id: str) -> AsyncIterator[None]:
+    """Queue a job inside this: nobody else can for the character, and none that could still write to it is left."""
+    lock = GNM_LOCK_PREFIX + char_id
+    if not await redis.set(lock, b"1", nx=True, ex=60):
+        raise JobPending("這個人物已經有一件 gnm 產製在進行")
+    try:
+        async for key in redis.scan_iter(match=f"{JOB_KEY_PREFIX}*"):
+            other = await _read(redis, (key.decode("utf-8") if isinstance(key, bytes) else key)[len(JOB_KEY_PREFIX):])
+            if not other or other.get("kind") != KIND_GNM or other.get("char_id") != char_id:
+                continue
+            # 做完但還沒掛到人物上的也算：它之後才寫入，會蓋掉新的。
+            if other.get("state") in (STATE_QUEUED, STATE_RUNNING) or (
+                other.get("state") == STATE_DONE and not other.get("registered")
+            ):
+                raise JobPending("這個人物已經有一件 gnm 產製在進行")
+        yield
+    finally:
+        await redis.delete(lock)
+
+
 async def submit_gnm_job(
     *,
     char_id: str,
@@ -250,33 +274,28 @@ async def submit_gnm_job(
     source_name: str,
     source_path: str,
     suffix: str,
+    made_at: str,
 ) -> dict[str, Any]:
-    """Queue one photo for a character that exists; its engine is not switched when it is done."""
+    """Queue one photo for the character made at ``made_at``; its engine is not switched when it is done."""
     redis, pool = await _gnm_queue()
-    async for key in redis.scan_iter(match=f"{JOB_KEY_PREFIX}*"):
-        other = await _read(redis, (key.decode("utf-8") if isinstance(key, bytes) else key)[len(JOB_KEY_PREFIX):])
-        if (
-            other and other.get("kind") == KIND_GNM and other.get("char_id") == char_id
-            and other.get("state") in (STATE_QUEUED, STATE_RUNNING)
-        ):
-            raise JobPending("這個人物已經有一件 gnm 產製在進行")
-    job_id = uuid.uuid4().hex
-    paths = job_paths(job_id, suffix)
-    paths.output.mkdir(parents=True, exist_ok=False)
-    shutil.move(source_path, paths.source)
-    record = {
-        "job_id": job_id, "kind": KIND_GNM, "state": STATE_QUEUED, "stage": STATE_QUEUED, "attempt": 1,
-        "char_id": char_id, "label": label, "project_id": project_id, "created_by": created_by,
-        "source_name": Path(source_name).name, "created_at": time.time(),
-        "input_path": str(paths.source), "output_dir": str(paths.output),
-    }
-    await _write(redis, record)
-    try:
-        await _enqueue_gnm(record, pool)
-    except Exception as exc:
-        shutil.rmtree(paths.root, ignore_errors=True)
-        await redis.delete(_job_key(job_id))
-        raise QueueUnavailable(f"無法排入 gnm 產製佇列：{exc}") from exc
+    async with _only_job(redis, char_id):
+        job_id = uuid.uuid4().hex
+        paths = job_paths(job_id, suffix)
+        paths.output.mkdir(parents=True, exist_ok=False)
+        shutil.move(source_path, paths.source)
+        record = {
+            "job_id": job_id, "kind": KIND_GNM, "state": STATE_QUEUED, "stage": STATE_QUEUED, "attempt": 1,
+            "char_id": char_id, "char_made_at": made_at, "label": label, "project_id": project_id,
+            "created_by": created_by, "source_name": Path(source_name).name, "created_at": time.time(),
+            "input_path": str(paths.source), "output_dir": str(paths.output),
+        }
+        await _write(redis, record)
+        try:
+            await _enqueue_gnm(record, pool)
+        except Exception as exc:
+            shutil.rmtree(paths.root, ignore_errors=True)
+            await redis.delete(_job_key(job_id))
+            raise QueueUnavailable(f"無法排入 gnm 產製佇列：{exc}") from exc
     logger.info("gnm_job_enqueued job_id=%s char_id=%s", log_safe(job_id), log_safe(char_id))
     return _public(record)
 
@@ -289,17 +308,25 @@ async def retry_gnm_job(job_id: str) -> dict[str, Any] | None:
         return None
     if record.get("kind") != KIND_GNM or record.get("state") != STATE_FAILED:
         raise JobPending("只有失敗的 gnm 產製可以重跑")
-    if not Path(record["input_path"]).is_file():
-        raise JobPending("原本的照片已經不在，請重新上傳")
-    failed = dict(record)
-    record.update(state=STATE_QUEUED, stage=STATE_QUEUED, done=0, total=0, attempt=int(record.get("attempt", 1)) + 1)
-    record.pop("error", None)
-    await _write(redis, record)
-    try:
-        await _enqueue_gnm(record, pool)
-    except Exception as exc:
-        await _write(redis, failed)
-        raise QueueUnavailable(f"無法排入 gnm 產製佇列：{exc}") from exc
+    async with _only_job(redis, record["char_id"]):
+        failed = await _read(redis, job_id)          # 拿到鎖之前可能已經被別人重跑或刪除
+        if failed is None:
+            return None
+        if failed.get("state") != STATE_FAILED:
+            raise JobPending("只有失敗的 gnm 產製可以重跑")
+        if not Path(failed["input_path"]).is_file():
+            raise JobPending("原本的照片已經不在，請重新上傳")
+        record = failed | {
+            "state": STATE_QUEUED, "stage": STATE_QUEUED, "done": 0, "total": 0,
+            "attempt": int(failed.get("attempt", 1)) + 1,
+        }
+        record.pop("error", None)
+        await _write(redis, record)
+        try:
+            await _enqueue_gnm(record, pool)
+        except Exception as exc:
+            await _write(redis, failed)
+            raise QueueUnavailable(f"無法排入 gnm 產製佇列：{exc}") from exc
     return _public(record)
 
 
@@ -309,8 +336,8 @@ def _finalize_gnm(record: dict[str, Any], store: AvatarStore) -> dict[str, Any]:
     try:
         if not made.is_file():
             raise GnmDataError("產製完成但找不到輸出檔")
-        store.save_gnm_data(record["char_id"], made.read_bytes())
-    except (GnmDataError, CharacterNotFound) as exc:
+        store.save_gnm_data(record["char_id"], made.read_bytes(), made_at=record["char_made_at"])
+    except (GnmDataError, CharacterNotFound, CharacterReplaced) as exc:
         record["state"] = STATE_FAILED
         record["error"] = str(exc)
         return record
