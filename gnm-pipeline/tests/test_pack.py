@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 import sys
 import types
 from pathlib import Path
@@ -11,7 +12,9 @@ import pytest
 from PIL import Image
 
 from pipeline.face import build, eyelids, place
+from pipeline import pack as packing
 from pipeline.pack import SCHEMA, pack
+from pipeline.photo import UnsuitablePhoto
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -86,3 +89,30 @@ def test_the_crop_is_put_back_where_it_was(made):
 def test_a_photo_at_rest_is_not_moved(made):
     assert np.abs(made[0].uv).max() <= 1
     assert made[0].flow.shape[0] == len(made[0].channels) - 5
+
+
+def noisy(size):
+    return Image.fromarray(np.random.default_rng(0).integers(0, 256, (*size[::-1], 3), np.uint8))
+
+
+def test_a_file_too_large_is_packed_again_with_less_detail(made, monkeypatch):
+    face, whole = made[0], noisy((480, 640))
+    parts = {"person": whole, "matte": Image.new("L", whole.size), "ground": whole, "eyes": unpack(made[1])[0]["eyes"], "soften": {}}
+    best = pack(face, **parts)
+    monkeypatch.setattr(packing, "MOST_PACKED", len(best) - 1)
+    smaller = pack(face, **parts)
+    assert len(smaller) < len(best) and unpack(smaller)[0]["size"] == [480, 640]
+    monkeypatch.setattr(packing, "MOST_UNPACKED", 1000)
+    with pytest.raises(UnsuitablePhoto, match="超過上限"):
+        pack(face, **parts)
+
+
+def test_the_limits_are_the_backend_s():
+    def limit(path, name):
+        found = re.search(rf"^{name} = ([\d *]+)$", (REPO / path).read_text(encoding="utf-8"), re.M)
+        return int(np.prod([int(n) for n in found[1].split("*")]))
+
+    if not (REPO / "backend").is_dir():
+        pytest.skip("needs the whole repository")
+    assert packing.MOST_PACKED == limit("backend/app/routes/avatar.py", "GNM_MAX_UPLOAD_BYTES")
+    assert packing.MOST_UNPACKED == limit("backend/app/avatar/gnm_sidecar.py", "GNM_DATA_LIMIT")

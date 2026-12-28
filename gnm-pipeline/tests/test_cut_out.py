@@ -7,6 +7,7 @@ from scipy import ndimage
 
 from pipeline import cut_out
 from pipeline.cut_out import rim
+from pipeline.photo import UnsuitablePhoto
 
 
 def scene(line=0, shade=0.0, width=600):
@@ -50,3 +51,21 @@ def test_the_line_does_not_stay_in_the_background(monkeypatch):
     assert abs(ground[near].mean() - ground[far].mean()) < 4
     assert ground[figure > 0.5].mean() > 150
     assert matte[figure > 0.5].mean() > 240 and matte[away > 14].max() < 5
+
+
+@pytest.mark.parametrize("radii", [(400, 500), (212, 262)])
+def test_a_photo_without_background_is_refused(monkeypatch, radii):
+    y, x = np.mgrid[:500, :400]
+    figure = (((x - 200) / radii[0]) ** 2 + ((y - 250) / radii[1]) ** 2 < 1).astype(float)
+    figure[:, 6:394] = 1             # at most a few columns are left at the sides
+    monkeypatch.setattr(cut_out, "outline", lambda _: figure)
+    with pytest.raises(UnsuitablePhoto, match="背景"):
+        cut_out.cut_out(Image.new("RGB", (400, 500), (150, 110, 90)))
+
+
+def test_a_corner_of_background_is_enough(monkeypatch):
+    y, x = np.mgrid[:500, :400]
+    figure = (((x - 230) / 300) ** 2 + ((y - 290) / 370) ** 2 < 1).astype(float)
+    photo = Image.fromarray(np.where(figure[..., None] > 0, [150, 110, 90], [200, 205, 210]).astype(np.uint8))
+    monkeypatch.setattr(cut_out, "outline", lambda _: figure)
+    assert np.asarray(cut_out.cut_out(photo)[2], dtype=float).mean() > 190

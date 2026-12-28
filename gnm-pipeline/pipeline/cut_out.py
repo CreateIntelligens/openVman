@@ -11,6 +11,7 @@ from PIL import Image
 from scipy import ndimage
 
 from . import files
+from .photo import UnsuitablePhoto
 
 FRINGE = 2      # pixels next to the person that are no background yet, at least; see rim()
 
@@ -71,9 +72,11 @@ def cut_out(photo):
     band = 0.030 * photo.width
     inside = ndimage.distance_transform_edt(rough > 0.5) > band * 0.7
     if not inside.any():
-        raise ValueError("no person found to cut out")
+        raise UnsuitablePhoto("分不出照片裡的人物和背景，請換一張人物清楚的照片")
     reach = ndimage.distance_transform_edt(rough <= 0.5)
     outside = reach > band * 0.75
+    if not outside.any():        # nothing to tell the background's colours from, and nothing to show behind the head
+        raise UnsuitablePhoto("人物幾乎填滿整張照片，請換一張四周看得到背景的照片")
     image = np.asarray(photo, dtype=np.float64) / 255
     alpha = estimate_alpha_cf(image, np.where(inside, 1.0, np.where(outside, 0.0, 0.5)))
     alpha = np.clip((alpha - 0.08) / 0.86, 0, 1)        # a faint haze of background would sway with the hair
