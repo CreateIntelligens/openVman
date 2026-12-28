@@ -387,9 +387,13 @@ async def list_character_jobs(
 ):
     try:
         jobs = await avatar_jobs.list_jobs(store=get_store(), runtime=runtime)
+        gnm_available = await avatar_jobs.gnm_available()
     except avatar_jobs.QueueUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"jobs": [job for job in jobs if _job_in_scope(runtime, _admin, job)]}
+    return {
+        "jobs": [job for job in jobs if _job_in_scope(runtime, _admin, job)],
+        "gnm_available": gnm_available,
+    }
 
 
 @router.get("/api/v1/avatar/jobs/{job_id}", summary="查詢影片轉換工作")
@@ -405,6 +409,27 @@ async def get_character_job(
     if job is None or not _job_in_scope(runtime, _admin, job):
         raise HTTPException(status_code=404, detail=f"工作不存在：{job_id}")
     return {"job": job}
+
+
+@router.post("/api/v1/avatar/jobs/{job_id}/retry", summary="重跑失敗的 gnm 產製")
+async def retry_gnm_job(
+    job_id: str,
+    _admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+):
+    try:
+        job = await avatar_jobs.get_job(job_id, store=get_store(), runtime=runtime)
+        if job is None or not _job_in_scope(runtime, _admin, job):
+            raise HTTPException(status_code=404, detail=f"工作不存在：{job_id}")
+        _ensure_may_change_character(runtime, _admin, job["char_id"])
+        retried = await avatar_jobs.retry_gnm_job(job_id, store=get_store())
+    except avatar_jobs.QueueUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except avatar_jobs.JobPending as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if retried is None:
+        raise HTTPException(status_code=404, detail=f"工作不存在：{job_id}")
+    return {"status": "ok", "job": retried}
 
 
 @router.delete("/api/v1/avatar/jobs/{job_id}", summary="刪除影片轉換工作紀錄")
@@ -557,6 +582,56 @@ async def upload_character_gnm_data(
     except GnmDataError as exc:
         raise HTTPException(status_code=415, detail=str(exc)) from exc
     return {"status": "ok", "char_id": cid, **info}
+
+
+@router.post("/api/v1/avatar/{char_id}/gnm-jobs", summary="用一張照片為 Avatar 角色產生 gnm 資料")
+async def create_gnm_job(
+    char_id: str,
+    photo: UploadFile = File(...),
+    _admin: CurrentAccount = Depends(require_admin),
+    runtime: AuthRuntime = Depends(get_auth_runtime),
+):
+    """排一件 gnm 產製，約 7 分鐘；用 GET /api/v1/avatar/jobs/{job_id} 追進度。
+
+    只產生資料，不切換引擎，失敗也不影響原版。照片限 png／jpg／webp，上限同圖片來源。
+    """
+    cfg = get_tts_config()
+    cid = _normalize_char_id_or_400(char_id)
+    _ensure_may_change_character(runtime, _admin, cid)
+    store = get_store()
+    if not store.exists(cid):
+        raise HTTPException(status_code=404, detail=f"角色不存在：{cid}")
+    made_at = store.made_at(cid)
+    resource = runtime.resources.get(ResourceType.AVATAR_CHARACTER, cid)
+    jobs_dir = Path(cfg.avatar_jobs_dir)
+    jobs_dir.mkdir(parents=True, exist_ok=True)
+    tmp_path: str | None = None
+    try:
+        tmp_path, _ = await persist_upload_to_tempfile(
+            photo, suffix=".upload", max_bytes=cfg.avatar_source_image_max_upload_bytes,
+            dir=str(jobs_dir), label="圖片",
+        )
+        suffix = await asyncio.to_thread(avatar_jobs.validate_photo_file, tmp_path, cfg=cfg)
+        job = await avatar_jobs.submit_gnm_job(
+            char_id=cid,
+            label=store.get_character(cid)["label"],
+            project_id=resource.owner_project_id if resource else None,
+            created_by=_admin.user.id,
+            source_name=photo.filename or "photo",
+            source_path=tmp_path,
+            suffix=suffix,
+            made_at=made_at,
+        )
+        tmp_path = None
+    except UploadLimitError as exc:
+        raise as_http_exception(exc) from exc
+    except avatar_jobs.QueueUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except avatar_jobs.JobPending as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        cleanup_temp_path(tmp_path)
+    return {"status": "ok", "job": job}
 
 
 @router.post("/api/v1/avatar/{char_id}/rename", summary="重命名 Avatar 角色")

@@ -10,8 +10,9 @@ import pytest
 
 from app.trial import routes
 from app.trial.errors import _ERRORS
-from app.trial.routes import CreateTrialRequest
+from app.trial.routes import CreateTrialRequest, TrialContactRequest
 from tests.trial.test_trial import (  # noqa: F401 - fixtures
+    _SECRET,
     _create,
     _key,
     _upload,
@@ -72,13 +73,28 @@ def test_speech_follows_the_contract(client, brain, monkeypatch):  # noqa: F811
     _tools().validate(refused.json(), _schema("trial-error"))
 
 
-def test_create_request_matches_the_model():
+def test_contact_follows_the_contract(client):  # noqa: F811
+    headers = {"Authorization": f"Bearer {_SECRET}"}
+    code = _create(client, name="王小明").json()["contact_code"]
+    for value in (code, "wrong"):
+        answer = client.post("/api/v1/trials/contact", headers=headers, json={"code": value})
+        assert (answer.json()["contact"] is None) is (value == "wrong")
+        _tools().validate(answer.json(), _schema("trial-contact-response"))
+    refused = client.post("/api/v1/trials/contact", json={"code": code})
+    _tools().validate(refused.json(), _schema("trial-error"))
+
+
+@pytest.mark.parametrize(("name", "request_model"), [
+    ("trial-create-request", CreateTrialRequest),
+    ("trial-contact-request", TrialContactRequest),
+])
+def test_requests_match_the_models(name, request_model):
     tools = _tools()
-    contract, model = _schema("trial-create-request"), CreateTrialRequest.model_json_schema()
+    contract, model = _schema(name), request_model.model_json_schema()
     assert contract["required"] == model["required"]
     assert contract["additionalProperties"] is model["additionalProperties"] is False
-    for name, field in model["properties"].items():
-        assert tools.wire_shape(contract["properties"][name]) == tools.wire_shape(field), name
+    for prop, field in model["properties"].items():
+        assert tools.wire_shape(contract["properties"][prop]) == tools.wire_shape(field), prop
 
 
 def test_every_error_code_is_documented():

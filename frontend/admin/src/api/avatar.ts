@@ -107,6 +107,8 @@ export type AvatarJobState = "queued" | "running" | "done" | "failed";
 
 export interface AvatarJob {
   job_id: string;
+  /** 沒有這個欄位的是從影片或圖片產生人物；gnm 是替既有人物產生照片人物資料。 */
+  kind?: "gnm";
   state: AvatarJobState;
   stage?: string;
   done?: number;
@@ -126,6 +128,8 @@ export interface AvatarJob {
 
 export interface AvatarJobListResponse {
   jobs: AvatarJob[];
+  /** gnm 產製服務現在有沒有在跑；舊版後端沒有這個欄位，當成沒有。 */
+  gnm_available?: boolean;
 }
 
 interface SubmitJobArgs {
@@ -154,6 +158,26 @@ export async function submitAvatarCharacterJob(
 
 export async function fetchAvatarCharacterJobs(): Promise<AvatarJobListResponse> {
   return fetchJson<AvatarJobListResponse>(apiUrl(`${AVATAR_PATH}/jobs`));
+}
+
+/** 用一張照片替既有人物產生 gnm 資料；只產生，不切換引擎。 */
+export async function submitAvatarGnmJob(
+  charId: string,
+  photo: File,
+): Promise<{ status: string; job: AvatarJob }> {
+  const form = new FormData();
+  form.append("photo", photo);
+  return fetchJson<{ status: string; job: AvatarJob }>(
+    apiUrl(`${itemPath(AVATAR_PATH, charId)}/gnm-jobs`),
+    { method: "POST", body: form },
+  );
+}
+
+export async function retryAvatarGnmJob(jobId: string): Promise<{ status: string; job: AvatarJob }> {
+  return fetchJson<{ status: string; job: AvatarJob }>(
+    apiUrl(`${AVATAR_PATH}/jobs/${encodeURIComponent(jobId)}/retry`),
+    { method: "POST" },
+  );
 }
 
 export async function deleteAvatarCharacterJob(jobId: string): Promise<{ status: string }> {

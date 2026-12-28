@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import HTTPException
 
 CREATE_PATH = "/api/v1/trials"
+CONTACT_PATH = "/api/v1/trials/contact"
 STATUS_PATH = "/api/v1/trial"
 DOCUMENT_PATH = "/api/v1/trial/document"
 SPEECH_PATH = "/api/v1/trial/speech"
@@ -60,4 +61,4 @@ def error_message(code: str) -> str:
 
 
 def is_trial_path(path: str) -> bool:
-    return path in {CREATE_PATH, STATUS_PATH, DOCUMENT_PATH, SPEECH_PATH}
+    return path in {CREATE_PATH, CONTACT_PATH, STATUS_PATH, DOCUMENT_PATH, SPEECH_PATH}

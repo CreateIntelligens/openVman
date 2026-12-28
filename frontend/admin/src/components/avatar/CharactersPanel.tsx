@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import type { AvatarCharacter, MouthEngine } from "../../api";
 import { ResourceSourceBadge } from "./ResourceSourceBadge";
 import { FileDropField, ScopeField, TextField } from "./UploadFields";
@@ -18,6 +20,7 @@ import {
   BUNDLE_DATA,
   BUNDLE_TOTAL_MAX_BYTES,
   BUNDLE_VIDEO,
+  SOURCE_IMAGE,
   formatLimit,
 } from "./uploadRules";
 
@@ -42,6 +45,8 @@ type CharactersPanelProps = {
   onDelete: (charId: string) => void;
   /** 切換嘴型引擎；沒給就不顯示選單。 */
   onMouthEngineChange?: (character: AvatarCharacter, engine: MouthEngine) => void;
+  /** 用選好的照片替人物產生 gnm 資料；沒給就不顯示按鈕。 */
+  onMakeGnm?: (character: AvatarCharacter, photo: File) => void;
   /** 能上傳、改名、刪除；一般帳號只有清單。 */
   canManage: boolean;
 };
@@ -53,6 +58,36 @@ function missingEngineData(character: AvatarCharacter) {
     !character.has_gnm_data && "gnm 照片人物",
   ].filter(Boolean);
   return missing.length > 0 && <span>（還沒有 {missing.join("、")}資料）</span>;
+}
+
+function MakeGnmButton({ character, onPick }: { character: AvatarCharacter; onPick: (photo: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => input.current?.click()}
+        aria-label={`產生 gnm ${character.char_id}`}
+        title="選一張正面、閉嘴、四周看得到背景的照片，約 7 分鐘"
+        className={secondaryActionClassName}
+      >
+        {character.has_gnm_data ? "重做 gnm" : "產生 gnm"}
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept={SOURCE_IMAGE.extensions.join(",")}
+        aria-label={`${character.char_id} 的 gnm 照片`}
+        className="hidden"
+        onChange={(event) => {
+          const photo = event.target.files?.[0];
+          // 清掉才能再選同一張：照片不合要重試時，瀏覽器不會為同一個檔再觸發 change。
+          event.target.value = "";
+          if (photo) onPick(photo);
+        }}
+      />
+    </>
+  );
 }
 
 export default function CharactersPanel({
@@ -75,6 +110,7 @@ export default function CharactersPanel({
   onRename,
   onDelete,
   onMouthEngineChange,
+  onMakeGnm,
   canManage,
 }: CharactersPanelProps) {
   return (
@@ -236,6 +272,9 @@ export default function CharactersPanel({
                     >
                       改名
                     </button>
+                    {onMakeGnm && (
+                      <MakeGnmButton character={character} onPick={(photo) => onMakeGnm(character, photo)} />
+                    )}
                     <button
                       type="button"
                       onClick={() => onDelete(character.char_id)}

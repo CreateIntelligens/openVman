@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/trial-contact-response",
+  "x-contract-version": "1.0.0",
+  "title": "TrialContactResponse",
+  "type": "object",
+  "description": "一律回 200。期限內可以重複取回。",
+  "properties": {
+    "contact": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "代碼無效、過期、被新的取代、試用已刪除或請求格式錯誤都是 null，不區分原因。",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "訪客姓名；建立時沒填就是空字串。"
+        },
+        "phone": {
+          "type": "string",
+          "description": "訪客填的電話，沒有改寫格式。"
+        },
+        "email": {
+          "type": "string",
+          "description": "訪客填的 Email。"
+        },
+        "company": {
+          "type": "string",
+          "description": "公司名稱。"
+        }
+      },
+      "required": [
+        "name",
+        "phone",
+        "email",
+        "company"
+      ],
+      "additionalProperties": true
+    }
+  },
+  "required": [
+    "contact"
+  ],
+  "additionalProperties": true
+}

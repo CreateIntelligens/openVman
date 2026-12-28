@@ -83,7 +83,7 @@ vec3 oral(vec2 p){
   float lowerTeeth=showTeeth*smoothstep(lowerEdge-.009,lowerEdge+.009,p.y)*(1.-smoothstep(.62,.95,side));
   // Shaded enamel falls towards the person's warm oral tone, not towards grey.
   vec3 shaded=lip*vec3(.36,.24,.24);
-  col=mix(col,mix(shaded,enamel*mix(vec3(1.),lip/max(dot(lip,toLuma),.2),.3)*lowerBody*.62,.2+.5*depth),lowerTeeth*.8*smoothstep(.05,.14,opening));
+  col=mix(col,mix(shaded,enamel*mix(vec3(1.),lip/max(dot(lip,toLuma),.2),.3)*lowerBody*.74,.2+.5*depth),lowerTeeth*.8*smoothstep(.05,.14,opening));
   // The upper row is a picture hung from the skull by its biting edge (createDentalProfile).
   float upperEdge=teeth.x+seam-.02*side*side;
   vec4 crowns=texture(dental,vec2(p.x*.5+.5,(upperEdge-p.y+EDGE_ROOM)/TEETH_DEPTH));
@@ -91,7 +91,7 @@ vec3 oral(vec2 p){
   col*=1.-.15*(1.-smoothstep(0.,.024,p.y-upperEdge));
   float upperTeeth=crowns.g*(1.-smoothstep(.66,.94,side));
   // The lip overhangs the teeth and the cheeks close round them, so they darken upwards and outwards.
-  float shadow=mix(.52,1.,smoothstep(-.005,.055,p.y-(teeth.w+seam)));
+  float shadow=mix(.42,1.,smoothstep(-.005,.07,p.y-(teeth.w+seam)));
   float upperDepth=1.-smoothstep(.2,.9,side);
   col=mix(col,mix(shaded,enamel*crowns.r,(.22+.74*upperDepth)*shadow),upperTeeth);
   float rim=smoothstep(0.,.14,dentalCoverage);

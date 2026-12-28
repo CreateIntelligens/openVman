@@ -3,8 +3,10 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   deleteAvatarCharacterJob,
   fetchAvatarCharacterJobs,
+  retryAvatarGnmJob,
   submitAvatarCharacterJob,
   type AvatarJob,
+  type AvatarJobListResponse,
 } from "../../api";
 import { generateAssetId } from "../../utils/generateAssetId";
 import StatusAlert from "../StatusAlert";
@@ -12,6 +14,7 @@ import { FileDropField, ScopeField, TextField } from "./UploadFields";
 import {
   dangerActionClassName,
   listHeadingClassName,
+  secondaryActionClassName,
   submitButtonClassName,
   uploadCardClassName,
   uploadFieldsClassName,
@@ -32,6 +35,8 @@ import {
 
 /** 進度列只在有工作還沒跑完時才輪詢，轉完就停。 */
 const POLL_INTERVAL_MS = 2000;
+/** 沒有工作在跑時也偶爾看一下：gnm 產製服務可能啟動或停止。 */
+const IDLE_INTERVAL_MS = 30_000;
 
 const STAGE_LABELS: Record<string, string> = {
   queued: "排隊中",
@@ -41,6 +46,12 @@ const STAGE_LABELS: Record<string, string> = {
   transcode: "轉成 VP9",
   geometry: "計算姿態",
   package: "打包加密",
+  waiting_memory: "等主機空出記憶體",
+  photo: "找臉",
+  "cut out": "人物去背",
+  face: "還原 3D 臉（約 5 分鐘）",
+  teeth: "補上牙齒",
+  pack: "打包",
   done: "完成",
   failed: "失敗",
 };
@@ -50,6 +61,10 @@ type Status = { type: "success" | "error"; message: string } | null;
 type CharacterJobsPanelProps = {
   projects?: Array<{ project_id: string; label: string }>;
   onCharacterCreated: () => void;
+  /** 別處送出工作時加一，這裡就重新讀清單。 */
+  version?: number;
+  /** gnm 產製服務有沒有在跑，每次讀清單都會回報。 */
+  onGnmAvailable?: (available: boolean) => void;
 };
 
 function isActive(job: AvatarJob): boolean {
@@ -82,6 +97,8 @@ function errorMessage(error: unknown): string {
 export default function CharacterJobsPanel({
   projects,
   onCharacterCreated,
+  onGnmAvailable,
+  version = 0,
 }: CharacterJobsPanelProps) {
   const headingId = useId();
   const [jobs, setJobs] = useState<AvatarJob[]>([]);
@@ -95,15 +112,28 @@ export default function CharacterJobsPanel({
   // 父層每次 render 都會給新的 callback；放進 ref 才不會讓輪詢 effect 跟著重跑。
   const onCharacterCreatedRef = useRef(onCharacterCreated);
   onCharacterCreatedRef.current = onCharacterCreated;
+  const onGnmAvailableRef = useRef(onGnmAvailable);
+  onGnmAvailableRef.current = onGnmAvailable;
+  const [gnmAvailable, setGnmAvailable] = useState(false);
+  const requestedRef = useRef(0);
+  const shownRef = useRef(0);
 
   const refresh = useCallback(async (): Promise<void> => {
-    let next: AvatarJob[];
+    const request = ++requestedRef.current;
+    let answer: AvatarJobListResponse | null = null;
     try {
-      next = (await fetchAvatarCharacterJobs()).jobs;
+      answer = await fetchAvatarCharacterJobs();
     } catch {
       // 佇列服務不在時這一區就安靜，不蓋掉頁面其他狀態。
-      return;
     }
+    // 只丟比畫面上舊的；若只收最後一次，回應比輪詢慢時就永遠不會更新。
+    if (request < shownRef.current) return;
+    shownRef.current = request;
+    const available = answer?.gnm_available ?? false;
+    setGnmAvailable(available);
+    onGnmAvailableRef.current?.(available);
+    if (!answer) return;
+    const next = answer.jobs;
     setJobs(next);
     const newlyDone = next.filter(
       (job) => job.state === "done" && !doneIdsRef.current.has(job.job_id),
@@ -116,16 +146,23 @@ export default function CharacterJobsPanel({
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, version]);
 
   const hasActive = jobs.some(isActive);
   useEffect(() => {
-    if (!hasActive) return;
     const timer = window.setInterval(() => {
-      void refresh();
-    }, POLL_INTERVAL_MS);
+      if (hasActive || document.visibilityState === "visible") void refresh();
+    }, hasActive ? POLL_INTERVAL_MS : IDLE_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [hasActive, refresh]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
 
   async function handleSubmit(): Promise<void> {
     if (!label.trim() || !source) {
@@ -155,6 +192,15 @@ export default function CharacterJobsPanel({
       setStatus({ type: "error", message: errorMessage(err) });
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleRetry(jobId: string): Promise<void> {
+    try {
+      const { job } = await retryAvatarGnmJob(jobId);
+      setJobs((current) => current.map((item) => (item.job_id === jobId ? job : item)));
+    } catch (err) {
+      setStatus({ type: "error", message: errorMessage(err) });
     }
   }
 
@@ -252,7 +298,10 @@ export default function CharacterJobsPanel({
                 className="flex min-w-0 flex-col items-stretch gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs [overflow-wrap:anywhere] sm:flex-row sm:flex-wrap sm:items-center sm:gap-3"
               >
                 <span className="flex min-w-0 flex-col sm:w-[30%]">
-                  <span className="min-w-0 text-sm font-medium text-content">{job.label}</span>
+                  <span className="min-w-0 text-sm font-medium text-content">
+                    {job.label}
+                    {job.kind === "gnm" && <span className="text-content-subtle">（gnm）</span>}
+                  </span>
                   <span className="min-w-0 font-mono text-content-subtle">{job.char_id}</span>
                 </span>
                 <span className="min-w-0 flex-1">
@@ -289,6 +338,16 @@ export default function CharacterJobsPanel({
                     </span>
                   )}
                 </span>
+                {job.kind === "gnm" && job.state === "failed" && gnmAvailable && (
+                  <button
+                    type="button"
+                    onClick={() => handleRetry(job.job_id)}
+                    aria-label={`重跑工作 ${job.char_id}`}
+                    className={`${secondaryActionClassName} w-full px-3 sm:w-auto sm:flex-none`}
+                  >
+                    重跑
+                  </button>
+                )}
                 {!isActive(job) && (
                   <button
                     type="button"

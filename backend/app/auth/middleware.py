@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.cors import api_cors_headers, origin_allowed
-from app.trial.errors import CREATE_PATH, TrialError, is_trial_path
+from app.trial.errors import CONTACT_PATH, CREATE_PATH, TrialError, is_trial_path
 
 from .dependencies import CurrentAccount, authenticate_request
 from .embed import EMBED_KEY_HEADER, cors_headers, is_preflight_target
@@ -45,8 +45,9 @@ _INTERNAL_AUTH_BYPASS_PATHS = frozenset({
     "/api/v1/internal/a2a/tasks",
     "/api/v1/internal/a2a/groups/messages",
     "/api/v1/internal/model-providers",
-    # 官網伺服器建立試用，由 handler 驗試用服務密鑰。
+    # 官網伺服器建立試用與取回聯絡資料，由 handler 驗試用服務密鑰。
     CREATE_PATH,
+    CONTACT_PATH,
 })
 _PUBLIC_PREFIXES = (
     "/static/characters/",

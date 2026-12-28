@@ -292,9 +292,11 @@ export class AvatarEngine {
   /** How the mouth is drawn (tuning.mjs), from the next paint on and for characters loaded later. */
   setTuning(values) {
     this.tuning = resolveTuning(values);
+    // An omitted opening must still pick the next character's own default when switching rigs.
+    if (!Number.isFinite(values?.opening)) delete this.tuning.opening;
     this.player?.setTuning(this.tuning);
     // A copy: editing what comes back must not reach the next character unasked.
-    return { ...this.tuning };
+    return { ...(this.player?.tuning ?? resolveTuning(this.tuning)) };
   }
 
   waitForVideo(signal) {

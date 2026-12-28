@@ -78,6 +78,9 @@ class AuthRuntime:
     trial_secret_failures: FailedAttemptLimiter | RedisAttemptLimiter = field(
         default_factory=FailedAttemptLimiter,
     )
+    trial_contact_requests: FailedAttemptLimiter | RedisAttemptLimiter = field(
+        default_factory=FailedAttemptLimiter,
+    )
     # 壓測進場次數；跟限流一樣，多個 worker 時放 Redis 才算同一份。
     loadtest_joins: JoinCounter = field(default_factory=MemoryJoinCounter)
 
@@ -186,6 +189,10 @@ def build_auth_runtime(config: TTSRouterConfig) -> AuthRuntime:
             max_failures=config.trial_email_hourly_limit, window_seconds=3600,
         ),
         trial_secret_failures=_limiter(config, "trial-secret", max_failures=20),
+        # 來源是官網伺服器，所有訪客共用一個 IP，所以放寬到每分鐘 120 次。
+        trial_contact_requests=_limiter(
+            config, "trial-contact", max_failures=120, window_seconds=60,
+        ),
     )
 
 

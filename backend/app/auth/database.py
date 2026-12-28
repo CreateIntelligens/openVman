@@ -43,6 +43,9 @@ from .schema_migrations import (
     _ROOT_ACCOUNT_SCHEMA_VERSION,
     _TEMPORARY_USERNAME_MIGRATION_NAME,
     _TEMPORARY_USERNAME_SCHEMA_VERSION,
+    _TRIAL_CONTACT_MIGRATION_NAME,
+    _TRIAL_CONTACT_SCHEMA_VERSION,
+    _TRIAL_CONTACT_STATEMENTS,
     _TRIAL_MIGRATION_NAME,
     _TRIAL_SCHEMA_VERSION,
     _TRIAL_STATEMENTS,
@@ -229,6 +232,19 @@ class AuthDatabase:
         self._add_loadtest_cleanup()
         self._retire_mascots()
         self._add_trials()
+        self._add_trial_contacts()
+
+    def _add_trial_contacts(self) -> None:
+        with self.transaction(write=True) as connection:
+            for statement in _TRIAL_CONTACT_STATEMENTS:
+                connection.execute(statement)
+            connection.execute(
+                "INSERT OR IGNORE INTO schema_migrations(version, details_json) VALUES (?, ?)",
+                (
+                    _TRIAL_CONTACT_SCHEMA_VERSION,
+                    json.dumps({"name": _TRIAL_CONTACT_MIGRATION_NAME}, separators=(",", ":")),
+                ),
+            )
 
     def _add_trials(self) -> None:
         """Add trial sessions plus the expiry and kind of an embed key (schema 33)."""
