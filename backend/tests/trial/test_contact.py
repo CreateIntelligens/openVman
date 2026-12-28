@@ -9,14 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from cryptography.exceptions import InvalidTag
-
 from app.auth.runtime import get_auth_runtime
 from app.trial import contact as contacts
 from app.trial import service
 from app.trial.contact import Contact
 from app.trial.errors import TrialError
 from app.trial.identity import normalize_name
+from cryptography.exceptions import InvalidTag
+
 from tests.trial.test_trial import (  # noqa: F401 - fixtures
     _SECRET,
     _bearer,
@@ -223,6 +223,35 @@ def test_a_disabled_key_ends_the_contact(client):  # noqa: F811
     _sql("UPDATE embed_keys SET disabled = 1")
     assert _read(client, code) is None
     assert _purge() == 1
+
+
+def test_a_disabled_key_cannot_store_details_again(client):  # noqa: F811
+    _issue(client)
+    _sql("UPDATE embed_keys SET disabled = 1")
+    _purge()
+    assert _code(_create(client, name=_NAME)) == (410, "TRIAL_EXPIRED")
+    assert _rows() == 0
+
+
+def test_a_contact_that_cannot_be_stored_undoes_the_whole_creation(client, brain):  # noqa: F811
+    _sql("CREATE TRIGGER broken BEFORE INSERT ON trial_contacts "
+         "BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    assert _code(_create(client, name=_NAME)) == (503, "TRIAL_UNAVAILABLE")
+    assert brain.projects == {}
+    with sqlite3.connect(get_auth_runtime().database.path) as connection:
+        for table in ("trial_sessions", "embed_keys"):
+            assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    _sql("DROP TRIGGER broken")
+    assert _create(client, name=_NAME).status_code == 201
+
+
+def test_wrong_guesses_do_not_lock_out_the_website_on_the_same_address(client):  # noqa: F811
+    code = _issue(client)
+    guesses = [client.post(_URL, json={"code": code}) for _ in range(21)]
+    assert _code(guesses[0]) == (401, "SERVICE_UNAUTHORIZED")
+    assert _code(guesses[-1]) == (429, "RATE_LIMITED")
+    assert _read(client, code)["name"] == _NAME
+    assert _create(client, 2).status_code == 201
 
 
 def test_undoing_a_creation_removes_the_contact(client):  # noqa: F811

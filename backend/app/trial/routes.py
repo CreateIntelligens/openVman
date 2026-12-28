@@ -187,19 +187,22 @@ def _speech_rule(cfg: TTSRouterConfig) -> dict[str, Any]:
 # ── 官網伺服器 ─────────────────────────────────────────────
 
 def _require_service_secret(request: Request, runtime: AuthRuntime) -> None:
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    expected = runtime.config.trial_service_secret
+    if (
+        expected
+        and scheme.casefold() == "bearer"
+        and hmac.compare_digest(token.strip().encode(), expected.encode())
+    ):
+        # 對的先放行，不看失敗次數：官網跑在共用出口 IP 的平台，別人在同一個 IP 上亂猜不能把
+        # 官網一起擋掉。密鑰至少 32 字元，猜不到靠的是長度。
+        return
     source = rate_limit_ip(client_ip(request))
     wait = runtime.trial_secret_failures.retry_after(source)
     if wait:
         raise TrialError("RATE_LIMITED", retry_after=wait)
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    expected = runtime.config.trial_service_secret
-    if (
-        not expected
-        or scheme.casefold() != "bearer"
-        or not hmac.compare_digest(token.strip().encode(), expected.encode())
-    ):
-        runtime.trial_secret_failures.record_failure(source)
-        raise TrialError("SERVICE_UNAUTHORIZED")
+    runtime.trial_secret_failures.record_failure(source)
+    raise TrialError("SERVICE_UNAUTHORIZED")
 
 
 async def _limited_json(request: Request) -> bytes:

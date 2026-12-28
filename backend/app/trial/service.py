@@ -23,7 +23,7 @@ from app.project_ids import canonical_project_id
 from app.utils.log_safe import log_safe
 
 from . import brain, contact as contacts
-from .contact import Contact
+from .contact import Contact, SealedContact
 from .documents import convert
 from .errors import TrialError
 from .identity import (
@@ -144,27 +144,29 @@ async def _create(
             daily_limit=cfg.trial_daily_limit,
         )
         if reservation.outcome == "resume":
-            return await _with_code(runtime, reservation.trial, typed, resumed=True)
+            return await _resume(runtime, reservation.trial, typed)
         if reservation.outcome == "new":
-            built = await _build(runtime, reservation.trial)
-            return await _with_code(runtime, built, typed, resumed=False)
+            code = contacts.new_code()
+            sealed = contacts.seal(code, reservation.trial.id, typed)
+            built = await _build(runtime, reservation.trial, sealed)
+            return CreatedTrial(built, resumed=False, contact_code=code)
         if asyncio.get_running_loop().time() >= deadline:
             raise TrialError("RATE_LIMITED", "試用正在建立，請稍候幾秒再試。", retry_after=5)
         await asyncio.sleep(0.5)
 
 
-async def _with_code(
-    runtime: AuthRuntime, trial: TrialSession, typed: Contact, *, resumed: bool,
-) -> CreatedTrial:
+async def _resume(runtime: AuthRuntime, trial: TrialSession, typed: Contact) -> CreatedTrial:
     code = contacts.new_code()
     sealed = contacts.seal(code, trial.id, typed)
     if not await asyncio.to_thread(runtime.trials.save_contact, trial.id, sealed):
-        # 剛好在這一刻被後台刪掉。
+        # 金鑰已停用，或剛好在這一刻到期或被後台刪掉。
         raise TrialError("TRIAL_EXPIRED")
-    return CreatedTrial(trial, resumed, code)
+    return CreatedTrial(trial, resumed=True, contact_code=code)
 
 
-async def _build(runtime: AuthRuntime, trial: TrialSession) -> TrialSession:
+async def _build(
+    runtime: AuthRuntime, trial: TrialSession, sealed: SealedContact,
+) -> TrialSession:
     project_id: str | None = None
     key_id: str | None = None
     try:
@@ -183,7 +185,7 @@ async def _build(runtime: AuthRuntime, trial: TrialSession) -> TrialSession:
                 metadata={"label": trial.project_name or "", "trial_id": trial.id},
             )
             key_id = await asyncio.to_thread(_create_key, runtime, trial, default_project)
-            if not await asyncio.to_thread(runtime.trials.activate, trial.id, key_id):
+            if not await asyncio.to_thread(runtime.trials.activate, trial.id, key_id, sealed):
                 raise RuntimeError("the reservation was given up")
     except BaseException as exc:
         logger.exception("trial_create_failed trial_id=%s project_id=%s", trial.id, project_id)

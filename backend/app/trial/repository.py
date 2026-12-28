@@ -78,6 +78,26 @@ def _get(connection: sqlite3.Connection, trial_id: str) -> TrialSession:
     return _from_row(row)
 
 
+def _put_contact(connection: sqlite3.Connection, trial_id: str, sealed: SealedContact) -> bool:
+    """Store the contact if the trial can still be used, replacing the one before."""
+    return connection.execute(
+        f"""
+        INSERT INTO trial_contacts(trial_id, code_hash, nonce, ciphertext, expires_at)
+        SELECT contact.trial_id, :code_hash, :nonce, :ciphertext, contact.expires_at
+        FROM (SELECT id AS trial_id, expires_at FROM trial_sessions WHERE id = :trial_id)
+             AS contact
+        WHERE EXISTS ({_USABLE_TRIAL})
+        ON CONFLICT(trial_id) DO UPDATE SET
+            code_hash = excluded.code_hash, nonce = excluded.nonce,
+            ciphertext = excluded.ciphertext, expires_at = excluded.expires_at
+        """,
+        {
+            "trial_id": trial_id, "code_hash": sealed.code_hash, "nonce": sealed.nonce,
+            "ciphertext": sealed.ciphertext, "now": _iso(datetime.now(TAIPEI_TZ)),
+        },
+    ).rowcount == 1
+
+
 def _drop_contact(connection: sqlite3.Connection, trial_id: str) -> None:
     connection.execute("DELETE FROM trial_contacts WHERE trial_id = ?", (trial_id,))
 
@@ -191,13 +211,17 @@ class TrialRepository:
                 (project_id, trial_id),
             ).rowcount == 1
 
-    def activate(self, trial_id: str, key_id: str) -> bool:
+    def activate(self, trial_id: str, key_id: str, sealed: SealedContact) -> bool:
+        """Open the trial and store its contact together: a caller without a code has no trial."""
         with self.database.transaction(write=True) as connection:
-            return connection.execute(
+            opened = connection.execute(
                 "UPDATE trial_sessions SET state = 'default', key_id = ? "
                 "WHERE id = ? AND state = 'creating'",
                 (key_id, trial_id),
             ).rowcount == 1
+            if opened and not _put_contact(connection, trial_id, sealed):
+                raise RuntimeError(f"the new trial is not usable trial_id={trial_id}")
+            return opened
 
     def abandon(self, trial_id: str, *, project_removed: bool) -> None:
         """Release the contact after a failed creation; keep the row while a project remains.
@@ -220,17 +244,7 @@ class TrialRepository:
     def save_contact(self, trial_id: str, sealed: SealedContact) -> bool:
         """Keep one sealed contact per trial; the code given out before stops working."""
         with self.database.transaction(write=True) as connection:
-            return connection.execute(
-                """
-                INSERT INTO trial_contacts(trial_id, code_hash, nonce, ciphertext, expires_at)
-                SELECT id, ?, ?, ?, expires_at FROM trial_sessions
-                WHERE id = ? AND state IN ('default', 'processing', 'ready', 'failed')
-                ON CONFLICT(trial_id) DO UPDATE SET
-                    code_hash = excluded.code_hash, nonce = excluded.nonce,
-                    ciphertext = excluded.ciphertext, expires_at = excluded.expires_at
-                """,
-                (sealed.code_hash, sealed.nonce, sealed.ciphertext, trial_id),
-            ).rowcount == 1
+            return _put_contact(connection, trial_id, sealed)
 
     def find_contact(self, code_hash: str, now: datetime) -> tuple[str, SealedContact] | None:
         with self.database.transaction() as connection:
