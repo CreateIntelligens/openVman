@@ -25,12 +25,7 @@ const softPositive = (value, knee) => {
 // the speaking flag. All zeros is the controller's stop: the video's own mouth, untouched.
 export const LATENT_REST = Object.freeze([0, 0, 0, 0, 0, 0, 1]);
 const SPEAKING = 6;
-// Lips stay sealed until the decoded gap clears this margin, which is why a mouth
-// can stay shut while the other channels keep moving around rest.
-const SEAL_MARGIN = 0.03;
-const SEAL_KNEE = 0.006;
 const ROUND_GAIN = 2;
-const MAX_GAP = 0.26;
 const MAX_CLOSURE = 0.07;
 const MAX_JAW = 0.26;
 // A closed mouth's measured seam is a few hundredths of its width; above this the
@@ -66,7 +61,7 @@ const LOWER_TEETH_SHARE = [0.4, 0.27];
 // principal components over four speakers. Each line is a curve symmetric across the mouth,
 // with s from -1 at one corner to 1 at the other: [y0, y2, y4, x1, x3] for
 // y = y0 + y2·s² + y4·s⁴ (down positive) and x = x1·s + x3·s³.
-export const LATENT_REACH = 32;
+const LATENT_REACH = 22;
 const CORNER_REACH = 0.05;
 const CORNER_TAPER = 0.8;
 const SEAL_OUTER_FOLLOW = 1;
@@ -142,8 +137,8 @@ const DECODE = Object.freeze({
 });
 const GAP_SHARE = 0.8;
 // People rated the model's own openings a little small. Only a mouth already open is opened
-// further (`opening` in tuning.mjs, 1.3): scaling everything also parted the lips on m, b and p.
-export const OPENING_GAIN_FROM = Object.freeze([0.012, 0.045]);
+// further (`opening` in tuning.mjs, 1.8): scaling everything also parted the lips on m, b and p.
+const OPENING_GAIN_FROM = Object.freeze([0.012, 0.045]);
 
 /** Signed anatomy for one latent vector, in mouth widths (round is -1..1 after gain). */
 export function decodeMouthPose(coefficients, { opening } = DEFAULT_TUNING) {
@@ -540,8 +535,8 @@ export class CharacterBinding {
     // Lips move the way the original engine moves them: each latent shifts every lip
     // point by a fixed amount (LIP_FIELD), so the jaw and lower lip do the opening, the
     // upper lip barely moves, and the corners drop and draw in a little.
-    // Speech stays within about 32 latent units of rest (a wide 'ai' is about 30);
-    // beyond that the reach eases off so a stray model output cannot fold the lips.
+    // Beyond the speech poses, a strong lift can pull the upper lip through the skin
+    // beneath the nose. Ease off before the first supporting ring folds.
     const decoded = controls.latent ?? decodeMouthPose(coefficients, tuning).latent;
     const reachOut = Math.hypot(...decoded);
     const tame = reachOut > LATENT_REACH ? (LATENT_REACH + soft(reachOut - LATENT_REACH, 4)) / reachOut : 1;
@@ -592,6 +587,7 @@ export class CharacterBinding {
     const sealedApart = (this.sealedApart ??= new Float32Array(SEGMENTS)).fill(0);
     const { midline, innerLeft, innerRight } = rest;
     const sideOf = x => clamp((x - midline) / (x < midline ? innerLeft : innerRight), -1, 1);
+    const cornerShare = side => smooth((Math.abs(side) - 0.45) / 0.4);
     let maxMotion = 0;
     if (neutral) {
       innerShift.fill(0);
@@ -604,7 +600,7 @@ export class CharacterBinding {
         // Towards the corner the inner lip moves with the outer one, since the original
         // shares the corner between them; apart, a strong sideways pull (f, v) pushed the
         // inner corner past the outer one and folded the lip there.
-        const reach = smooth((Math.abs(side) - 0.45) / 0.4);
+        const reach = cornerShare(side);
         innerShift[i * 2] = width * (lipX + (outerX - lipX) * reach) + (x - midline) * innerExpand;
         innerShift[i * 2 + 1] = width * (lipY + (outerY - lipY) * reach);
       }
@@ -701,10 +697,12 @@ export class CharacterBinding {
         const rounded = middle * (1 - 0.55 * side * side);
         const thickness = rest.thickness[i] + Math.max(0, rounded - rest.thickness[i]) * GRIN_ROUNDING * speaking
           + Math.abs(sealShift[i]) * (1 - SEAL_OUTER_FOLLOW) * SEAL_STRETCH_KEPT;
-        // Stretched, a lip has no room left to swell either.
-        const most = LIP_THICKNESS_KEPT[1] + (1 - LIP_THICKNESS_KEPT[1]) * stretch;
+        // Where the two edges already travel together, thinning would undo the rounding
+        // and leave too little lip for the raised corner to come down without folding.
+        const pull = stretch * (1 - cornerShare(side));
+        const most = LIP_THICKNESS_KEPT[1] + (1 - LIP_THICKNESS_KEPT[1]) * pull;
         const kept = clamp(upper ? innerY - outerY : outerY - innerY, thickness * LIP_THICKNESS_KEPT[0], thickness * most)
-          * (1 - (upper ? UPPER_THINS : LOWER_THINS) * stretch) * (1 + (tuning.lips - 1) * expression);
+          * (1 - (upper ? UPPER_THINS : LOWER_THINS) * pull) * (1 + (tuning.lips - 1) * expression);
         outerShift[i * 2 + 1] = (upper ? innerY - kept : innerY + kept) - rest.outerLocal[i][1];
       }
       // That limit follows each lip's own outer edge; when both outer edges close in hard
@@ -844,7 +842,9 @@ export class CharacterBinding {
     // below the lip, as people's do when they talk.
     // The row hangs from the skull, eased like the rest of the teeth: tied to the lip it
     // slid with every syllable.
-    const upperShowing = tuning.teeth * Math.min(UPPER_TEETH_SHARE * Math.max(0, lowerLipEdge - upperLipEdge), UPPER_TEETH_SHOWING
+    // Fading a side view still dims the whole row. Turning teeth up cannot exceed the aperture cap.
+    const upperLimit = UPPER_TEETH_SHARE * Math.max(0, lowerLipEdge - upperLipEdge);
+    const upperShowing = Math.min(upperLimit * Math.min(1, tuning.teeth), tuning.teeth * UPPER_TEETH_SHOWING
       * smooth(((controls.dentalGap ?? controls.gap) - UPPER_TEETH_FROM[0]) / (UPPER_TEETH_FROM[1] - UPPER_TEETH_FROM[0])));
     // Turned right down, both rows go well behind the lips: an edge level with a lip is soft, and half of it showed.
     const tucked = 0.03 * (1 - Math.min(1, tuning.teeth * 5));

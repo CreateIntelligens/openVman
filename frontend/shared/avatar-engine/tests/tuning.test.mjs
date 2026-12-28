@@ -28,6 +28,8 @@ const draw = async (controls, tuning) => {
 };
 
 test('missing, broken and extreme values all end up inside the limits', () => {
+  assert.equal(DEFAULT_TUNING.opening, 1.8);
+  assert.deepEqual(MOUTH_TUNING.opening.suggested, [1.5, 2]);
   assert.deepEqual(resolveTuning(), DEFAULT_TUNING);
   assert.deepEqual(resolveTuning(null), DEFAULT_TUNING);
   assert.deepEqual(resolveTuning({ opening: NaN, lips: '2', speed: undefined, unknown: 9 }), DEFAULT_TUNING);
@@ -40,7 +42,7 @@ test('missing, broken and extreme values all end up inside the limits', () => {
 
 test('each control changes what it is named for', async () => {
   const [a, u] = [await draw(A), await draw(U)];
-  assert.ok((await draw(A, { opening: 1.6 })).gap > a.gap * 1.1, 'opening');
+  assert.ok((await draw(A, { opening: 1.5 })).gap < a.gap * 0.9, 'opening');
   assert.ok((await draw(A, { lips: 1.2 })).lower > a.lower * 1.15, 'lips');
   assert.ok((await draw(U, { rounding: 1.6 })).width < u.width - 1, 'rounding');
   const kept = await draw(A, { relax: 0 });

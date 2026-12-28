@@ -1,6 +1,6 @@
 /** Shows a photo character. Takes the place of FramePlayer, so the engine's sound and mouth model stay as they are. */
 import { resolveTuning } from "../tuning.mjs";
-import { CHANNELS, ChannelSolver } from "./channels.mjs";
+import { CHANNELS, ChannelSolver, GNM_OPENING } from "./channels.mjs";
 import { createMotion } from "./motion.mjs";
 import { createScene } from "./scene.mjs";
 
@@ -33,7 +33,10 @@ export class GnmPlayer {
   }
 
   /** Takes the v2 mouth's settings; lips and relax would change the photo itself and do nothing here. */
-  setTuning(values) { this.tuning = resolveTuning(values); }
+  setTuning(values) {
+    this.tuning = resolveTuning(values);
+    if (!Number.isFinite(values?.opening)) this.tuning.opening = GNM_OPENING;
+  }
 
   /**
    * The model's step on show and the one after it. Each is solved once, in order, as the sound reaches it. Steps are

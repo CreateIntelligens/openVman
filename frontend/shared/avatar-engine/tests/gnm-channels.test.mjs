@@ -46,3 +46,8 @@ test('no controls push one lip through the other or fold them', () => {
     assert.ok(Math.max(...field.map(Math.abs)) < 1.5);
   }
 });
+
+test('a partly open photo mouth keeps the gain fitted to its channels', () => {
+  const controls = [2, 0, 0, 0, 0, 0, 1];
+  assert.ok(Math.abs(lipField(controls)[0] - (-0.01224209515)) < 1e-9);
+});

@@ -4,7 +4,7 @@
  */
 export const MOUTH_TUNING = Object.freeze({
   // How far an open mouth opens. Shut lips stay shut whatever this says.
-  opening: Object.freeze({ initial: 1.3, min: 0.8, max: 2, suggested: Object.freeze([1.1, 1.6]) }),
+  opening: Object.freeze({ initial: 1.8, min: 0.8, max: 2, suggested: Object.freeze([1.5, 2]) }),
   // Thickness of the lips while speaking, against the person's own.
   lips: Object.freeze({ initial: 1, min: 0.7, max: 1.5, suggested: Object.freeze([0.85, 1.2]) }),
   // How far the corners draw in on rounded sounds.
