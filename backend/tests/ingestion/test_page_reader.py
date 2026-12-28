@@ -133,7 +133,8 @@ class TestScannedPdf:
         assert self._read(_pdf(tmp_path, 1), _pages(False)) is None
         assert gemini.requests == []
 
-    def test_a_blank_page_is_skipped_without_asking(self, gemini, tmp_path):
+    def test_a_blank_page_is_skipped_without_asking(self, gemini, tmp_path, monkeypatch):
+        monkeypatch.setattr(page_reader, "_gemini_key", lambda _: pytest.fail("no key needed"))
         assert self._read(_pdf(tmp_path, 2, blank=1), _pages(False, True)) == "text 0"
         assert gemini.requests == []
 
@@ -166,6 +167,11 @@ class TestScannedPdf:
 
         monkeypatch.setattr(pdfium.PdfPage, "render", broken)
         with pytest.raises(page_reader.PageReadError, match="bad page"):
+            self._read(_pdf(tmp_path, 2), _pages(False, True))
+
+    def test_a_reply_that_is_not_json_fails_the_file(self, gemini, tmp_path):
+        gemini.answers = [httpx.Response(200, text="<html>")]
+        with pytest.raises(page_reader.PageReadError):
             self._read(_pdf(tmp_path, 2), _pages(False, True))
 
     def test_faint_text_is_still_sent(self, gemini, tmp_path):

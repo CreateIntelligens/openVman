@@ -232,11 +232,28 @@ def read_scanned_pdf(
             f"這份 PDF 有 {len(scanned)} 頁是掃描圖，一次最多 {limit} 頁，請分成幾份上傳"
         )
 
+    texts = {page.page: page.markdown for page in found}
+    try:
+        texts.update(_read_pages(
+            file_path, scanned, trace_id=trace_id, cfg=cfg, project_id=project_id,
+        ))
+    except PageReadError:
+        raise
+    except Exception as exc:
+        # 已經知道有掃描頁，不能退回 Docling：它不看圖，會少掉這些頁還顯示成功。
+        raise PageReadError(f"掃描頁讀取失敗（{type(exc).__name__}: {exc}）") from exc
+    return "\n\n".join(texts[key].strip() for key in sorted(texts) if texts[key].strip())
+
+
+def _read_pages(
+    file_path: str, scanned: list[int], *, trace_id: str, cfg: Any, project_id: str,
+) -> dict[int, str]:
+    """The text of the given pages, by page index."""
     import pypdfium2 as pdfium
     from docling.utils.locks import pypdfium2_lock
 
-    texts = {page.page: page.markdown for page in found}
-    api_key = _gemini_key(project_id)
+    texts: dict[int, str] = {}
+    api_key = ""
     workers = int(knob(cfg, "document_reader_concurrency"))
     started = time.monotonic()
     deadline = started + knob(cfg, "document_reader_total_seconds")
@@ -273,17 +290,17 @@ def read_scanned_pdf(
                     # 空白頁不必花錢問，問了也只會得到一句「看不清楚」。
                     if lightest - darkest > _BLANK_CONTRAST:
                         batch.append((index, _jpeg(picture)))
+                # 空白頁不需要金鑰，真的有頁要讀才去拿。
+                if batch and not api_key:
+                    api_key = _gemini_key(project_id)
                 texts.update(pool.map(one, batch))
-    except pdfium.PdfiumError as exc:
-        # 已經知道有掃描頁，不能退回 Docling：它不看圖，會少掉這些頁還顯示成功。
-        raise PageReadError(f"掃描頁畫不出來：{exc}") from exc
     finally:
         with pypdfium2_lock:
             document.close()
 
     logger.info(
-        "scanned_pdf_read trace_id=%s file=%s scanned=%d pages=%d seconds=%.1f",
-        trace_id, Path(file_path).name, len(scanned), len(texts),
+        "scanned_pdf_read trace_id=%s file=%s scanned=%d seconds=%.1f",
+        trace_id, Path(file_path).name, len(scanned),
         time.monotonic() - started,
     )
-    return "\n\n".join(texts[key].strip() for key in sorted(texts) if texts[key].strip())
+    return texts
