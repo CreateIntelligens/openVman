@@ -44,12 +44,12 @@ describe("試辨識的請求", () => {
   it("指定引擎時一起送出，沒指定就不送", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(ok);
 
-    await previewAsr(new Blob(["x"]), "clip.wav", "sensevoice");
+    await previewAsr(new Blob(["x"]), "clip.wav", "r2t2");
     await previewAsr(new Blob(["x"]), "clip.wav");
 
     const first = fetchMock.mock.calls[0][1]?.body as FormData;
     const second = fetchMock.mock.calls[1][1]?.body as FormData;
-    expect(first.get("provider")).toBe("sensevoice");
+    expect(first.get("provider")).toBe("r2t2");
     expect(second.get("provider")).toBeNull();
   });
 });

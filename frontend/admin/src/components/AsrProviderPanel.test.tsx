@@ -32,7 +32,7 @@ beforeEach(() => {
   authState.role = "admin";
   vi.mocked(previewAsr).mockReset();
   vi.mocked(fetchAsrEngines).mockReset().mockResolvedValue({
-    engines: ["breeze", "r2t2", "r2t2-dev", "sensevoice"], stream: ["gemini-live"],
+    engines: ["breeze", "r2t2", "r2t2-dev", "openai"], stream: ["gemini-live"],
   });
   vi.mocked(streamClip).mockReset();
   vi.mocked(fetchKnowledgeSettings).mockResolvedValue({ language_routes: ["zh", "en", "nan"] });
@@ -94,7 +94,7 @@ describe("AsrProviderPanel", () => {
     await screen.findByRole("button", { name: /^Gemini 串流辨識$/ });
 
     resolvePrevious({ engines: ["breeze"], stream: [] });
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^SenseVoice-Small$/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^OpenAI Whisper$/ })).toBeNull());
     expect(engineButton(/^Gemini 串流辨識$/)).toBeTruthy();
   });
 
@@ -169,16 +169,16 @@ describe("AsrProviderPanel", () => {
   });
 
   it("指定的引擎沒回應、由備援辨識時講清楚", async () => {
-    vi.mocked(previewAsr).mockResolvedValue({ text: "有聽到", provider: "sensevoice" });
+    vi.mocked(previewAsr).mockResolvedValue({ text: "有聽到", provider: "openai" });
     render(<AsrProviderPanel />);
     upload();
-    expect(await screen.findByText(/Breeze-ASR-26 沒有回應，這次由 SenseVoice-Small 辨識/)).toBeTruthy();
+    expect(await screen.findByText(/Breeze-ASR-26 沒有回應，這次由 OpenAI Whisper 辨識/)).toBeTruthy();
   });
 
   it("沒設定的引擎不列出來", async () => {
     vi.mocked(fetchAsrEngines).mockResolvedValue({ engines: ["breeze", "r2t2"], stream: ["r2t2-live"] });
     render(<AsrProviderPanel />);
-    await waitFor(() => expect(screen.queryByRole("button", { name: /^SenseVoice-Small$/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^OpenAI Whisper$/ })).toBeNull());
     const group = within(screen.getByRole("group", { name: "要比較的引擎" }));
     expect(group.getAllByRole("button").map((button) => button.textContent)).toEqual([
       "Breeze-ASR-26", "Confucius4-R2T2", "Confucius4-R2T2 串流",

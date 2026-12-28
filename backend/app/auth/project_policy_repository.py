@@ -10,7 +10,11 @@ from ._repository_base import now_iso
 from .database import AuthDatabase
 from .models import ProjectPolicyRecord, ResourceType
 from .repository_errors import InvalidProjectPolicyError
-from .settings_repository import SERVER_ASR_PROVIDERS, TAIWANESE_ASR_PROVIDERS
+from .settings_repository import (
+    ASR_PROVIDERS,
+    SERVER_ASR_PROVIDERS,
+    TAIWANESE_ASR_PROVIDERS,
+)
 
 #: 後端 TTS 備援鏈認得的引擎名（與 service._provider_routes 一致）。indextts-nurse
 #: 不在部署預設鏈裡，但專案順位明確列了就照用。
@@ -45,11 +49,19 @@ def _json_ids(raw: str) -> tuple[str, ...]:
 
 
 def _policy_from_row(row: sqlite3.Row) -> ProjectPolicyRecord:
+    stored = _json_ids(row["allowed_asr_engines_json"])
+    allowed = tuple(name for name in stored if name in ASR_PROVIDERS)
+    order = _json_ids(row["asr_engine_order_json"])
+    default = row["default_asr_engine"]
+    taiwanese = row["taiwanese_asr_engine"]
     return ProjectPolicyRecord(
         project_id=row["project_id"],
-        allowed_asr_engines=_json_ids(row["allowed_asr_engines_json"]),
-        default_asr_engine=row["default_asr_engine"] or None,
-        taiwanese_asr_engine=row["taiwanese_asr_engine"] or None,
+        # 空白名單代表不限制。若整份都已退役，保留原限制以免擴權。
+        allowed_asr_engines=allowed or stored,
+        default_asr_engine=default if default in ASR_PROVIDERS else None,
+        taiwanese_asr_engine=(
+            taiwanese if taiwanese in TAIWANESE_ASR_PROVIDERS else None
+        ),
         allowed_tts_voices=_json_ids(row["allowed_tts_voices_json"]),
         default_tts_voice=row["default_tts_voice"] or None,
         allowed_characters=_json_ids(row["allowed_characters_json"]),
@@ -57,7 +69,7 @@ def _policy_from_row(row: sqlite3.Row) -> ProjectPolicyRecord:
         allowed_backgrounds=_json_ids(row["allowed_backgrounds_json"]),
         default_background_id=row["default_background_id"] or None,
         tts_engine_order=_json_ids(row["tts_engine_order_json"]),
-        asr_engine_order=_json_ids(row["asr_engine_order_json"]),
+        asr_engine_order=tuple(n for n in order if n in SERVER_ASR_PROVIDERS),
         updated_by=row["updated_by"],
         updated_at=row["updated_at"],
     )

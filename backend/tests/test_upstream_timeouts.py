@@ -402,10 +402,9 @@ def asr_env(monkeypatch, tmp_path):
 @pytest.mark.asyncio
 async def test_asr_chain_cuts_hanging_nodes_and_honours_its_deadline(asr_env):
     ingestion_audio, audio, configure = asr_env
-    with hang_server() as breeze, hang_server("headers", "application/json") as r2t2, \
-            hang_server() as sense:
+    with hang_server() as breeze, hang_server("headers", "application/json") as r2t2:
         configure(_asr_config(
-            asr_breeze_url=breeze.url, asr_r2t2_url=r2t2.url, asr_sensevoice_url=sense.url,
+            asr_breeze_url=breeze.url, asr_r2t2_url=r2t2.url, whisper_api_key="test-only",
         ))
         set_request_id("turn-asr")
         started = time.monotonic()
@@ -418,7 +417,7 @@ async def test_asr_chain_cuts_hanging_nodes_and_honours_its_deadline(asr_env):
     assert [(a["node"], a["outcome"]) for a in attempts] == [
         ("breeze", "timeout_total"),
         ("r2t2", "timeout_total"),
-        ("sensevoice", "skipped_deadline"),
+        ("openai", "skipped_deadline"),
     ]
     assert attempts[0]["host"] == breeze.host
     assert attempts[0]["request_id"] == "turn-asr"
@@ -430,20 +429,20 @@ async def test_asr_chain_cuts_hanging_nodes_and_honours_its_deadline(asr_env):
 async def test_asr_breaker_skips_a_node_after_two_timeouts(asr_env):
     ingestion_audio, audio, configure = asr_env
 
-    async def sensevoice(path, trace, prompt=""):
+    async def openai(path, trace, prompt=""):
         return "好"
 
     with hang_server() as breeze, patch.dict(
-        ingestion_audio._TRANSCRIBERS, {"sensevoice": sensevoice},
+        ingestion_audio._TRANSCRIBERS, {"openai": openai},
     ):
-        configure(_asr_config(asr_breeze_url=breeze.url, asr_sensevoice_url="http://s:1"))
+        configure(_asr_config(asr_breeze_url=breeze.url, whisper_api_key="test-only"))
         for _ in range(2):
-            assert (await ingestion_audio.transcribe(audio, "t")).provider == "sensevoice"
+            assert (await ingestion_audio.transcribe(audio, "t")).provider == "openai"
         started = time.monotonic()
         third = await ingestion_audio.transcribe(audio, "t")
         elapsed = time.monotonic() - started
 
-    assert third.provider == "sensevoice"
+    assert third.provider == "openai"
     assert elapsed < NODE / 2
     assert [a["outcome"] for a in _attempts("asr", "breeze")] == [
         "timeout_total", "timeout_total", "skipped_breaker",
@@ -459,11 +458,11 @@ async def test_asr_empty_timeout_message_records_the_error_type(asr_env):
     async def breeze(path, trace, prompt=""):
         raise httpx.ReadTimeout("")
 
-    async def sensevoice(path, trace, prompt=""):
+    async def openai(path, trace, prompt=""):
         return "好"
 
-    configure(_asr_config(asr_breeze_url="http://b:1", asr_sensevoice_url="http://s:1"))
-    with patch.dict(ingestion_audio._TRANSCRIBERS, {"breeze": breeze, "sensevoice": sensevoice}):
+    configure(_asr_config(asr_breeze_url="http://b:1", whisper_api_key="test-only"))
+    with patch.dict(ingestion_audio._TRANSCRIBERS, {"breeze": breeze, "openai": openai}):
         await ingestion_audio.transcribe(audio, "t")
     [attempt] = _attempts("asr", "breeze")
     assert attempt["outcome"] == "timeout_read"
@@ -673,14 +672,14 @@ def test_probe_logs_only_state_transitions(monkeypatch):
 async def test_probe_down_asr_node_is_skipped_but_still_tried_alone(asr_env):
     ingestion_audio, audio, configure = asr_env
 
-    async def sensevoice(path, trace, prompt=""):
+    async def openai(path, trace, prompt=""):
         return "好"
 
     with hang_server() as breeze, patch.dict(
-        ingestion_audio._TRANSCRIBERS, {"sensevoice": sensevoice},
+        ingestion_audio._TRANSCRIBERS, {"openai": openai},
     ):
         cfg = _asr_config(
-            asr_breeze_url=breeze.url, asr_sensevoice_url="http://s:1",
+            asr_breeze_url=breeze.url, whisper_api_key="test-only",
             UPSTREAM_PROBE_TIMEOUT_SECONDS=0.2,
         )
         configure(cfg)
@@ -694,7 +693,7 @@ async def test_probe_down_asr_node_is_skipped_but_still_tried_alone(asr_env):
         assert breeze.requests == 1
 
         result = await ingestion_audio.transcribe(audio, "t")
-        assert result.provider == "sensevoice"
+        assert result.provider == "openai"
         assert _attempts("asr", "breeze")[-1]["outcome"] == "skipped_breaker"
         assert breeze.requests == 1
 
