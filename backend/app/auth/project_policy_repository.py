@@ -69,7 +69,8 @@ def _policy_from_row(row: sqlite3.Row) -> ProjectPolicyRecord:
         allowed_backgrounds=_json_ids(row["allowed_backgrounds_json"]),
         default_background_id=row["default_background_id"] or None,
         tts_engine_order=_json_ids(row["tts_engine_order_json"]),
-        asr_engine_order=tuple(n for n in order if n in SERVER_ASR_PROVIDERS),
+        # 同理：空順位代表走部署的備援鏈，錄音會送到專案沒選過的服務。
+        asr_engine_order=tuple(n for n in order if n in SERVER_ASR_PROVIDERS) or order,
         updated_by=row["updated_by"],
         updated_at=row["updated_at"],
     )

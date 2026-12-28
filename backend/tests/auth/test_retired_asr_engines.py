@@ -154,7 +154,8 @@ def test_old_asr_settings_keep_live_choices_and_restrictions(env, only_retired):
     policy = ProjectPolicyRepository(env.database).get("p1")
     assert policy.default_asr_engine is None
     assert policy.taiwanese_asr_engine is None
-    assert policy.asr_engine_order == tuple(reversed(expected))
+    # 順位清成空的就等於改走部署的備援鏈，錄音會送到專案沒選過的服務。
+    assert policy.asr_engine_order == (tuple(reversed(expected)) or ("sensevoice",))
     assert policy.narrow_asr({"breeze", "r2t2", "openai"}) == set(expected)
     if not only_retired:
         assert policy.allowed_asr_engines == ("r2t2", "breeze")
