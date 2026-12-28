@@ -43,6 +43,10 @@ _RENAMED_MOUTH_ENGINES = {"experimental": MOUTH_ENGINE_V2}
 RENDER_DATA_LIMIT = 32 * 1024 * 1024
 
 
+class CharacterReplaced(RuntimeError):
+    """The character was deleted and another one has its ID now."""
+
+
 class CharacterExists(ValueError):
     """同名 char_id 已存在。"""
 
@@ -201,13 +205,28 @@ class AvatarStore:
         self._write_meta(path, meta)
         return self._mouth_info(path)
 
-    def save_gnm_data(self, char_id: str, data: bytes) -> dict[str, Any]:
-        """Add or replace the photo character's file. Which engine is used does not change."""
+    def made_at(self, char_id: str) -> str:
+        """When this character was made: tells it from a later one with the same ID. Empty for files put there by hand."""
         cid = normalize_char_id(char_id)
         path = self._dir(cid)
         if not path.is_dir():
             raise CharacterNotFound(f"角色不存在：{cid}")
-        write_render_data(path, normalize_gnm_data(data), GNM_FILENAME)
+        return str(self._read_meta(path).get("created_at") or "")
+
+    def save_gnm_data(self, char_id: str, data: bytes, *, made_at: str | None = None) -> dict[str, Any]:
+        """Add or replace the photo character's file. Which engine is used does not change.
+
+        With ``made_at``, only for the character that was made then.
+        """
+        cid = normalize_char_id(char_id)
+        path = self._dir(cid)
+        if not path.is_dir():
+            raise CharacterNotFound(f"角色不存在：{cid}")
+        checked = normalize_gnm_data(data)
+        # 檢查檔案要一點時間，所以比對放在寫入的前一刻。
+        if made_at is not None and self.made_at(cid) != made_at:
+            raise CharacterReplaced("人物在產製期間被刪除並重新建立，這份資料沒有套用")
+        write_render_data(path, checked, GNM_FILENAME)
         self._touch_meta(path)
         return self._mouth_info(path)
 

@@ -22,6 +22,7 @@ supervisord.pid
 # Avatar uploads and runtime media
 data/avatar/
 /data/avatar-jobs/
+/data/gnm-models/
 data/backgrounds/
 data/auth/
 data/backups/

@@ -1,6 +1,6 @@
 # gnm-pipeline
 
-把一張正面照片做成 [gnm 引擎](../frontend/shared/avatar-engine/gnm/README.md)能載入的人物檔 `gnm_face.vman.gz`。目前只能手動執行，**還沒接到後台的照片上傳，也沒有部署**。
+把一張正面照片做成 [gnm 引擎](../frontend/shared/avatar-engine/gnm/README.md)能載入的人物檔 `gnm_face.vman.gz`。管理者在後台人物卡片按「產生 gnm」時由這裡的 worker 執行，也可以手動執行。worker 預設不啟動。
 
 ## 執行
 
@@ -13,9 +13,19 @@ docker run --rm --network none --memory 12g --memory-swap 12g --cpus 8 --tmpfs /
   gnm-pipeline:local make /in/photo.png /out/<人物 ID>
 ```
 
-容器以 UID 1000 執行，模型與輸出資料夾要讓它能寫。照片不適合時結束碼是 2，原因寫在 stderr；其他錯誤是 1。輸出先寫暫存檔再改名，不會出現寫到一半的檔。做好的檔可用 `PUT /api/v1/avatar/{char_id}/gnm-data` 上傳，見[人物素材指南](../docs/guides/avatar-character-assets.md)。
+容器以 UID 1000 執行，模型與輸出資料夾要讓它能寫。照片不適合時結束碼是 2，原因印在 `unsuitable:` 那一行；其他錯誤是 1。輸出先寫暫存檔再改名，不會出現寫到一半的檔。做好的檔可用 `PUT /api/v1/avatar/{char_id}/gnm-data` 上傳，見[人物素材指南](../docs/guides/avatar-character-assets.md)。
 
 一次只跑一件。每位約 7 分鐘，記憶體最高約 10 GB，不用 GPU。第一次向某位借牙齒時多花約 5 分鐘，結果存在模型資料夾的 `teeth/`，之後直接沿用。
+
+## 給後台用的 worker
+
+先執行 `./scripts/ensure-data-dirs.sh` 建好資料夾，再用 `docker compose --profile gnm up -d gnm-pipeline` 啟動。它只看得到 `data/avatar-jobs/gnm`（照片與結果）和模型資料夾，結果由 backend 收進人物資料夾；資料夾不存在時會直接停下，不會由 Docker 用 root 建立。第一次會下載 3.6 GB 模型到 `GNM_MODELS_DIR`（預設 `./data/gnm-models`），下載完才開始接工作；之後每次啟動會核對雜湊。沒有啟動時，後台送出會直接回「gnm 產製服務沒有啟動」，不會排進去等。
+
+- 從 `vman:gnm-pipeline` 佇列一次做一件，和原版的轉檔佇列分開。進度寫進 backend 建立的工作紀錄。
+- 開始前主機可用記憶體不到 `GNM_START_AVAILABLE_GB`（25）就每 2 分鐘再看一次，最多等 6 小時；執行中連續低於 `GNM_STOP_AVAILABLE_GB`（14）就停掉這一件，可以重跑。
+- 超過 `GNM_JOB_TIMEOUT`（1800 秒）會停止並標成失敗。
+- 正常重啟 worker 時，做到一半的會從頭重做。被強制關掉（主機當機、`docker kill`）的，下次啟動時標成失敗，按重跑才會再做。這個佇列只能有一個 worker。
+- 照片不適合的原因會原樣顯示在後台；其他錯誤只寫進容器日誌。
 
 ## 照片
 

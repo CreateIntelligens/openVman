@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   deleteAvatarCharacterJob,
   fetchAvatarCharacterJobs,
+  retryAvatarGnmJob,
   submitAvatarCharacterJob,
   type AvatarJob,
 } from "../../api";
@@ -12,6 +13,7 @@ import { FileDropField, ScopeField, TextField } from "./UploadFields";
 import {
   dangerActionClassName,
   listHeadingClassName,
+  secondaryActionClassName,
   submitButtonClassName,
   uploadCardClassName,
   uploadFieldsClassName,
@@ -41,6 +43,12 @@ const STAGE_LABELS: Record<string, string> = {
   transcode: "轉成 VP9",
   geometry: "計算姿態",
   package: "打包加密",
+  waiting_memory: "等主機空出記憶體",
+  photo: "找臉",
+  "cut out": "人物去背",
+  face: "還原 3D 臉（約 5 分鐘）",
+  teeth: "補上牙齒",
+  pack: "打包",
   done: "完成",
   failed: "失敗",
 };
@@ -50,6 +58,8 @@ type Status = { type: "success" | "error"; message: string } | null;
 type CharacterJobsPanelProps = {
   projects?: Array<{ project_id: string; label: string }>;
   onCharacterCreated: () => void;
+  /** 別處送出工作時加一，這裡就重新讀清單。 */
+  version?: number;
 };
 
 function isActive(job: AvatarJob): boolean {
@@ -82,6 +92,7 @@ function errorMessage(error: unknown): string {
 export default function CharacterJobsPanel({
   projects,
   onCharacterCreated,
+  version = 0,
 }: CharacterJobsPanelProps) {
   const headingId = useId();
   const [jobs, setJobs] = useState<AvatarJob[]>([]);
@@ -116,7 +127,7 @@ export default function CharacterJobsPanel({
 
   useEffect(() => {
     void refresh();
-  }, [refresh]);
+  }, [refresh, version]);
 
   const hasActive = jobs.some(isActive);
   useEffect(() => {
@@ -155,6 +166,15 @@ export default function CharacterJobsPanel({
       setStatus({ type: "error", message: errorMessage(err) });
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleRetry(jobId: string): Promise<void> {
+    try {
+      const { job } = await retryAvatarGnmJob(jobId);
+      setJobs((current) => current.map((item) => (item.job_id === jobId ? job : item)));
+    } catch (err) {
+      setStatus({ type: "error", message: errorMessage(err) });
     }
   }
 
@@ -252,7 +272,10 @@ export default function CharacterJobsPanel({
                 className="flex min-w-0 flex-col items-stretch gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs [overflow-wrap:anywhere] sm:flex-row sm:flex-wrap sm:items-center sm:gap-3"
               >
                 <span className="flex min-w-0 flex-col sm:w-[30%]">
-                  <span className="min-w-0 text-sm font-medium text-content">{job.label}</span>
+                  <span className="min-w-0 text-sm font-medium text-content">
+                    {job.label}
+                    {job.kind === "gnm" && <span className="text-content-subtle">（gnm）</span>}
+                  </span>
                   <span className="min-w-0 font-mono text-content-subtle">{job.char_id}</span>
                 </span>
                 <span className="min-w-0 flex-1">
@@ -289,6 +312,16 @@ export default function CharacterJobsPanel({
                     </span>
                   )}
                 </span>
+                {job.kind === "gnm" && job.state === "failed" && (
+                  <button
+                    type="button"
+                    onClick={() => handleRetry(job.job_id)}
+                    aria-label={`重跑工作 ${job.char_id}`}
+                    className={`${secondaryActionClassName} w-full px-3 sm:w-auto sm:flex-none`}
+                  >
+                    重跑
+                  </button>
+                )}
                 {!isActive(job) && (
                   <button
                     type="button"

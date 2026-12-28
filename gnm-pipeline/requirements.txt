@@ -2,6 +2,7 @@
 # metadata also asks for Jupyter, TensorFlow, a second OpenCV and an audio library, none of which is used here.
 absl-py==2.5.1
 ai-edge-litert==2.5.0
+arq==0.28.0
 certifi==2026.11.20
 chex==0.1.92
 einops==0.8.2
@@ -23,6 +24,7 @@ optax==0.2.9
 # crash in ImageMath's integer division, which neither this pipeline nor the packages it loads call.
 pillow==13.0.0
 pymatting==1.1.16
+redis==5.3.1
 scipy==1.18.1
 tqdm==4.70.2
 typeguard==2.13.3

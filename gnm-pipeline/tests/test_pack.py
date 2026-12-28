@@ -24,13 +24,11 @@ def backend_check():
     """The backend's own validator, so that the two cannot drift apart."""
     if not (REPO / "backend/app/avatar/gnm_sidecar.py").is_file():
         pytest.skip("needs the whole repository")
-    if "fastapi" not in sys.modules:             # only named there, for uploads
-        sys.modules["fastapi"] = types.SimpleNamespace(HTTPException=Exception, UploadFile=object)
-    sys.path.insert(0, str(REPO / "backend"))
-    try:
+    with pytest.MonkeyPatch.context() as patch:
+        if "fastapi" not in sys.modules:         # only named there, for uploads
+            patch.setitem(sys.modules, "fastapi", types.SimpleNamespace(HTTPException=Exception, UploadFile=object))
+        patch.syspath_prepend(str(REPO / "backend"))
         from app.avatar.gnm_sidecar import normalize_gnm_data
-    finally:
-        sys.path.pop(0)
     return normalize_gnm_data
 
 
@@ -89,6 +87,21 @@ def test_the_crop_is_put_back_where_it_was(made):
 def test_a_photo_at_rest_is_not_moved(made):
     assert np.abs(made[0].uv).max() <= 1
     assert made[0].flow.shape[0] == len(made[0].channels) - 5
+
+
+def test_the_edge_of_the_moving_part_stays_put_after_smoothing():
+    flow = np.zeros((1, 200, 160, 2))
+    flow[0, 120:199, 1:159] = 20.0                   # a chin close to the lower edge
+    for grid in (flow, flow[:, 110:, :70]):          # one is made coarser, the other is small enough
+        grid = grid.copy()
+        grid[:, [0, -1]] = grid[:, :, [0, -1]] = 0
+        smooth = packing.smooth_flow(grid)
+        assert not smooth[:, [0, -1]].any() and not smooth[:, :, [0, -1]].any()
+        assert np.abs(smooth).max() > 15
+
+
+def test_the_stand_in_for_fastapi_is_gone_again(backend_check):
+    assert getattr(sys.modules.get("fastapi"), "HTTPException", None) is not Exception
 
 
 def noisy(size):

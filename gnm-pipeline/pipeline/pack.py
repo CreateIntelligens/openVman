@@ -31,7 +31,9 @@ def smooth_flow(flow):
     if (rows, columns) != flow.shape[1:3]:
         at = np.meshgrid(np.linspace(0, flow.shape[1] - 1, rows), np.linspace(0, flow.shape[2] - 1, columns), indexing="ij")
         flow = np.stack([np.stack([map_coordinates(one[..., axis], at, order=1) for axis in (0, 1)], -1) for one in flow])
-    return gaussian_filter(flow, (0, SMOOTH, SMOOTH, 0), mode="nearest")
+    flow = gaussian_filter(flow, (0, SMOOTH, SMOOTH, 0), mode="nearest")
+    flow[:, [0, -1]] = flow[:, :, [0, -1]] = 0       # the photo around this part does not move: no seam
+    return flow
 
 
 def whole_numbers(values):

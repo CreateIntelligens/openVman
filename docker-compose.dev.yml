@@ -98,6 +98,13 @@ services:
       - ./avatar-pipeline/assets:/app/assets
       - ./data:/data
 
+  gnm-pipeline:
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+    build:
+      context: ./gnm-pipeline
+      dockerfile: Dockerfile
+
   gateway-worker:
     labels:
       com.centurylinklabs.watchtower.enable: "false"

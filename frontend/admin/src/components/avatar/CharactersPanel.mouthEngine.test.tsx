@@ -11,7 +11,9 @@ function character(overrides: Partial<AvatarCharacter>): AvatarCharacter {
   };
 }
 
-function renderPanel(characters: AvatarCharacter[], onMouthEngineChange = vi.fn(), canManage = true) {
+function renderPanel(
+  characters: AvatarCharacter[], onMouthEngineChange = vi.fn(), canManage = true, onMakeGnm = vi.fn(),
+) {
   render(
     <CharactersPanel
       characters={characters}
@@ -30,6 +32,7 @@ function renderPanel(characters: AvatarCharacter[], onMouthEngineChange = vi.fn(
       onRename={() => {}}
       onDelete={() => {}}
       onMouthEngineChange={onMouthEngineChange}
+      onMakeGnm={onMakeGnm}
       canManage={canManage}
     />,
   );
@@ -72,5 +75,27 @@ describe("CharactersPanel mouth engine", () => {
   it("is hidden from accounts that cannot manage characters", () => {
     renderPanel([character({ has_render_data: true })], vi.fn(), false);
     expect(screen.queryByLabelText(/嘴型/)).toBeNull();
+  });
+});
+
+describe("CharactersPanel gnm button", () => {
+  it("hands over the chosen photo and can be given the same one again", () => {
+    const onMakeGnm = vi.fn();
+    renderPanel([character({})], vi.fn(), true, onMakeGnm);
+    expect(screen.getByRole("button", { name: "產生 gnm hero" }).textContent).toBe("產生 gnm");
+    const input = screen.getByLabelText("hero 的 gnm 照片") as HTMLInputElement;
+    expect(input.accept).toBe(".png,.jpg,.jpeg,.webp");
+    const photo = new File(["x"], "me.png", { type: "image/png" });
+    fireEvent.change(input, { target: { files: [photo] } });
+    expect(onMakeGnm).toHaveBeenCalledWith(expect.objectContaining({ char_id: "hero" }), photo);
+    expect(input.value).toBe("");
+  });
+
+  it("says when there is one already, and is only for those who manage characters", () => {
+    renderPanel([character({ has_gnm_data: true })]);
+    expect(screen.getByRole("button", { name: "產生 gnm hero" }).textContent).toBe("重做 gnm");
+    document.body.innerHTML = "";
+    renderPanel([character({})], vi.fn(), false);
+    expect(screen.queryByRole("button", { name: "產生 gnm hero" })).toBeNull();
   });
 });

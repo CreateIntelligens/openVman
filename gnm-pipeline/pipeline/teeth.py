@@ -72,7 +72,8 @@ def for_skin(skin):
 def tint(texture: Image.Image, skin, name) -> Image.Image:
     """Lean the lender's tint towards the borrower's: the two photos were lit differently."""
     light = np.array([0.3, 0.59, 0.11])
-    own, theirs = np.asarray(skin, float), np.asarray(LENDERS[name].skin, float)
+    own = np.maximum(np.asarray(skin, float), 8)     # black cheeks have no tint to lean towards
+    theirs = np.asarray(LENDERS[name].skin, float)
     shift = ((own / (own @ light)) / (theirs / (theirs @ light))) ** 0.15
     pixels = np.asarray(texture, dtype=float).copy()
     pixels[..., :3] = (pixels[..., :3] * shift).clip(0, 255)

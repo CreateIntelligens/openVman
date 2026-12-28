@@ -63,6 +63,20 @@ def test_a_photo_without_background_is_refused(monkeypatch, radii):
         cut_out.cut_out(Image.new("RGB", (400, 500), (150, 110, 90)))
 
 
+def test_single_hairs_go_from_a_large_background_without_a_large_median(monkeypatch):
+    seen = []
+    whole = ndimage.median_filter
+    monkeypatch.setattr(ndimage, "median_filter", lambda image, size: seen.append((image.shape, size)) or whole(image, size))
+    width = 1801                                     # no multiple of the reduction
+    y, x = np.mgrid[:900, :width]
+    room = 0.4 + 0.3 * x / width + 0.1 * y / 900
+    hairs = np.where((x + y // 3) % 60 < 3, 0.05, room)
+    calm = cut_out.without_hairs(np.stack([hairs, hairs, hairs], -1))
+    assert calm.shape == (900, width, 3)
+    assert np.abs(calm[..., 0] - room).max() < 0.03
+    assert all(shape[1] <= cut_out.CALM_WIDTH and size <= 15 for shape, size in seen)
+
+
 def test_a_corner_of_background_is_enough(monkeypatch):
     y, x = np.mgrid[:500, :400]
     figure = (((x - 230) / 300) ** 2 + ((y - 290) / 370) ** 2 < 1).astype(float)

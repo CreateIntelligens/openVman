@@ -525,6 +525,7 @@ Buildx + QEMU 建立並推送：
 | `openvman-admin` | `linux/amd64`, `linux/arm64` | Admin UI |
 | `openvman-avatar` | `linux/amd64`, `linux/arm64` | Avatar frontend |
 | `openvman-avatar-pipeline` | `linux/amd64`, `linux/arm64` | 角色素材產生 worker（MediaPipe、ffmpeg） |
+| `openvman-gnm-pipeline` | `linux/amd64` | gnm 人物產生 worker（CPU，約 10 GB 記憶體）；`gnm` profile，`deploy-prod.sh` 不會部署它，要用的主機自己啟動 |
 | `openvman-api` | `linux/amd64` | CUDA Brain API |
 | `openvman-embedding` | `linux/amd64` | CUDA/PyTorch Embedding |
 
