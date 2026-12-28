@@ -153,15 +153,16 @@ class AvatarStore:
         if not path.is_dir():
             raise CharacterNotFound(f"角色不存在：{cid}")
         trash = Path(tempfile.mkdtemp(dir=self._base, prefix=".deleted.tmp."))
+        moved = trash / "character"
         try:
-            os.rename(path, trash / cid)
+            os.rename(path, moved)
         except OSError:
             trash.rmdir()
             raise
         try:
             unregister()
         except Exception:
-            os.rename(trash / cid, path)
+            os.rename(moved, path)
             trash.rmdir()
             raise
         try:
