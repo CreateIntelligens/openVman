@@ -3,8 +3,9 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import {
   CharacterBinding, LATENT_REST, MouthDynamics, createDentalProfile,
-  decodeMouthPose, loadCharacter, repairTrackingJumps, smoothTracking,
+  decodeMouthPose, loadCharacter,
 } from '../character-adapter.mjs';
+import { prepareTrack, repairTrackingJumps, smoothTracking } from '../lip-track.mjs';
 
 const loop = (rx, ry) => Array.from({ length: 20 }, (_, i) => {
   const angle = i * Math.PI / 10;
@@ -923,6 +924,20 @@ test('with the measured face, the chin outline drops evenly and the neck below t
   assert.ok(Math.max(...neck.map(p => p.jaw)) < 0.05, `neck ${Math.max(...neck.map(p => p.jaw))}`);
 });
 
+test('嘴型權重先收嘴，遮擋時停畫，舊資料與滿權重相同', async () => {
+  const asset = await rig();
+  const render = mouthWeight => new CharacterBinding({
+    ...asset, frames: [{ ...frame(), mouthWeight }],
+  }).update(0, WIDE);
+  const full = render(undefined);
+  assert.deepEqual(render(1), full);
+  assert.equal(render(0).neutral, true);
+  assert.ok(render(0.5).gap < full.gap);
+  assert.ok(render(0.5).gap > render(0).gap);
+  assert.ok(render(0.5).dental.upperEdge < full.dental.upperEdge);
+  for (const invalid of [-1, 2, NaN, null]) assert.throws(() => render(invalid));
+});
+
 test('只有畫面佐證的快速往返能通過跳點修補', () => {
   for (const length of [1, 2, 3]) {
     const trip = Array.from({ length: 16 }, (_, i) => {
@@ -979,4 +994,14 @@ test('影格時間一律是 0 的瀏覽器，嘴型仍跟著影片走', async t 
   player.mediaTime = 17 / 25;
   player.draw(false);
   assert.equal(player.videoFrame, 17);
+});
+
+test('修跳點借了鄰格的形狀，收嘴的權重仍是影片當格的', () => {
+  const clip = Array.from({ length: 16 }, () => ({ ...frame(), region: [100, 200, 280, 380] }));
+  Object.assign(clip[0], { region: [100, 300, 280, 480], mouthWeight: 0.4 });
+  clip[1].mouthWeight = 1;
+  const track = prepareTrack(clip);
+  assert.equal(track[0].region[1], 200, '第一格的位置借自後面');
+  assert.equal(track[0].mouthWeight, 0.4);
+  assert.ok(!('mouthWeight' in track[2]), '沒有權重的格不會多出權重');
 });
