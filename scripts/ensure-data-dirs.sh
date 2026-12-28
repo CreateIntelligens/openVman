@@ -33,6 +33,7 @@ DATA_DIRS=(
   "backend/data"
   "backend/logs"
   "data"
+  "data/gnm-models"
 )
 
 problems=()

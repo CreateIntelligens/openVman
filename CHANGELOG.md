@@ -4,7 +4,8 @@
 
 ### Added
 
-- **[2026-12-28]** **從一張照片產生 gnm 人物檔的程式**：[`gnm-pipeline`](gnm-pipeline/README.md) 讀一張正面照片，約 7 分鐘做出 `gnm_face.vman.gz`，不用 GPU。側臉幅度、借誰的牙齒、合成圖的描邊都自動判斷，照片不適合時說明原因。目前只能手動執行，還沒接到後台上傳，也沒有部署。
+- **[2026-12-28]** **後台可以用一張照片替人物產生 gnm 資料（產製服務預設不啟動）**：人物卡片多了[「產生 gnm」](docs/guides/avatar-character-assets.md)，選一張正面照片就排進佇列，約 7 分鐘；進度、失敗原因與重跑在「轉檔工作」。只產生資料，不切換引擎，也不影響原版的轉檔。主機要先啟動 [`gnm-pipeline`](gnm-pipeline/README.md) 服務（compose 的 `gnm` profile），沒啟動時會直接說明。
+- **[2026-12-28]** **從一張照片產生 gnm 人物檔的程式**：[`gnm-pipeline`](gnm-pipeline/README.md) 讀一張正面照片，約 7 分鐘做出 `gnm_face.vman.gz`，不用 GPU。側臉幅度、借誰的牙齒、合成圖的描邊都自動判斷，照片不適合時說明原因。
 
 ## [2026-12-27]
 

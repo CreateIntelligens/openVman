@@ -162,6 +162,11 @@ jobs:
             context: ./avatar-pipeline
             file: ./avatar-pipeline/Dockerfile
             platforms: linux/amd64,linux/arm64
+          # Runs on the production host only, which is amd64.
+          - image: gnm-pipeline
+            context: ./gnm-pipeline
+            file: ./gnm-pipeline/Dockerfile
+            platforms: linux/amd64
           # CUDA/PyTorch images are amd64-only until ARM64 GPU dependencies
           # are available and verified for the production runtime.
           - image: api

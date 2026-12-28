@@ -12,6 +12,7 @@ import {
   fetchAvatarMouthEngines,
   updateAvatarBackgroundLabel,
   updateAvatarCharacterLabel,
+  submitAvatarGnmJob,
   updateAvatarCharacterMouthEngine,
   uploadAvatarBackground,
   uploadAvatarCharacter,
@@ -32,6 +33,7 @@ import {
   BACKGROUND_IMAGE,
   BUNDLE_DATA,
   BUNDLE_VIDEO,
+  SOURCE_IMAGE,
   checkBundleTotal,
   checkFile,
 } from "../components/avatar/uploadRules";
@@ -86,6 +88,7 @@ export default function Avatar() {
   const [loading, setLoading] = useState(false);
   const [backgroundsLoading, setBackgroundsLoading] = useState(false);
   const [status, setStatus] = useState<Status>(null);
+  const [jobsVersion, setJobsVersion] = useState(0);
   // 一般帳號切換專案時，前一個專案的清單可能比新專案晚回來；回應只在
   // 仍是目前專案時套用，「載入中」也記是哪個專案，才不會擋掉新專案的載入。
   const currentListProject = useRef(listProjectId);
@@ -315,6 +318,25 @@ export default function Avatar() {
     }
   }
 
+  async function handleMakeGnm(character: AvatarCharacter, photo: File): Promise<void> {
+    const problem = checkFile(photo, [SOURCE_IMAGE]);
+    if (problem) {
+      setStatus({ type: "error", message: problem });
+      return;
+    }
+    setStatus(null);
+    try {
+      await submitAvatarGnmJob(character.char_id, photo);
+      setJobsVersion((version) => version + 1);
+      setStatus({
+        type: "success",
+        message: `${character.label} 的 gnm 已排入產製，約 7 分鐘；進度在「轉檔工作」。做好後要用，再到「嘴型」選 gnm。`,
+      });
+    } catch (err) {
+      setStatus({ type: "error", message: errorMessage(err) });
+    }
+  }
+
   async function handleRenameSubmit(values: Record<string, string>): Promise<void> {
     const target = renameTarget;
     setRenameTarget(null);
@@ -420,7 +442,7 @@ export default function Avatar() {
       {status && <StatusAlert type={status.type} message={status.message} />}
 
       {activeTab === "characters" && canManage && (
-        <CharacterJobsPanel projects={projects} onCharacterCreated={load} />
+        <CharacterJobsPanel projects={projects} onCharacterCreated={load} version={jobsVersion} />
       )}
 
       {activeTab === "characters" && (
@@ -445,6 +467,7 @@ export default function Avatar() {
           onRename={(character) => setRenameTarget({ kind: "character", character })}
           onDelete={handleDelete}
           onMouthEngineChange={handleMouthEngineChange}
+          onMakeGnm={handleMakeGnm}
         />
       )}
 

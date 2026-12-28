@@ -335,6 +335,31 @@ services:
       redis:
         condition: service_started
 
+  # 一張照片做成 gnm 人物，一次一件。預設不啟動：要用的主機加 `--profile gnm`，沒開時後台會說服務沒有啟動。
+  # 每件最多用約 10 GB 記憶體；可用記憶體不到 25 GB 時會先等。第一次啟動下載 3.6 GB 模型，下載完才接工作。
+  gnm-pipeline:
+    <<: *shared
+    profiles: ["gnm"]
+    user: "${UID:-1000}:${GID:-1000}"
+    image: "${OPENVMAN_IMAGE_PREFIX:-ghcr.io/createintelligens}/openvman-gnm-pipeline:${OPENVMAN_IMAGE_TAG:-latest}"
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    entrypoint: ["arq", "pipeline.worker.WorkerSettings"]
+    mem_limit: 12g
+    memswap_limit: 12g
+    cpus: 8
+    tmpfs:
+      - /tmp:size=1g
+    volumes:
+      - ./data:/data
+      - "${GNM_MODELS_DIR:-./data/gnm-models}:/models"
+    environment:
+      - TZ=Asia/Taipei
+      - REDIS_URL=redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_started
+
   watchtower:
     <<: *shared
     # containrrr/watchtower 已停止維護，要指定舊 API 版本才連得上新版 Docker；

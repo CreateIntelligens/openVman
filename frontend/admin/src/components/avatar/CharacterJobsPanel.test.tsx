@@ -166,4 +166,31 @@ describe("CharacterJobsPanel", () => {
     expect(screen.queryByRole("status")).toBeNull();
     expect(screen.queryByRole("list", { name: "轉檔工作" })).toBeNull();
   });
+
+  it("tells gnm jobs apart, says what they wait for and runs a failed one again", async () => {
+    vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue({ jobs: [
+      job({ job_id: "a", kind: "gnm", char_id: "one", stage: "waiting_memory" }),
+      job({ job_id: "b", kind: "gnm", char_id: "two", state: "failed", error: "照片裡找不到臉" }),
+      job({ job_id: "c", char_id: "three", state: "failed", error: "轉檔失敗" }),
+    ] });
+    const retry = vi.spyOn(api, "retryAvatarGnmJob").mockResolvedValue({
+      status: "ok", job: job({ job_id: "b", kind: "gnm", char_id: "two" }),
+    });
+    render(<CharacterJobsPanel onCharacterCreated={() => {}} />);
+    expect(await screen.findByText("等主機空出記憶體")).toBeTruthy();
+    expect(screen.getAllByText("（gnm）")).toHaveLength(2);
+    expect(screen.getByText("照片裡找不到臉")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重跑工作 three" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "重跑工作 two" }));
+    await waitFor(() => expect(screen.queryByText("照片裡找不到臉")).toBeNull());
+    expect(retry).toHaveBeenCalledWith("b");
+  });
+
+  it("reads the list again when a job was sent from elsewhere", async () => {
+    const list = vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue({ jobs: [] });
+    const { rerender } = render(<CharacterJobsPanel onCharacterCreated={() => {}} version={0} />);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    rerender(<CharacterJobsPanel onCharacterCreated={() => {}} version={1} />);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
 });
