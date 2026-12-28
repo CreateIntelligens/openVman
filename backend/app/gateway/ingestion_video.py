@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import shutil
@@ -12,6 +13,7 @@ from pathlib import Path
 from app.config import get_tts_config
 from app.gateway.ingestion import IngestionResult
 from app.gateway.ingestion_image import describe as describe_image
+from app.upstream_guard import knob
 from app.utils.media import probe_media
 from app.utils.upload import UnsupportedUploadError
 
@@ -57,7 +59,7 @@ def _extract_frames(video_path: str, output_dir: str, max_frames: int) -> list[s
     return frames[:max_frames]
 
 
-async def describe(file_path: str, trace_id: str) -> IngestionResult:
+async def describe(file_path: str, trace_id: str, project_id: str = "") -> IngestionResult:
     """Describe a video by extracting frames and describing each.
 
     Returns IngestionResult with content_type="video_description".
@@ -66,7 +68,8 @@ async def describe(file_path: str, trace_id: str) -> IngestionResult:
     frame_dir = tempfile.mkdtemp(prefix="vman-frames-")
 
     try:
-        max_frames = get_tts_config().gateway_video_max_frames
+        cfg = get_tts_config()
+        max_frames = cfg.gateway_video_max_frames
         frames = _extract_frames(file_path, frame_dir, max_frames)
         if not frames:
             return IngestionResult(
@@ -77,10 +80,17 @@ async def describe(file_path: str, trace_id: str) -> IngestionResult:
         total = len(frames)
         logger.info("frames_extracted trace_id=%s count=%d", trace_id, total)
 
-        descriptions: list[str] = []
-        for idx, frame_path in enumerate(frames, start=1):
-            result = await describe_image(frame_path, f"{trace_id}-f{idx}")
-            descriptions.append(f"[影格 {idx}/{total}] {result.content}")
+        # 每格要等模型幾秒，一格一格來，長一點的影片會超過整件工作的時限。
+        slots = asyncio.Semaphore(int(knob(cfg, "document_reader_concurrency")))
+
+        async def describe_frame(idx: int, frame_path: str) -> str:
+            async with slots:
+                result = await describe_image(frame_path, f"{trace_id}-f{idx}", project_id)
+            return f"[影格 {idx}/{total}] {result.content}"
+
+        descriptions = await asyncio.gather(
+            *(describe_frame(idx, path) for idx, path in enumerate(frames, start=1)),
+        )
 
         content = "\n\n".join(descriptions)
         logger.info("video_describe_ok trace_id=%s frames=%d chars=%d", trace_id, total, len(content))

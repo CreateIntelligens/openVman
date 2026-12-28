@@ -44,7 +44,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install \
     "docling>=2.0.0" \
     "firecrawl-anydoc==0.1.7" \
-    "pdf-inspector @ git+https://github.com/firecrawl/pdf-inspector.git@8b63ceb084f75dfd4425129d1d90d5bca45054e4"
+    "pdf-inspector @ git+https://github.com/firecrawl/pdf-inspector.git@8b63ceb084f75dfd4425129d1d90d5bca45054e4" \
+    # 掃描頁由 app/gateway/page_reader.py 讀，不用 docling 帶進來的 RapidOCR 與它的模型檔。
+    && uv pip uninstall rapidocr
 
 # ---------------------------------------------------------------- base
 FROM python:3.11-slim AS base
@@ -64,8 +66,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libxext6 \
     mupdf-tools \
     qpdf \
-    tesseract-ocr \
-    tesseract-ocr-chi-tra \
     tzdata \
     wget \
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
