@@ -68,7 +68,7 @@ function MakeGnmButton({ character, onPick }: { character: AvatarCharacter; onPi
         type="button"
         onClick={() => input.current?.click()}
         aria-label={`產生 gnm ${character.char_id}`}
-        title="選一張正面、閉嘴、四周看得到背景的照片，約 7 分鐘"
+        title="選一張正面、閉嘴、四周看得到背景的照片，約 7～12 分鐘"
         className={secondaryActionClassName}
       >
         {character.has_gnm_data ? "重做 gnm" : "產生 gnm"}
