@@ -165,12 +165,12 @@ async def fail_interrupted(redis: Redis) -> None:
         await redis.delete(in_progress_key_prefix + name)
         if state == "queued":
             continue
-        # Done, failed or deleted: only arq had not heard of it yet.
-        await redis.zrem(QUEUE_NAME, name)
-        await redis.delete(job_key_prefix + name, retry_key_prefix + name)
-        if state == "running":
+        if state == "running":       # said first: once it is out of the queue, nobody finds it here again
             await write_status(redis, job_id, state="failed", error="產製服務中斷，這一件沒有做完，請重跑")
             logger.error("job_interrupted job_id=%s", job_id)
+        # Done, failed or deleted by now: only arq has not heard of it yet.
+        await redis.zrem(QUEUE_NAME, name)
+        await redis.delete(job_key_prefix + name, retry_key_prefix + name)
 
 
 async def startup(ctx: dict[str, Any]) -> None:

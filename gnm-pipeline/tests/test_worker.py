@@ -142,6 +142,18 @@ def test_a_job_the_last_worker_died_on_is_failed_and_the_waiting_ones_stay(marke
     assert redis.waiting == ["j2:1"] and not [key for key in redis.store if key.startswith("arq:")]
 
 
+def test_a_worker_that_dies_again_while_it_tidies_up_leaves_no_job_running():
+    redis = Queue("j1:1")
+
+    async def dies(*args):
+        raise ConnectionError
+
+    redis.zrem = dies
+    with pytest.raises(ConnectionError):
+        asyncio.run(worker.fail_interrupted(redis))
+    assert redis.record["state"] == "failed"
+
+
 @pytest.mark.parametrize("state", ["done", "failed"])
 def test_a_job_that_had_ended_when_the_worker_died_keeps_its_end(state):
     redis = Queue("j1:1")
