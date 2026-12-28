@@ -6,6 +6,7 @@ import {
   retryAvatarGnmJob,
   submitAvatarCharacterJob,
   type AvatarJob,
+  type AvatarJobListResponse,
 } from "../../api";
 import { generateAssetId } from "../../utils/generateAssetId";
 import StatusAlert from "../StatusAlert";
@@ -34,6 +35,8 @@ import {
 
 /** 進度列只在有工作還沒跑完時才輪詢，轉完就停。 */
 const POLL_INTERVAL_MS = 2000;
+/** 沒有工作在跑時也偶爾看一下：gnm 產製服務可能啟動或停止。 */
+const IDLE_INTERVAL_MS = 30_000;
 
 const STAGE_LABELS: Record<string, string> = {
   queued: "排隊中",
@@ -60,6 +63,8 @@ type CharacterJobsPanelProps = {
   onCharacterCreated: () => void;
   /** 別處送出工作時加一，這裡就重新讀清單。 */
   version?: number;
+  /** gnm 產製服務有沒有在跑，每次讀清單都會回報。 */
+  onGnmAvailable?: (available: boolean) => void;
 };
 
 function isActive(job: AvatarJob): boolean {
@@ -92,6 +97,7 @@ function errorMessage(error: unknown): string {
 export default function CharacterJobsPanel({
   projects,
   onCharacterCreated,
+  onGnmAvailable,
   version = 0,
 }: CharacterJobsPanelProps) {
   const headingId = useId();
@@ -106,15 +112,28 @@ export default function CharacterJobsPanel({
   // 父層每次 render 都會給新的 callback；放進 ref 才不會讓輪詢 effect 跟著重跑。
   const onCharacterCreatedRef = useRef(onCharacterCreated);
   onCharacterCreatedRef.current = onCharacterCreated;
+  const onGnmAvailableRef = useRef(onGnmAvailable);
+  onGnmAvailableRef.current = onGnmAvailable;
+  const [gnmAvailable, setGnmAvailable] = useState(false);
+  const requestedRef = useRef(0);
+  const shownRef = useRef(0);
 
   const refresh = useCallback(async (): Promise<void> => {
-    let next: AvatarJob[];
+    const request = ++requestedRef.current;
+    let answer: AvatarJobListResponse | null = null;
     try {
-      next = (await fetchAvatarCharacterJobs()).jobs;
+      answer = await fetchAvatarCharacterJobs();
     } catch {
       // 佇列服務不在時這一區就安靜，不蓋掉頁面其他狀態。
-      return;
     }
+    // 只丟比畫面上舊的；若只收最後一次，回應比輪詢慢時就永遠不會更新。
+    if (request < shownRef.current) return;
+    shownRef.current = request;
+    const available = answer?.gnm_available ?? false;
+    setGnmAvailable(available);
+    onGnmAvailableRef.current?.(available);
+    if (!answer) return;
+    const next = answer.jobs;
     setJobs(next);
     const newlyDone = next.filter(
       (job) => job.state === "done" && !doneIdsRef.current.has(job.job_id),
@@ -131,12 +150,19 @@ export default function CharacterJobsPanel({
 
   const hasActive = jobs.some(isActive);
   useEffect(() => {
-    if (!hasActive) return;
     const timer = window.setInterval(() => {
-      void refresh();
-    }, POLL_INTERVAL_MS);
+      if (hasActive || document.visibilityState === "visible") void refresh();
+    }, hasActive ? POLL_INTERVAL_MS : IDLE_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [hasActive, refresh]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refresh]);
 
   async function handleSubmit(): Promise<void> {
     if (!label.trim() || !source) {
@@ -312,7 +338,7 @@ export default function CharacterJobsPanel({
                     </span>
                   )}
                 </span>
-                {job.kind === "gnm" && job.state === "failed" && (
+                {job.kind === "gnm" && job.state === "failed" && gnmAvailable && (
                   <button
                     type="button"
                     onClick={() => handleRetry(job.job_id)}
