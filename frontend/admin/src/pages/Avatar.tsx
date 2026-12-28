@@ -89,6 +89,7 @@ export default function Avatar() {
   const [backgroundsLoading, setBackgroundsLoading] = useState(false);
   const [status, setStatus] = useState<Status>(null);
   const [jobsVersion, setJobsVersion] = useState(0);
+  const [gnmAvailable, setGnmAvailable] = useState(false);
   // 一般帳號切換專案時，前一個專案的清單可能比新專案晚回來；回應只在
   // 仍是目前專案時套用，「載入中」也記是哪個專案，才不會擋掉新專案的載入。
   const currentListProject = useRef(listProjectId);
@@ -447,7 +448,12 @@ export default function Avatar() {
       )}
 
       {activeTab === "characters" && canManage && (
-        <CharacterJobsPanel projects={projects} onCharacterCreated={load} version={jobsVersion} />
+        <CharacterJobsPanel
+          projects={projects}
+          onCharacterCreated={load}
+          onGnmAvailable={setGnmAvailable}
+          version={jobsVersion}
+        />
       )}
 
       {activeTab === "characters" && (
@@ -472,7 +478,7 @@ export default function Avatar() {
           onRename={(character) => setRenameTarget({ kind: "character", character })}
           onDelete={handleDelete}
           onMouthEngineChange={handleMouthEngineChange}
-          onMakeGnm={handleMakeGnm}
+          onMakeGnm={gnmAvailable ? handleMakeGnm : undefined}
         />
       )}
 

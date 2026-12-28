@@ -128,6 +128,8 @@ export interface AvatarJob {
 
 export interface AvatarJobListResponse {
   jobs: AvatarJob[];
+  /** gnm 產製服務現在有沒有在跑；舊版後端沒有這個欄位，當成沒有。 */
+  gnm_available?: boolean;
 }
 
 interface SubmitJobArgs {

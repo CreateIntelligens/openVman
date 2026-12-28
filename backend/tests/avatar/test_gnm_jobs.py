@@ -249,6 +249,18 @@ def test_a_job_whose_character_is_gone_is_not_run_again(ready, monkeypatch, agai
     assert len(pool.calls) == 1
 
 
+def test_the_list_says_whether_there_is_anybody_to_do_it_and_keeps_what_was_sent(ready):
+    client, redis, _, _ = ready
+    job = ask(client).json()["job"]
+    worker(redis, job, made=None, state="failed", error="照片裡找不到臉")
+    listed = client.get("/api/v1/avatar/jobs").json()
+    assert listed["gnm_available"] is True
+    del redis.store[avatar_jobs.GNM_HEALTH_KEY]
+    listed = client.get("/api/v1/avatar/jobs").json()
+    assert listed["gnm_available"] is False
+    assert [(one["job_id"], one["error"]) for one in listed["jobs"]] == [(job["job_id"], "照片裡找不到臉")]
+
+
 def test_nobody_to_do_it_is_said_at_once(ready):
     client, redis, pool, tmp_path = ready
     del redis.store[avatar_jobs.GNM_HEALTH_KEY]

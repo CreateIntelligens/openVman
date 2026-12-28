@@ -387,9 +387,13 @@ async def list_character_jobs(
 ):
     try:
         jobs = await avatar_jobs.list_jobs(store=get_store(), runtime=runtime)
+        gnm_available = await avatar_jobs.gnm_available()
     except avatar_jobs.QueueUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    return {"jobs": [job for job in jobs if _job_in_scope(runtime, _admin, job)]}
+    return {
+        "jobs": [job for job in jobs if _job_in_scope(runtime, _admin, job)],
+        "gnm_available": gnm_available,
+    }
 
 
 @router.get("/api/v1/avatar/jobs/{job_id}", summary="查詢影片轉換工作")
