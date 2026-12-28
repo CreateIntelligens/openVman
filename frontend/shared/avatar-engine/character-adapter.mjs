@@ -53,11 +53,14 @@ const LOWER_FACE_SCALE = [0.7, 1.2];
 // ones little more than the edge. (Drawn the other way round, as the original engine has it, a
 // smiling face looked wrong with nothing under its upper lip.) In mouth widths: how far the upper
 // row comes down, and the decoded openings between which it does.
-const UPPER_TEETH_SHOWING = 0.085;
+const UPPER_TEETH_SHOWING = 0.055;
+// However far it comes down, the upper row is only this much of the opening: more than that, under
+// a lip pulled thin, read as buck teeth.
+const UPPER_TEETH_SHARE = 0.32;
 const UPPER_TEETH_FROM = [0.02, 0.13];
 // The lower row's share of the opening, from narrow to wide, and its limits.
-const LOWER_TEETH_SHOWING = [0.008, 0.045];
-const LOWER_TEETH_SHARE = [0.4, 0.2];
+const LOWER_TEETH_SHOWING = [0.008, 0.06];
+const LOWER_TEETH_SHARE = [0.4, 0.27];
 // Six controls and what each does to the lips, per unit, in mouth widths: the six directions
 // that explain most (98%) of the lip movement tracked in our own talking videos, found by
 // principal components over four speakers. Each line is a curve symmetric across the mouth,
@@ -841,8 +844,8 @@ export class CharacterBinding {
     // below the lip, as people's do when they talk.
     // The row hangs from the skull, eased like the rest of the teeth: tied to the lip it
     // slid with every syllable.
-    const upperShowing = tuning.teeth * UPPER_TEETH_SHOWING
-      * smooth(((controls.dentalGap ?? controls.gap) - UPPER_TEETH_FROM[0]) / (UPPER_TEETH_FROM[1] - UPPER_TEETH_FROM[0]));
+    const upperShowing = tuning.teeth * Math.min(UPPER_TEETH_SHARE * Math.max(0, lowerLipEdge - upperLipEdge), UPPER_TEETH_SHOWING
+      * smooth(((controls.dentalGap ?? controls.gap) - UPPER_TEETH_FROM[0]) / (UPPER_TEETH_FROM[1] - UPPER_TEETH_FROM[0])));
     // Turned right down, both rows go well behind the lips: an edge level with a lip is soft, and half of it showed.
     const tucked = 0.03 * (1 - Math.min(1, tuning.teeth * 5));
     const upperEdge = Math.min(skullEdge, upperLipEdge) + upperShowing - tucked;
