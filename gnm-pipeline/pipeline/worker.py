@@ -24,6 +24,7 @@ from typing import Any
 
 from arq import Retry
 from arq.connections import RedisSettings
+from arq.constants import in_progress_key_prefix, job_key_prefix, retry_key_prefix
 from arq.worker import func
 from redis.asyncio import Redis
 
@@ -138,12 +139,30 @@ async def run(ctx: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         return {"state": "failed"}
 
 
+async def fail_interrupted(redis: Redis) -> None:
+    """End what a killed worker left half done; one that is stopped in order hands its job back to the queue.
+
+    arq would run it again by itself, but only after half an hour of "running", and if this job is what brought the
+    host down it would do so again. There is one worker for this queue, so a mark found at the start is a dead one's.
+    """
+    for name in await redis.zrange(QUEUE_NAME, 0, -1):
+        name = name.decode("utf-8") if isinstance(name, bytes) else name
+        if await redis.get(in_progress_key_prefix + name) is None:
+            continue
+        await redis.zrem(QUEUE_NAME, name)
+        await redis.delete(*(prefix + name for prefix in (in_progress_key_prefix, job_key_prefix, retry_key_prefix)))
+        job_id = name.rsplit(":", 1)[0]
+        await write_status(redis, job_id, state="failed", error="產製服務中斷，這一件沒有做完，請重跑")
+        logger.error("job_interrupted job_id=%s", job_id)
+
+
 async def startup(ctx: dict[str, Any]) -> None:
+    ctx["status_redis"] = Redis.from_url(REDIS_URL)
+    await fail_interrupted(ctx["status_redis"])
     # Before the first job is taken: 3.6 GB the first time, a check of the hashes later.
     for name, item in files.FILES.items():
         if await asyncio.to_thread(files.fetch, name):
             logger.info("downloaded %s", item.path)
-    ctx["status_redis"] = Redis.from_url(REDIS_URL)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:

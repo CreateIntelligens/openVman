@@ -108,6 +108,37 @@ def test_a_job_that_takes_too_long_is_ended_and_said_so(job, tmp_path, monkeypat
     assert "時間上限" in redis.record["error"] and gone(marker)
 
 
+class Queue(FakeRedis):
+    def __init__(self, *waiting):
+        super().__init__({"job_id": "j1", "state": "running", "stage": "face"})
+        self.waiting = list(waiting)
+
+    async def zrange(self, key, first, last):
+        assert (key, first, last) == (worker.QUEUE_NAME, 0, -1)
+        return [name.encode() for name in self.waiting]
+
+    async def zrem(self, key, name):
+        self.waiting.remove(name)
+
+    async def delete(self, *keys):
+        for key in keys:
+            self.store.pop(key, None)
+
+
+def test_a_job_the_last_worker_died_on_is_failed_and_the_waiting_ones_stay():
+    redis = Queue("j1:2", "j2:1")
+    redis.store[worker.in_progress_key_prefix + "j1:2"] = "1"
+    asyncio.run(worker.fail_interrupted(redis))
+    assert redis.record["state"] == "failed" and "中斷" in redis.record["error"]
+    assert redis.waiting == ["j2:1"] and list(redis.store) == [worker.JOB_KEY_PREFIX + "j1"]
+
+
+def test_a_worker_that_was_stopped_in_order_left_nothing_to_fail():
+    redis = Queue("j1:1")
+    asyncio.run(worker.fail_interrupted(redis))
+    assert redis.waiting == ["j1:1"] and redis.record["state"] == "running"
+
+
 def test_a_deleted_job_is_not_brought_back(job):
     start, redis, _ = job
     redis.store.clear()

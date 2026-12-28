@@ -24,6 +24,7 @@ docker run --rm --network none --memory 12g --memory-swap 12g --cpus 8 --tmpfs /
 - 從 `vman:gnm-pipeline` 佇列一次做一件，和原版的轉檔佇列分開。進度寫進 backend 建立的工作紀錄。
 - 開始前主機可用記憶體不到 `GNM_START_AVAILABLE_GB`（25）就每 2 分鐘再看一次，最多等 6 小時；執行中連續低於 `GNM_STOP_AVAILABLE_GB`（14）就停掉這一件，可以重跑。
 - 超過 `GNM_JOB_TIMEOUT`（1800 秒）會停止並標成失敗。
+- 正常重啟 worker 時，做到一半的會從頭重做。被強制關掉（主機當機、`docker kill`）的，下次啟動時標成失敗，按重跑才會再做。這個佇列只能有一個 worker。
 - 照片不適合的原因會原樣顯示在後台；其他錯誤只寫進容器日誌。
 
 ## 照片
