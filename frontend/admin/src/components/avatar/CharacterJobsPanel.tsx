@@ -6,6 +6,7 @@ import {
   retryAvatarGnmJob,
   submitAvatarCharacterJob,
   type AvatarJob,
+  type AvatarJobListResponse,
 } from "../../api";
 import { generateAssetId } from "../../utils/generateAssetId";
 import StatusAlert from "../StatusAlert";
@@ -114,19 +115,25 @@ export default function CharacterJobsPanel({
   const onGnmAvailableRef = useRef(onGnmAvailable);
   onGnmAvailableRef.current = onGnmAvailable;
   const [gnmAvailable, setGnmAvailable] = useState(false);
+  const requestedRef = useRef(0);
+  const shownRef = useRef(0);
 
   const refresh = useCallback(async (): Promise<void> => {
-    let next: AvatarJob[];
+    const request = ++requestedRef.current;
+    let answer: AvatarJobListResponse | null = null;
     try {
-      const answer = await fetchAvatarCharacterJobs();
-      next = answer.jobs;
-      const available = answer.gnm_available ?? false;
-      setGnmAvailable(available);
-      onGnmAvailableRef.current?.(available);
+      answer = await fetchAvatarCharacterJobs();
     } catch {
       // 佇列服務不在時這一區就安靜，不蓋掉頁面其他狀態。
-      return;
     }
+    // 只丟比畫面上舊的；若只收最後一次，回應比輪詢慢時就永遠不會更新。
+    if (request < shownRef.current) return;
+    shownRef.current = request;
+    const available = answer?.gnm_available ?? false;
+    setGnmAvailable(available);
+    onGnmAvailableRef.current?.(available);
+    if (!answer) return;
+    const next = answer.jobs;
     setJobs(next);
     const newlyDone = next.filter(
       (job) => job.state === "done" && !doneIdsRef.current.has(job.job_id),
