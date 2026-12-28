@@ -3,6 +3,8 @@
 import asyncio
 import io
 import json
+import os
+import time
 
 import pytest
 from PIL import Image
@@ -37,6 +39,10 @@ def ask(client, char_id="hero", data=None, name="me.png"):
     return client.post(f"/api/v1/avatar/{char_id}/gnm-jobs", files={"photo": (name, io.BytesIO(data or photo()), "image/png")})
 
 
+def kept(tmp_path):
+    return [path for path in (tmp_path / "jobs").rglob("*") if path.is_file()]
+
+
 def worker(redis, job, made=GOOD, **fields):
     """What gnm-pipeline does with a job."""
     key = avatar_jobs.JOB_KEY_PREFIX + job["job_id"]
@@ -64,7 +70,7 @@ def test_a_photo_becomes_gnm_data_and_the_engine_stays(ready):
     engines = client.get("/api/v1/avatar/mouth-engines").json()["engines"]["hero"]
     assert (engines["has_gnm_data"], engines["mouth_engine"]) == (True, "original")
     assert (tmp_path / "avatar/hero/01.webm").read_bytes() == b"\x1a\x45\xdf\xa3v"
-    assert not (tmp_path / "jobs" / job["job_id"]).exists(), "the photo is not kept"
+    assert not kept(tmp_path), "the photo is not kept"
 
 
 def test_a_bad_result_does_not_reach_the_character_and_can_be_run_again(ready):
@@ -153,19 +159,64 @@ def test_a_character_that_was_only_changed_still_gets_it(ready):
     assert (tmp_path / "avatar/hero" / GNM_FILENAME).exists()
 
 
+def test_a_backend_that_stops_while_it_hands_over_the_file_can_do_it_again(ready, monkeypatch):
+    client, redis, _, tmp_path = ready
+    job = ask(client).json()["job"]
+    worker(redis, job)
+    plain = avatar_jobs._write
+
+    async def stopped(*args):
+        raise RuntimeError("the process ended here")
+
+    monkeypatch.setattr(avatar_jobs, "_write", stopped)
+    with pytest.raises(RuntimeError):
+        client.get(f"/api/v1/avatar/jobs/{job['job_id']}")
+    assert kept(tmp_path)
+    monkeypatch.setattr(avatar_jobs, "_write", plain)
+    assert client.get(f"/api/v1/avatar/jobs/{job['job_id']}").json()["job"]["state"] == "done"
+    assert not kept(tmp_path)
+
+
+def test_a_photo_does_not_outlive_its_record(ready):
+    client, redis, _, tmp_path = ready
+    old, recent = ask(client).json()["job"], None
+    worker(redis, old, made=None, state="failed", error="照片裡找不到臉")
+    recent = ask(client).json()["job"]
+    video = tmp_path / "jobs" / ("a" * 32) / "source.mp4"      # the other pipeline's
+    video.parent.mkdir()
+    video.write_bytes(b"v")
+    for name in list(redis.store):
+        if name.startswith(avatar_jobs.JOB_KEY_PREFIX):
+            del redis.store[name]
+    two_days_ago = time.time() - 2 * avatar_jobs.JOB_TTL_SECONDS
+    for path in (video.parent, avatar_jobs.gnm_job_paths(old["job_id"], ".png").root):
+        os.utime(path, (two_days_ago, two_days_ago))
+    client.get("/api/v1/avatar/jobs").raise_for_status()
+    # Without a record but new: it may be on its way in.
+    assert sorted(kept(tmp_path)) == sorted([video, avatar_jobs.gnm_job_paths(recent["job_id"], ".png").source])
+
+
+def test_a_photo_with_a_record_stays_however_old(ready):
+    client, redis, _, tmp_path = ready
+    job = ask(client).json()["job"]
+    os.utime(avatar_jobs.gnm_job_paths(job["job_id"], ".png").root, (0, 0))
+    client.get("/api/v1/avatar/jobs").raise_for_status()
+    assert kept(tmp_path)
+
+
 def test_nobody_to_do_it_is_said_at_once(ready):
     client, redis, pool, tmp_path = ready
     del redis.store[avatar_jobs.GNM_HEALTH_KEY]
     answer = ask(client)
     assert answer.status_code == 503 and "沒有啟動" in answer.json()["detail"]
-    assert not pool.calls and not list((tmp_path / "jobs").iterdir())
+    assert not pool.calls and not kept(tmp_path)
 
 
 def test_a_queue_that_fails_leaves_nothing(ready):
     client, redis, pool, tmp_path = ready
     pool.fail = True
     assert ask(client).status_code == 503
-    assert not list((tmp_path / "jobs").iterdir())
+    assert not kept(tmp_path)
     assert not [key for key in redis.store if key.startswith(avatar_jobs.JOB_KEY_PREFIX)]
 
 

@@ -125,18 +125,45 @@ class Queue(FakeRedis):
             self.store.pop(key, None)
 
 
-def test_a_job_the_last_worker_died_on_is_failed_and_the_waiting_ones_stay():
+@pytest.mark.parametrize("marked", [True, False], ids=["at once", "after arq's mark ran out"])
+def test_a_job_the_last_worker_died_on_is_failed_and_the_waiting_ones_stay(marked):
     redis = Queue("j1:2", "j2:1")
-    redis.store[worker.in_progress_key_prefix + "j1:2"] = "1"
+    redis.store[worker.JOB_KEY_PREFIX + "j2"] = json.dumps({"job_id": "j2", "state": "queued"})
+    if marked:
+        redis.store[worker.in_progress_key_prefix + "j1:2"] = "1"
     asyncio.run(worker.fail_interrupted(redis))
     assert redis.record["state"] == "failed" and "中斷" in redis.record["error"]
-    assert redis.waiting == ["j2:1"] and list(redis.store) == [worker.JOB_KEY_PREFIX + "j1"]
+    assert redis.waiting == ["j2:1"] and not [key for key in redis.store if key.startswith("arq:")]
 
 
-def test_a_worker_that_was_stopped_in_order_left_nothing_to_fail():
+@pytest.mark.parametrize("state", ["done", "failed"])
+def test_a_job_that_had_ended_when_the_worker_died_keeps_its_end(state):
     redis = Queue("j1:1")
+    redis.store = {worker.JOB_KEY_PREFIX + "j1": json.dumps({"job_id": "j1", "state": state, "error": "x"}),
+                   worker.in_progress_key_prefix + "j1:1": "1"}
     asyncio.run(worker.fail_interrupted(redis))
-    assert redis.waiting == ["j1:1"] and redis.record["state"] == "running"
+    assert redis.record["state"] == state and redis.record["error"] == "x" and redis.waiting == []
+
+
+def test_a_job_handed_back_in_order_waits_again(job, monkeypatch):
+    _, redis, _ = job
+    monkeypatch.setattr(worker, "_command", lambda data: [sys.executable, "-c", "import time; time.sleep(60)"])
+
+    async def stopped():
+        task = asyncio.create_task(worker.run({"status_redis": redis}, {"job_id": "j1", "input_path": "a", "output_dir": "b"}))
+        while redis.record["state"] != "running":
+            await asyncio.sleep(0.01)
+        await asyncio.sleep(0.2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(stopped())
+    assert (redis.record["state"], redis.record["stage"], redis.record["done"]) == ("queued", "queued", 0)
+    queue = Queue("j1:1")
+    queue.store = redis.store
+    asyncio.run(worker.fail_interrupted(queue))
+    assert queue.waiting == ["j1:1"] and queue.record["state"] == "queued"
 
 
 def test_a_job_that_cannot_even_start_is_failed_and_the_reason_kept_for_the_log(job, monkeypatch, caplog):

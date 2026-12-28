@@ -151,6 +151,33 @@ def job_paths(job_id: str, suffix: str = ".mp4") -> JobPaths:
     return JobPaths(root=root, source=root / f"source{suffix}", output=root / "out")
 
 
+def _gnm_jobs_dir() -> Path:
+    # 和原版的轉檔分開放：清理只認這個資料夾，不會動到別人的檔。
+    return Path(get_tts_config().avatar_jobs_dir) / "gnm"
+
+
+def gnm_job_paths(job_id: str, suffix: str) -> JobPaths:
+    root = _gnm_jobs_dir() / job_id
+    return JobPaths(root=root, source=root / f"source{suffix}", output=root / "out")
+
+
+async def _drop_forgotten_photos(redis: Any) -> None:
+    """Delete the photos of gnm jobs whose record ran out: nobody could run or delete those any more."""
+    folder = _gnm_jobs_dir()
+    if not folder.is_dir():
+        return
+    before = time.time() - JOB_TTL_SECONDS
+    for path in list(folder.iterdir()):
+        try:
+            if path.is_symlink() or not path.is_dir() or path.stat().st_mtime > before:
+                continue
+        except FileNotFoundError:    # another backend process was first
+            continue
+        if await redis.get(_job_key(path.name)) is None:
+            await asyncio.to_thread(shutil.rmtree, path, ignore_errors=True)
+            logger.info("gnm_job_photo_dropped job_id=%s", log_safe(path.name))
+
+
 async def _read(redis: Any, job_id: str) -> dict[str, Any] | None:
     raw = await redis.get(_job_key(job_id))
     if raw is None:
@@ -280,7 +307,7 @@ async def submit_gnm_job(
     redis, pool = await _gnm_queue()
     async with _only_job(redis, char_id):
         job_id = uuid.uuid4().hex
-        paths = job_paths(job_id, suffix)
+        paths = gnm_job_paths(job_id, suffix)
         paths.output.mkdir(parents=True, exist_ok=False)
         shutil.move(source_path, paths.source)
         record = {
@@ -331,7 +358,10 @@ async def retry_gnm_job(job_id: str) -> dict[str, Any] | None:
 
 
 def _finalize_gnm(record: dict[str, Any], store: AvatarStore) -> dict[str, Any]:
-    """Check the finished file and give it to the character. The photo is kept until this has worked."""
+    """Check the finished file and give it to the character; done twice, it comes to the same.
+
+    The caller deletes the photo once the record says so.
+    """
     made = Path(record["output_dir"]) / GNM_FILENAME
     try:
         if not made.is_file():
@@ -342,7 +372,6 @@ def _finalize_gnm(record: dict[str, Any], store: AvatarStore) -> dict[str, Any]:
         record["error"] = str(exc)
         return record
     record["registered"] = True
-    shutil.rmtree(Path(record["output_dir"]).parent, ignore_errors=True)
     return record
 
 
@@ -411,6 +440,8 @@ async def get_job(
                     else:
                         latest = _finalize(latest, store, runtime)
                     await _write(redis, latest)
+                    if latest.get("kind") == KIND_GNM and latest.get("registered"):
+                        shutil.rmtree(Path(latest["output_dir"]).parent, ignore_errors=True)
                 record = latest or record
             finally:
                 await redis.delete(lock)
@@ -429,6 +460,7 @@ async def list_jobs(*, store: AvatarStore, runtime: AuthRuntime) -> list[dict[st
         record = await get_job(job_id, store=store, runtime=runtime)
         if record is not None:
             jobs.append(record)
+    await _drop_forgotten_photos(redis)
     jobs.sort(key=lambda item: item.get("created_at") or 0, reverse=True)
     return jobs
 

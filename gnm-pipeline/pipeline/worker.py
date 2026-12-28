@@ -136,6 +136,9 @@ async def run(ctx: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
         return await asyncio.wait_for(build_gnm_face(ctx, data), JOB_SECONDS)
     except Retry:                    # waiting for memory
         raise
+    except asyncio.CancelledError:   # stopped in order: arq hands the job back and it starts anew
+        await write_status(ctx["status_redis"], str(data["job_id"]), state="queued", stage="queued", done=0, total=0)
+        raise
     except TimeoutError:
         error = "產製超過時間上限，已停止，請重跑"
     except Exception:                # e.g. no process could be started: the record must not stay "running"
@@ -146,20 +149,26 @@ async def run(ctx: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
 
 
 async def fail_interrupted(redis: Redis) -> None:
-    """End what a killed worker left half done; one that is stopped in order hands its job back to the queue.
+    """End what a killed worker left half done; one that is stopped in order hands its job back as "queued".
 
     arq would run it again by itself, but only after half an hour of "running", and if this job is what brought the
-    host down it would do so again. There is one worker for this queue, so a mark found at the start is a dead one's.
+    host down it would do so again. There is one worker for this queue, so one that is "running" at the start is a
+    dead one's. The record tells, and not arq's own mark, which runs out.
     """
     for name in await redis.zrange(QUEUE_NAME, 0, -1):
         name = name.decode("utf-8") if isinstance(name, bytes) else name
-        if await redis.get(in_progress_key_prefix + name) is None:
-            continue
-        await redis.zrem(QUEUE_NAME, name)
-        await redis.delete(*(prefix + name for prefix in (in_progress_key_prefix, job_key_prefix, retry_key_prefix)))
         job_id = name.rsplit(":", 1)[0]
-        await write_status(redis, job_id, state="failed", error="產製服務中斷，這一件沒有做完，請重跑")
-        logger.error("job_interrupted job_id=%s", job_id)
+        raw = await redis.get(JOB_KEY_PREFIX + job_id)
+        state = json.loads(raw).get("state") if raw else None
+        await redis.delete(in_progress_key_prefix + name)
+        if state == "queued":
+            continue
+        # Done, failed or deleted: only arq had not heard of it yet.
+        await redis.zrem(QUEUE_NAME, name)
+        await redis.delete(job_key_prefix + name, retry_key_prefix + name)
+        if state == "running":
+            await write_status(redis, job_id, state="failed", error="產製服務中斷，這一件沒有做完，請重跑")
+            logger.error("job_interrupted job_id=%s", job_id)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
