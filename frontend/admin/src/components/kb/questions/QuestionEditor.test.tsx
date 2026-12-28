@@ -39,6 +39,7 @@ describe("QuestionEditor 新增題目先選語言（VH-449）", () => {
     const { onSave, panel } = renderEditor();
     expect((panel.getByLabelText("語言") as HTMLSelectElement).value).toBe("");
     expect(panel.getByLabelText("問題").matches(":disabled")).toBe(true);
+    expect(panel.queryByText("先選語言，才能填寫題目。")).not.toBeNull();
 
     fireEvent.click(panel.getByRole("button", { name: "儲存" }));
     expect(panel.getByRole("alert").textContent).toBe("請先選擇語言。");
@@ -50,7 +51,9 @@ describe("QuestionEditor 新增題目先選語言（VH-449）", () => {
     fireEvent.change(panel.getByLabelText("語言"), { target: { value: "en" } });
 
     expect(panel.getByLabelText("問題").matches(":disabled")).toBe(false);
-    expect(categoryLabels(panel)).toEqual(["選擇分類", "English › FAQ", "活動"]);
+    expect(categoryLabels(panel)).toEqual(["選擇分類", "English › FAQ", "活動"]);    // 不分語言的分類也會列出，所以不寫「只列出這個語言的分類」（VH-446）。
+    expect(panel.queryByText("先選語言，才能填寫題目。")).toBeNull();
+    expect(panel.queryByText(/只列出這個語言/)).toBeNull();
   });
 
   it("換成別的語言時，清掉不屬於新語言的分類", () => {
