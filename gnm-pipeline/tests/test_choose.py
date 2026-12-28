@@ -1,6 +1,8 @@
 import numpy as np
 import pytest
+from PIL import Image
 
+from pipeline import teeth
 from pipeline.choose import lender, soften, turn
 
 
@@ -21,6 +23,13 @@ def test_only_a_turned_face_is_held_back():
     assert soften(20.25) == {"mouthPucker": 0.75, "mouthFrown": 0.7}
     with pytest.raises(ValueError, match="looks at the camera"):
         soften(24)
+
+
+@pytest.mark.parametrize("skin", [(0, 0, 0), (0, 0, 9), (4, 0, 0)])
+def test_teeth_stay_white_when_the_cheeks_are_black(skin):
+    lent = Image.new("RGBA", (2, 2), (220, 210, 200, 255))
+    tinted = teeth.tint(lent, skin, "set_01").getpixel((0, 0))
+    assert min(tinted[:3]) > 150 and tinted[3] == 255
 
 
 def test_teeth_come_from_the_closest_skin():

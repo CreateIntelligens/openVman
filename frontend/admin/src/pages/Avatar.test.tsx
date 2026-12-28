@@ -183,6 +183,26 @@ describe("Avatar page", () => {
     expect(panel.className).toContain("overflow-y-auto");
   });
 
+  it("keeps a refused gnm job's reason in view next to the cards below, until it is closed", async () => {
+    vi.spyOn(api, "fetchAvatarCharacters").mockResolvedValue({
+      characters: [
+        { char_id: "010", label: "角色十", has_video: true, has_data: true, size_bytes: 1024, updated_at: "2026-06-08T00:00:00Z" },
+      ],
+    });
+    vi.spyOn(api, "submitAvatarGnmJob").mockRejectedValue(new Error("gnm 產製服務沒有啟動"));
+
+    render(<Avatar />);
+    fireEvent.change(await screen.findByLabelText("010 的 gnm 照片"), {
+      target: { files: [new File(["x"], "me.png", { type: "image/png" })] },
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("gnm 產製服務沒有啟動");
+    expect(alert.parentElement?.className).toContain("sticky");
+    fireEvent.click(screen.getByRole("button", { name: "關閉提示" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("hands the tried character and its owner project to the avatar app", async () => {
     vi.spyOn(api, "fetchAvatarCharacters").mockResolvedValue({
       characters: [

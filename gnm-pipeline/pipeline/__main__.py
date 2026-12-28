@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import sys
 import tempfile
 from pathlib import Path
 
@@ -28,7 +27,7 @@ def main(argv=None) -> int:
     try:
         data = make_character(args.photo, lambda step, seconds: print(f"{step}: {seconds:.0f} s", flush=True))
     except UnsuitablePhoto as problem:
-        print(problem, file=sys.stderr)
+        print(f"unsuitable: {problem}", flush=True)
         return 2
     args.out.mkdir(parents=True, exist_ok=True)
     # A half-written file must never be found under the name the site reads.

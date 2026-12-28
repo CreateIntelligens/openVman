@@ -14,6 +14,7 @@ from . import files
 from .photo import UnsuitablePhoto
 
 FRINGE = 2      # pixels next to the person that are no background yet, at least; see rim()
+CALM_WIDTH = 540      # pixels the background is reduced to for the median
 
 
 def outline(photo):
@@ -64,6 +65,23 @@ def rim(photo, alpha, reach=8, flat=2.0):
     return round(max(stray) * scale) if stray and max(stray) <= reach else 0
 
 
+def without_hairs(ground):
+    """The background without what is thin and dark on it.
+
+    It is out of focus, so a median wider than a hair takes them out and leaves the room as it is. Such a median takes
+    minutes on a large photo; the result is smooth, so a small copy does as well.
+    """
+    height, width = ground.shape[:2]
+    times = -(-width // CALM_WIDTH)
+    padded = np.pad(ground, ((0, -height % times), (0, -width % times), (0, 0)), mode="edge")
+    small = padded.reshape(padded.shape[0] // times, times, padded.shape[1] // times, times, 3).mean((1, 3))
+    size = int(0.026 * width / times) | 1
+    calm = [ndimage.median_filter(small[..., c], size) for c in range(3)]
+    if times > 1:
+        calm = [ndimage.zoom(one, times, order=1, grid_mode=True, mode="nearest")[:height, :width] for one in calm]
+    return np.stack([ndimage.gaussian_filter(one, 2) for one in calm], -1)
+
+
 def cut_out(photo):
     """(the person's own colours, how much of each pixel is them, the background filled in behind them)."""
     from pymatting import estimate_alpha_cf, estimate_foreground_ml
@@ -90,11 +108,8 @@ def cut_out(photo):
     away = ndimage.distance_transform_edt(alpha < 0.02)
     clear = (alpha < 0.02) & (away > max(FRINGE, line + 2 if line else 0))
     ground = fill(np.clip(ground, 0, 1), clear.astype(np.float64))
-    # Single hairs further out than the matte reaches would stay behind when the head moves. The background is
-    # out of focus, so a median wider than a hair takes them out and leaves the room as it is.
-    size = int(0.026 * photo.width) | 1
-    calm = np.stack([
-        ndimage.gaussian_filter(ndimage.median_filter(ground[..., c], size), 2) for c in range(3)], -1)
+    # Single hairs further out than the matte reaches would stay behind when the head moves.
+    calm = without_hairs(ground)
     near = np.clip((0.24 * photo.width - away) / (0.06 * photo.width), 0, 1)[..., None]
     ground = ground * (1 - near) + calm * near
 
