@@ -6,10 +6,16 @@ containers mount ``./data`` at ``/data`` so the source and output paths in
 the record mean the same thing on either side. Finalization — turning the
 finished bundle into a character — happens here, lazily, when an admin
 reads a job that the worker has marked done.
+
+A second kind of job adds ``gnm_face.vman.gz`` to a character that exists
+already, from one photo. It shares the record, so listing, progress and
+deletion are the same, but has its own queue and worker (gnm-pipeline):
+those take minutes and must not hold up the conversion of videos.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -21,7 +27,8 @@ from typing import Any
 
 from app.auth.models import ResourceType, ResourceVisibility
 from app.auth.runtime import AuthRuntime
-from app.avatar.store import AvatarStore, CharacterExists
+from app.avatar.gnm_sidecar import GNM_FILENAME, GnmDataError
+from app.avatar.store import AvatarStore, CharacterExists, CharacterNotFound
 from app.config import get_tts_config
 from app.gateway.queue import get_arq_pool
 from app.gateway.redis_pool import get_redis
@@ -37,6 +44,12 @@ JOB_KEY_PREFIX = "vman:avatar-pipeline:job:"
 JOB_TTL_SECONDS = 24 * 60 * 60
 QUEUE_NAME = "vman:avatar-pipeline"
 JOB_FUNCTION = "build_avatar_bundle"
+# 與 gnm-pipeline/pipeline/worker.py 共用；狀態寫在同一種 key，佇列分開。
+GNM_QUEUE_NAME = "vman:gnm-pipeline"
+GNM_JOB_FUNCTION = "build_gnm_face"
+# worker 活著時每 30 秒更新一次、會自己過期；沒有這個 key 就沒有人會來做。
+GNM_HEALTH_KEY = GNM_QUEUE_NAME + ":health-check"
+KIND_GNM = "gnm"
 
 STATE_QUEUED = "queued"
 STATE_RUNNING = "running"
@@ -49,10 +62,14 @@ IMAGE_SOURCE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 _EBML_MAGIC = b"\x1a\x45\xdf\xa3"
 _PUBLIC_FIELDS = (
     "job_id", "state", "stage", "done", "total", "error",
-    "char_id", "label", "project_id", "source_name",
+    "kind", "char_id", "label", "project_id", "source_name",
     "created_at", "updated_at", "frame_count", "width", "height",
     "character",
 )
+
+
+class JobPending(RuntimeError):
+    """The job cannot be started now because of the state another run, or this one, is in."""
 
 
 class InvalidSource(ValueError):
@@ -104,6 +121,11 @@ def validate_source_file(path: str, *, filename: str, cfg: Any) -> str:
         probe, max_seconds=cfg.avatar_source_max_duration_seconds, what="影片",
     )
     return suffix
+
+
+def validate_photo_file(path: str, *, cfg: Any) -> str:
+    """Check an uploaded photo by content; return the suffix to store it under."""
+    return IMAGE_EXTENSIONS[validate_image_file(path, max_side=cfg.upload_image_max_side_px)]
 
 
 def _job_key(job_id: str) -> str:
@@ -199,6 +221,104 @@ async def submit_job(
     return _public(record)
 
 
+async def _enqueue_gnm(record: dict[str, Any], pool: Any) -> None:
+    # 重跑時 arq 會記得舊的 job id 而略過，所以每次用不同的。
+    await pool.enqueue_job(
+        GNM_JOB_FUNCTION,
+        {"job_id": record["job_id"], "input_path": record["input_path"], "output_dir": record["output_dir"]},
+        _job_id=f"{record['job_id']}:{record['attempt']}",
+        _queue_name=GNM_QUEUE_NAME,
+    )
+
+
+async def _gnm_queue() -> tuple[Any, Any]:
+    redis = await get_redis()
+    pool = await get_arq_pool()
+    if redis is None or pool is None:
+        raise QueueUnavailable("gnm 產製佇列目前無法使用")
+    if await redis.get(GNM_HEALTH_KEY) is None:
+        raise QueueUnavailable("gnm 產製服務沒有啟動，請聯絡系統管理者")
+    return redis, pool
+
+
+async def submit_gnm_job(
+    *,
+    char_id: str,
+    label: str,
+    project_id: str | None,
+    created_by: str,
+    source_name: str,
+    source_path: str,
+    suffix: str,
+) -> dict[str, Any]:
+    """Queue one photo for a character that exists; its engine is not switched when it is done."""
+    redis, pool = await _gnm_queue()
+    async for key in redis.scan_iter(match=f"{JOB_KEY_PREFIX}*"):
+        other = await _read(redis, (key.decode("utf-8") if isinstance(key, bytes) else key)[len(JOB_KEY_PREFIX):])
+        if (
+            other and other.get("kind") == KIND_GNM and other.get("char_id") == char_id
+            and other.get("state") in (STATE_QUEUED, STATE_RUNNING)
+        ):
+            raise JobPending("這個人物已經有一件 gnm 產製在進行")
+    job_id = uuid.uuid4().hex
+    paths = job_paths(job_id, suffix)
+    paths.output.mkdir(parents=True, exist_ok=False)
+    shutil.move(source_path, paths.source)
+    record = {
+        "job_id": job_id, "kind": KIND_GNM, "state": STATE_QUEUED, "stage": STATE_QUEUED, "attempt": 1,
+        "char_id": char_id, "label": label, "project_id": project_id, "created_by": created_by,
+        "source_name": Path(source_name).name, "created_at": time.time(),
+        "input_path": str(paths.source), "output_dir": str(paths.output),
+    }
+    await _write(redis, record)
+    try:
+        await _enqueue_gnm(record, pool)
+    except Exception as exc:
+        shutil.rmtree(paths.root, ignore_errors=True)
+        await redis.delete(_job_key(job_id))
+        raise QueueUnavailable(f"無法排入 gnm 產製佇列：{exc}") from exc
+    logger.info("gnm_job_enqueued job_id=%s char_id=%s", log_safe(job_id), log_safe(char_id))
+    return _public(record)
+
+
+async def retry_gnm_job(job_id: str) -> dict[str, Any] | None:
+    """Run a failed gnm job once more on the photo it already has."""
+    redis, pool = await _gnm_queue()
+    record = await _read(redis, job_id)
+    if record is None:
+        return None
+    if record.get("kind") != KIND_GNM or record.get("state") != STATE_FAILED:
+        raise JobPending("只有失敗的 gnm 產製可以重跑")
+    if not Path(record["input_path"]).is_file():
+        raise JobPending("原本的照片已經不在，請重新上傳")
+    failed = dict(record)
+    record.update(state=STATE_QUEUED, stage=STATE_QUEUED, done=0, total=0, attempt=int(record.get("attempt", 1)) + 1)
+    record.pop("error", None)
+    await _write(redis, record)
+    try:
+        await _enqueue_gnm(record, pool)
+    except Exception as exc:
+        await _write(redis, failed)
+        raise QueueUnavailable(f"無法排入 gnm 產製佇列：{exc}") from exc
+    return _public(record)
+
+
+def _finalize_gnm(record: dict[str, Any], store: AvatarStore) -> dict[str, Any]:
+    """Check the finished file and give it to the character. The photo is kept until this has worked."""
+    made = Path(record["output_dir"]) / GNM_FILENAME
+    try:
+        if not made.is_file():
+            raise GnmDataError("產製完成但找不到輸出檔")
+        store.save_gnm_data(record["char_id"], made.read_bytes())
+    except (GnmDataError, CharacterNotFound) as exc:
+        record["state"] = STATE_FAILED
+        record["error"] = str(exc)
+        return record
+    record["registered"] = True
+    shutil.rmtree(Path(record["output_dir"]).parent, ignore_errors=True)
+    return record
+
+
 def _finalize(
     record: dict[str, Any], store: AvatarStore, runtime: AuthRuntime,
 ) -> dict[str, Any]:
@@ -258,7 +378,11 @@ async def get_job(
             try:
                 latest = await _read(redis, job_id)
                 if latest is not None and latest.get("state") == STATE_DONE and not latest.get("registered"):
-                    latest = _finalize(latest, store, runtime)
+                    if latest.get("kind") == KIND_GNM:
+                        # 解壓與檢查檔案會佔 CPU，不能卡住同一個 worker 上的對話。
+                        latest = await asyncio.to_thread(_finalize_gnm, latest, store)
+                    else:
+                        latest = _finalize(latest, store, runtime)
                     await _write(redis, latest)
                 record = latest or record
             finally:

@@ -1,0 +1,114 @@
+import asyncio
+import json
+import os
+import sys
+
+import pytest
+
+pytest.importorskip("arq")
+
+from arq import Retry  # noqa: E402
+
+from pipeline import worker  # noqa: E402
+
+
+class FakeRedis:
+    def __init__(self, record=None):
+        self.store = {} if record is None else {worker.JOB_KEY_PREFIX + "j1": json.dumps(record)}
+        self.seen = []
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def set(self, key, value, ex=None):
+        self.store[key] = value
+        self.seen.append(json.loads(value))
+
+    @property
+    def record(self):
+        return json.loads(self.store[worker.JOB_KEY_PREFIX + "j1"])
+
+
+@pytest.fixture
+def job(monkeypatch):
+    redis = FakeRedis({"job_id": "j1", "kind": "gnm", "char_id": "hero", "state": "queued"})
+    memory = {"gb": 60.0}
+    monkeypatch.setattr(worker, "available_gb", lambda: memory["gb"])
+    monkeypatch.setattr(worker, "WATCH_SECONDS", 0.05)
+
+    def start(script, **ctx):
+        monkeypatch.setattr(worker, "_command", lambda data: [sys.executable, "-u", "-c", script])
+        return asyncio.run(worker.run({"status_redis": redis, **ctx}, {"job_id": "j1", "input_path": "a", "output_dir": "b"}))
+
+    return start, redis, memory
+
+
+def test_progress_and_the_end(job):
+    start, redis, _ = job
+    start("print('W0000 noise'); print('photo: 2 s'); print('face: 258 s'); print('pack: 2 s')")
+    assert [(r["stage"], r["done"]) for r in redis.seen[:4]] == [("photo", 0), ("face", 1), ("teeth", 2), ("pack", 5)]
+    assert redis.record["state"] == "done" and redis.record["char_id"] == "hero"
+
+
+def test_the_photo_s_fault_is_told_and_other_faults_are_not_quoted(job):
+    start, redis, _ = job
+    start("print('unsuitable: 照片裡找不到臉'); raise SystemExit(2)")
+    assert (redis.record["state"], redis.record["error"]) == ("failed", "照片裡找不到臉")
+    start("raise RuntimeError('/secret/path')")
+    assert redis.record["state"] == "failed" and "secret" not in redis.record["error"]
+
+
+def test_it_waits_for_memory_and_gives_up_in_the_end(job):
+    start, redis, memory = job
+    memory["gb"] = worker.START_GB - 1
+    with pytest.raises(Retry):
+        start("raise SystemExit('must not run')", job_try=1)
+    assert (redis.record["state"], redis.record["stage"]) == ("queued", "waiting_memory")
+    start("", job_try=worker.MOST_WAITS)
+    assert redis.record["state"] == "failed"
+
+
+def spawn(marker):
+    """A job with a child of its own, as the fit has one."""
+    return ("import subprocess, sys, time; c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+            f"open({str(marker)!r}, 'w').write(str(c.pid)); time.sleep(60)")
+
+
+def gone(marker):
+    pid = int(marker.read_text())
+    try:
+        with open(f"/proc/{pid}/stat") as stat:
+            return stat.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except FileNotFoundError:
+        return True
+
+
+def test_a_host_short_of_memory_ends_the_job_and_its_children(job, tmp_path):
+    start, redis, memory = job
+    marker = tmp_path / "pid"
+    readings = iter([60.0] * 30)
+    memory["gb"] = 60.0
+    worker.available_gb = lambda: next(readings, 1.0) if marker.exists() else 60.0
+    start(spawn(marker))
+    assert "記憶體不足" in redis.record["error"] and gone(marker)
+
+
+def test_a_job_that_takes_too_long_is_ended_and_said_so(job, tmp_path, monkeypatch):
+    start, redis, _ = job
+    monkeypatch.setattr(worker, "JOB_SECONDS", 2)
+    marker = tmp_path / "pid"
+    start(spawn(marker))
+    assert "時間上限" in redis.record["error"] and gone(marker)
+
+
+def test_a_deleted_job_is_not_brought_back(job):
+    start, redis, _ = job
+    redis.store.clear()
+    start("print('photo: 1 s')")
+    assert redis.store == {}
+
+
+def test_the_numbers_read_are_the_host_s(tmp_path):
+    (tmp_path / "meminfo").write_text("MemTotal: 98304000 kB\nMemAvailable:   26214400 kB\n")
+    assert worker.available_gb(str(tmp_path / "meminfo")) == 25
+    assert os.path.exists("/proc/meminfo")
