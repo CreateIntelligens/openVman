@@ -44,6 +44,7 @@ from app.avatar.validation import (
     validate_video_bytes,
 )
 from app.config import get_tts_config
+from app.utils.log_safe import log_safe
 from app.utils.upload import (
     UploadLimitError,
     as_http_exception,
@@ -186,7 +187,7 @@ def _register_new_character(
         row = runtime.resources.get(ResourceType.AVATAR_CHARACTER, char_id)
         if row is None or (row.owner_project_id, row.visibility) != (project_id, visibility):
             raise
-        logger.warning("character reuses a leftover registration char_id=%s", char_id)
+        logger.warning("character reuses a leftover registration char_id=%s", log_safe(char_id))
         runtime.resources.update_metadata(ResourceType.AVATAR_CHARACTER, char_id, metadata)
 
 
@@ -322,7 +323,7 @@ async def create_character(
         _register_new_character(runtime, cid, label, norm_project_id)
     except Exception as exc:
         # 沒登錄的人物誰都讀不到：把檔案收回，同一個 ID 才能重新上傳。
-        logger.exception("character_register_failed char_id=%s", cid)
+        logger.exception("character_register_failed char_id=%s", log_safe(cid))
         store.delete_character(cid)
         if isinstance(exc, ResourceConflictError):
             raise HTTPException(status_code=409, detail=f"角色 ID 已被使用：{cid}") from exc
@@ -490,7 +491,7 @@ async def delete_character(
     except CharacterNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
-        logger.exception("character_delete_failed char_id=%s", cid)
+        logger.exception("character_delete_failed char_id=%s", log_safe(cid))
         raise HTTPException(status_code=500, detail="角色刪除失敗，角色還在，請再試一次") from exc
     return {"status": "ok", "char_id": cid}
 
@@ -696,10 +697,10 @@ async def rename_character(
         except Exception as exc:
             store.rename_character(new_cid, cid)
             if isinstance(exc, ResourceConflictError):
-                logger.warning("character rename lost its new id to another char_id=%s", new_cid)
+                logger.warning("character rename lost its new id to another char_id=%s", log_safe(new_cid))
                 raise HTTPException(
                     status_code=409, detail=f"角色 ID 已被使用：{new_cid}",
                 ) from exc
-            logger.exception("character_register_failed char_id=%s", new_cid)
+            logger.exception("character_register_failed char_id=%s", log_safe(new_cid))
             raise HTTPException(status_code=500, detail="角色改名失敗，已還原") from exc
     return {"status": "ok", "character": character}
