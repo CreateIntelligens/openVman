@@ -44,8 +44,7 @@ def env(monkeypatch):
         "ASR_R2T2_URL": "",
         "ASR_R2T2_STREAM_URL": "wss://private-r2t2.example",
         "ASR_R2T2_SECRET_KEY": "private-asr-secret",
-        "ASR_R2T2_DEV_URL": "",
-        "ASR_SENSEVOICE_URL": "https://private-sensevoice.example",
+        "ASR_R2T2_DEV_URL": "https://private-r2t2-dev.example",
     }.items():
         monkeypatch.setenv(name, value)
     get_tts_config.cache_clear()
@@ -62,7 +61,7 @@ def env(monkeypatch):
         (ResourceType.AVATAR_CHARACTER, "character-other"),
         (ResourceType.AVATAR_BACKGROUND, "background-other"),
         (ResourceType.CUSTOM_VOICE, "voice-other"),
-        (ResourceType.ASR_ENGINE, "sensevoice"),
+        (ResourceType.ASR_ENGINE, "r2t2-dev"),
         (ResourceType.ASR_ENGINE, "gemini-live"),
     ]:
         runtime.resources.upsert_system_resource(

@@ -51,9 +51,9 @@ def test_set_then_get_round_trips(env):
 
 def test_set_overwrites_rather_than_duplicating(env):
     env["settings"].set(ASR_USER_CHOICES_KEY, "breeze", actor_id=env["root"].id)
-    env["settings"].set(ASR_USER_CHOICES_KEY, "sensevoice", actor_id=env["root"].id)
-    assert env["settings"].get(ASR_USER_CHOICES_KEY) == "sensevoice"
-    assert env["settings"].all() == {ASR_USER_CHOICES_KEY: "sensevoice"}
+    env["settings"].set(ASR_USER_CHOICES_KEY, "r2t2", actor_id=env["root"].id)
+    assert env["settings"].get(ASR_USER_CHOICES_KEY) == "r2t2"
+    assert env["settings"].all() == {ASR_USER_CHOICES_KEY: "r2t2"}
 
 
 def test_clear_restores_the_environment_default(env):
@@ -65,7 +65,7 @@ def test_clear_restores_the_environment_default(env):
 def test_value_outside_the_allowed_set_is_refused(env):
     """打錯一個字就沒人能選這個引擎，而且要到下次有人講話才發現。"""
     with pytest.raises(InvalidSettingValueError):
-        env["settings"].set(ASR_USER_CHOICES_KEY, "sensevoic", actor_id=env["root"].id)
+        env["settings"].set(ASR_USER_CHOICES_KEY, "r2t", actor_id=env["root"].id)
     assert env["settings"].get(ASR_USER_CHOICES_KEY) is None
 
 
@@ -138,7 +138,7 @@ def test_the_removed_site_asr_default_is_dropped_on_upgrade(env):
     with env["database"].transaction(write=True) as connection:
         connection.execute(
             "INSERT INTO system_settings(key, value, updated_by, updated_at) "
-            "VALUES ('asr_provider', 'sensevoice', ?, '2026-09-01T00:00:00Z')",
+            "VALUES ('asr_provider', 'r2t2', ?, '2026-09-01T00:00:00Z')",
             (env["root"].id,),
         )
         connection.execute("DELETE FROM schema_migrations WHERE version = 14")

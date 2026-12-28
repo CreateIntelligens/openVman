@@ -265,7 +265,7 @@ async def transcribe_for_account(
         str,
         Form(
             description=(
-                "指定批次引擎（breeze、r2t2、openai、sensevoice、gemini-live-batch 等），須在帳號授權與專案清單內；"
+                "指定批次引擎（breeze、r2t2、openai、gemini-live-batch 等），須在帳號授權與專案清單內；"
                 "指定時只跑這個引擎、不備援，也不依台語分流換引擎。省略時依帳號偏好、專案預設、部署預設"
             ),
         ),

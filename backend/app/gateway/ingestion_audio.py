@@ -1,4 +1,4 @@
-"""Audio ingestion — Breeze-ASR, Confucius4-R2T2, SenseVoice, the OpenAI Whisper API, or Gemini Live."""
+"""Audio ingestion — Breeze-ASR, Confucius4-R2T2, the OpenAI Whisper API, or Gemini Live."""
 
 from __future__ import annotations
 
@@ -106,8 +106,7 @@ def _traditional_unless_japanese(text: str) -> str:
     return convert_to_traditional(text)
 
 
-# 引擎能直接吃的容器格式。瀏覽器 MediaRecorder 錄出來的是 webm/opus，
-# SenseVoice 對它回 500（Breeze 可以，但不能只讓一家能用）。
+# 引擎能直接吃的容器格式。瀏覽器 MediaRecorder 錄出來的是 webm/opus，先轉成 WAV。
 _NATIVE_SUFFIXES = frozenset({".wav", ".mp3", ".flac", ".m4a", ".ogg"})
 
 
@@ -137,38 +136,6 @@ def _as_wav(file_path: str) -> tuple[str, str | None]:
         Path(handle.name).unlink(missing_ok=True)
         raise RuntimeError(f"audio conversion failed: {result.stderr[:200]}")
     return handle.name, handle.name
-
-
-async def _transcribe_sensevoice(file_path: str, trace_id: str, prompt: str = "") -> str:
-    """Transcribe via SenseVoice-Small (POST /api/v1/asr).
-
-    送 multipart ``files`` + ``keys``，回 ``{"result": [{"key", "text",
-    "raw_text", "clean_text"}]}``。取 ``clean_text``：``text`` 尾端會附情緒
-    emoji，``raw_text`` 還帶著 ``<|zh|><|HAPPY|>`` 這類控制標記，兩者都不該
-    進到 prompt 裡。臺語語音會保留臺語用字。
-    """
-    cfg = get_tts_config()
-    url = cfg.asr_sensevoice_url.rstrip("/")
-    if not url:
-        raise RuntimeError("ASR_SENSEVOICE_URL is not configured")
-
-    source, scratch = await asyncio.to_thread(_as_wav, file_path)
-    try:
-        name = Path(source).name
-        response = await _http.get().post(
-            f"{url}/api/v1/asr",
-            files={"files": (name, Path(source).read_bytes())},
-            data={"keys": name, "lang": "auto"},
-        )
-    finally:
-        if scratch:
-            Path(scratch).unlink(missing_ok=True)
-    response.raise_for_status()
-    results = response.json().get("result") or []
-    if not results:
-        raise RuntimeError("SenseVoice returned no result")
-    first = results[0]
-    return str(first.get("clean_text") or first.get("text") or "").strip()
 
 
 async def _transcribe_breeze(file_path: str, trace_id: str, prompt: str = "") -> str:
@@ -375,7 +342,6 @@ _TRANSCRIBERS: dict[str, object] = {
     "breeze": _transcribe_breeze,
     "r2t2": _transcribe_r2t2,
     "r2t2-dev": _transcribe_r2t2_dev,
-    "sensevoice": _transcribe_sensevoice,
     "openai": _transcribe_openai,
     GEMINI_LIVE_BATCH: _transcribe_gemini_live_batch,
 }
@@ -484,8 +450,6 @@ def _gemini_ready(project_id: str) -> bool:
 def _provider_ready(cfg, name: str, project_id: str = "") -> bool:
     if name == GEMINI_LIVE_BATCH:
         return _gemini_ready(project_id)
-    if name == "sensevoice":
-        return bool(cfg.asr_sensevoice_url)
     if name == "breeze":
         return bool(cfg.asr_breeze_url)
     if name == "r2t2":
@@ -507,8 +471,8 @@ async def transcribe(
 ) -> IngestionResult:
     """Transcribe audio, falling back through the other configured providers.
 
-    ``prompt`` 是專案的專有名詞詞表；Breeze、OpenAI（prompt）與 R2T2（context）會用，
-    SenseVoice 忽略。``routes`` 是專案生效的語言分流，R2T2 照它決定解碼語言；
+    ``prompt`` 是專案的專有名詞詞表；Breeze、OpenAI（prompt）與 R2T2（context）會用。
+    ``routes`` 是專案生效的語言分流，R2T2 照它決定解碼語言；
     沒給（例如聊天附件）就當華語。
 
     ``allowed_providers`` constrains every attempt, including fallback. Internal

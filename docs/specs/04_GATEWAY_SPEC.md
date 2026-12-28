@@ -5,7 +5,7 @@
 **Backend Gateway** 位於 Kiosk 前端與主後端 (Backend/Nervous System) 之間，負責處理高運算負載與非同步任務，確保主後端保持輕量與響應性。
 
 **核心職責**：
-1. **多模態素材介入**：處理圖片 (Vision LLM)、影片 (Sampling)、音訊 (Whisper)、文件 (pdf-inspector fast path + Docling 主轉換 + AnyDoc fallback) 的解析。
+1. **多模態素材介入**：處理圖片 (Gemini，部署開了 VLM 就先用 VLM)、影片 (Sampling)、音訊 (Whisper)、文件 (pdf-inspector fast path + Gemini 讀掃描頁 + Docling 主轉換 + AnyDoc fallback) 的解析。
 2. **非同步任務調度的**：使用 BullMQ + Redis 管理任務佇列，支援優先級與重試。
 3. **擴充插件系統**：
     * **Camera Live**：定時抓取即時畫面並透過 Vision LLM 轉為情境描述。
@@ -19,7 +19,7 @@
   > **實作現況**：Gateway 已整合進 Backend，以 Python FastAPI 實作，路由定義於 `backend/app/gateway/routes.py`。
 * **任務佇列**：BullMQ + Redis (Reliability)
   > **實作現況**：以 arq + Redis 實作非同步任務佇列，無 Redis 時自動 fallback 為同步處理。
-* **媒體處理**：OpenAI Vision/Whisper API, FFmpeg (Frames), Tesseract (OCR Backup), pdf-inspector PDF fast path, in-process Docling + AnyDoc fallback (Docs)
+* **媒體處理**：Gemini (圖片、影格、掃描頁), Whisper API, FFmpeg (Frames), pdf-inspector PDF fast path, in-process Docling + AnyDoc fallback (Docs)
 * **爬蟲**：Readability.js + JSDOM + Playwright (JS Rendering)
   > **實作現況**：以 Python httpx + BeautifulSoup 實作 web crawler plugin。
 * **可觀測性**：Pino (JSON Log), Prometheus (Metrics)
@@ -55,7 +55,7 @@
 
 #### 3.4 文件轉換與知識上傳 (Document Conversion & Knowledge Upload)
 * **POST `/api/v1/documents/convert`**：單檔轉 Markdown。`.md`、`.markdown`、`.txt` 以 UTF-8 直接讀取，其餘格式交由 AnyDoc；不保存原始檔，也不觸發 Brain 索引。
-* **POST `/api/v1/knowledge/upload`**：知識入庫。`.md`、`.txt`、`.csv` 直接轉發；PDF 先嘗試 pdf-inspector fast path，其餘 PDF / Office 文件以 Docling 轉換，Docling 失敗時依 `DOCLING_FALLBACK_TO_ANYDOC` 回退 AnyDoc。原始 binary 文件保存至 `workspace/raw/`，Markdown 衍生檔送至 `workspace/knowledge/` 並觸發索引。
+* **POST `/api/v1/knowledge/upload`**：知識入庫。`.md`、`.txt`、`.csv` 直接轉發；PDF 先嘗試 pdf-inspector fast path，有掃描頁時由 Gemini 讀那幾頁（任何一頁讀不出來就整份失敗），其餘 PDF / Office 文件以 Docling 轉換，Docling 失敗時依 `DOCLING_FALLBACK_TO_ANYDOC` 回退 AnyDoc。原始 binary 文件保存至 `workspace/raw/`，Markdown 衍生檔送至 `workspace/knowledge/` 並觸發索引。
 * **POST `/api/v1/knowledge/raw/upload`**：由 Backend 驗證權限及大小後，將原始檔送至 Brain 暫存區，不做轉換。Multipart 欄位為 `files`（可多檔）、`target_dir`（預設 `raw`）、`project_id`（預設 `default`）、`relative_paths`（依檔案順序對應的相對路徑）。成功 response 沿用 Brain 的 `{ "status": "ok", "files": [...] }`，保留每檔路徑及 metadata。
 * **GET `/api/v1/uploads/limits`**：需使用有效 session cookie 或 bearer token 登入；回傳各上傳端點的上限（`document_max_upload_bytes`、`asr_max_upload_bytes`、`asr_max_duration_seconds`、`avatar_*_max_upload_bytes`、`avatar_source_max_duration_seconds`、`image_max_side_px`）。Admin 的知識庫與 workspace 上傳每次先讀此端點，再按檔案大小檢查；讀取失敗或回傳無效值會停止上傳並顯示錯誤。
 * **上傳上限**：由 `DOCUMENT_MAX_UPLOAD_BYTES` 控制，預設 100 MiB。上述端點（含 `documents/convert`）邊讀邊數，超過立刻回 413；副檔名限白名單、PDF 驗 magic、Office 檔有解壓總量與檔案數上限（415／413）。完整清單見 `01_BACKEND_SPEC.md`「上傳限制」。前端檢查不能取代 Backend 驗證，設定也應使用正整數 bytes。

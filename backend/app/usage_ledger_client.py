@@ -88,6 +88,8 @@ def record_usage_event(
     latency_ms: float = 0.0,
     scope: dict[str, Any] | None = None,
     raw: dict[str, Any] | None = None,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
 ) -> None:
     """Send one usage event to Brain, in a background thread.
 
@@ -102,6 +104,10 @@ def record_usage_event(
         "latency_ms": float(latency_ms),
         **(scope or {}),
     }
+    if input_tokens or output_tokens:
+        payload["input_tokens"] = input_tokens
+        payload["output_tokens"] = output_tokens
+        payload["total_tokens"] = input_tokens + output_tokens
     if raw:
         payload["raw"] = raw
 
