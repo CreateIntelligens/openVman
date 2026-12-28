@@ -27,6 +27,20 @@ def photo(kind="PNG", size=(60, 80)):
 def ready(env):  # noqa: F811
     client, redis, pool, tmp_path = env
     redis.store[avatar_jobs.GNM_HEALTH_KEY] = "alive"
+    redis.queued = queued = set()
+
+    async def zscore(key, name):
+        assert key == avatar_jobs.GNM_QUEUE_NAME
+        return 1.0 if name in queued else None
+
+    redis.zscore = zscore
+    enqueue = pool.enqueue_job
+
+    async def enqueue_job(*args, **options):
+        await enqueue(*args, **options)
+        queued.add(options["_job_id"])
+
+    pool.enqueue_job = enqueue_job
     client.post(
         "/api/v1/avatar", data={"char_id": "hero", "label": "主角"},
         files={"video": ("01.webm", io.BytesIO(b"\x1a\x45\xdf\xa3v"), "video/webm"),
@@ -202,6 +216,37 @@ def test_a_photo_with_a_record_stays_however_old(ready):
     os.utime(avatar_jobs.gnm_job_paths(job["job_id"], ".png").root, (0, 0))
     client.get("/api/v1/avatar/jobs").raise_for_status()
     assert kept(tmp_path)
+
+
+def test_a_job_that_never_reached_the_queue_can_be_run_again(ready):
+    client, redis, pool, _ = ready
+    job = ask(client).json()["job"]
+    address = f"/api/v1/avatar/jobs/{job['job_id']}"
+    key = avatar_jobs.JOB_KEY_PREFIX + job["job_id"]
+    later = json.loads(redis.store[key]) | {"updated_at": time.time() - 120}
+    redis.store[key] = json.dumps(later)
+    assert client.get(address).json()["job"]["state"] == "queued", "it waits for its turn"
+    redis.queued.clear()                             # the backend stopped between the record and the queue
+    lost = client.get(address).json()["job"]
+    assert lost["state"] == "failed" and "重跑" in lost["error"]
+    assert client.post(f"{address}/retry").status_code == 200
+    redis.queued.clear()
+    assert client.get(address).json()["job"]["state"] == "queued", "just now it may still be on its way"
+
+
+@pytest.mark.parametrize("again", [True, False], ids=["made anew", "deleted"])
+def test_a_job_whose_character_is_gone_is_not_run_again(ready, monkeypatch, again):
+    client, redis, pool, _ = ready
+    job = ask(client).json()["job"]
+    worker(redis, job, made=None, state="failed", error="x")
+    store = avatar_routes.get_store()
+    store.delete_character("hero")
+    if again:
+        monkeypatch.setattr("app.avatar.store._now", lambda: "2099-01-01T00:00:00Z")
+        store.create_character(char_id="hero", label="別人", video_bytes=b"v", data_bytes=b"d")
+    answer = client.post(f"/api/v1/avatar/jobs/{job['job_id']}/retry")
+    assert answer.status_code == 409 and "人物" in answer.json()["detail"]
+    assert len(pool.calls) == 1
 
 
 def test_nobody_to_do_it_is_said_at_once(ready):

@@ -418,7 +418,7 @@ async def retry_gnm_job(
         if job is None or not _job_in_scope(runtime, _admin, job):
             raise HTTPException(status_code=404, detail=f"工作不存在：{job_id}")
         _ensure_may_change_character(runtime, _admin, job["char_id"])
-        retried = await avatar_jobs.retry_gnm_job(job_id)
+        retried = await avatar_jobs.retry_gnm_job(job_id, store=get_store())
     except avatar_jobs.QueueUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except avatar_jobs.JobPending as exc:

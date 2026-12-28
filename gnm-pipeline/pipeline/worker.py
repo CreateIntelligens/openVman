@@ -90,6 +90,9 @@ async def _guard(process: asyncio.subprocess.Process) -> str:
 async def build_gnm_face(ctx: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
     redis: Redis = ctx["status_redis"]
     job_id = str(data["job_id"])
+    if await redis.get(JOB_KEY_PREFIX + job_id) is None:
+        logger.info("job_without_record job_id=%s", job_id)      # deleted or expired: nobody would get the result
+        return {"state": "gone"}
     if available_gb() < START_GB:
         if ctx.get("job_try", 1) >= MOST_WAITS:
             await write_status(redis, job_id, state="failed", error="等了很久主機記憶體仍然不足，請稍後重跑")
@@ -114,9 +117,8 @@ async def build_gnm_face(ctx: dict[str, Any], data: dict[str, Any]) -> dict[str,
                 noise.append(text)
         code = await process.wait()
     finally:                         # also when arq cancels the job for taking too long
-        if process.returncode is None:
-            _end(process)
-            await process.wait()
+        _end(process)                # a child may hold on after the first process has gone
+        await process.wait()
         guard.cancel()
     stopped = guard.result() if guard.done() and not guard.cancelled() and guard.exception() is None else ""
     if code == 0 and not stopped:

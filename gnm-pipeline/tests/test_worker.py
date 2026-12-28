@@ -3,6 +3,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -81,13 +82,18 @@ def spawn(marker):
             f"open({str(marker)!r}, 'w').write(str(c.pid)); time.sleep(60)")
 
 
-def gone(marker):
-    pid = int(marker.read_text())
-    try:
-        with open(f"/proc/{pid}/stat") as stat:
-            return stat.read().rsplit(")", 1)[1].split()[0] == "Z"
-    except FileNotFoundError:
-        return True
+def gone(marker, within=2.0):
+    """A killed process takes a moment to go."""
+    stat = Path(f"/proc/{int(marker.read_text())}/stat")
+    until = time.monotonic() + within
+    while time.monotonic() < until:
+        try:
+            if stat.read_text().rsplit(")", 1)[1].split()[0] == "Z":
+                return True
+        except (FileNotFoundError, ProcessLookupError):
+            return True
+        time.sleep(0.02)
+    return False
 
 
 def test_a_host_short_of_memory_ends_the_job_and_its_children(job, tmp_path):
@@ -178,11 +184,22 @@ def test_a_job_that_cannot_even_start_is_failed_and_the_reason_kept_for_the_log(
     assert "unavailable" in caplog.text
 
 
-def test_a_deleted_job_is_not_brought_back(job):
-    start, redis, _ = job
+def test_a_deleted_job_is_not_brought_back(job, tmp_path):
+    start, redis, memory = job
     redis.store.clear()
-    start("print('photo: 1 s')")
-    assert redis.store == {}
+    ran = tmp_path / "ran"
+    start(f"open({str(ran)!r}, 'w')")
+    assert redis.store == {} and not ran.exists()
+    memory["gb"] = 1.0
+    start("", job_try=1)                             # nor does it wait for memory
+
+
+def test_a_child_that_outlives_the_work_is_ended_too(job, tmp_path, monkeypatch):
+    start, redis, _ = job
+    monkeypatch.setattr(worker, "JOB_SECONDS", 2)
+    marker = tmp_path / "pid"
+    start(spawn(marker).removesuffix("time.sleep(60)"))     # the child holds on to the output
+    assert "時間上限" in redis.record["error"] and gone(marker)
 
 
 def test_the_numbers_read_are_the_host_s(tmp_path):

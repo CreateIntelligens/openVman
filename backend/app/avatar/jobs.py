@@ -52,6 +52,7 @@ GNM_JOB_FUNCTION = "build_gnm_face"
 # worker 活著時每 30 秒更新一次、會自己過期；沒有這個 key 就沒有人會來做。
 GNM_HEALTH_KEY = GNM_QUEUE_NAME + ":health-check"
 GNM_LOCK_PREFIX = "vman:avatar-pipeline:gnm-lock:"
+GNM_ENQUEUE_SECONDS = 60     # longer than the record can be ahead of the queue
 KIND_GNM = "gnm"
 
 STATE_QUEUED = "queued"
@@ -251,14 +252,33 @@ async def submit_job(
     return _public(record)
 
 
+def _gnm_queue_id(record: dict[str, Any]) -> str:
+    return f"{record['job_id']}:{record['attempt']}"
+
+
 async def _enqueue_gnm(record: dict[str, Any], pool: Any) -> None:
     # 重跑時 arq 會記得舊的 job id 而略過，所以每次用不同的。
     await pool.enqueue_job(
         GNM_JOB_FUNCTION,
         {"job_id": record["job_id"], "input_path": record["input_path"], "output_dir": record["output_dir"]},
-        _job_id=f"{record['job_id']}:{record['attempt']}",
+        _job_id=_gnm_queue_id(record),
         _queue_name=GNM_QUEUE_NAME,
     )
+
+
+async def _fail_if_never_queued(redis: Any, record: dict[str, Any]) -> dict[str, Any]:
+    """The record is written before the queue entry. A backend that stopped in between left a job nobody will take."""
+    if time.time() - float(record.get("updated_at") or 0) < GNM_ENQUEUE_SECONDS:
+        return record
+    # 排隊、執行中與等記憶體的都還在佇列裡，做完才會移除。
+    if await redis.zscore(GNM_QUEUE_NAME, _gnm_queue_id(record)) is not None:
+        return record
+    latest = await _read(redis, record["job_id"])
+    if latest != record:
+        return latest or record
+    failed = record | {"state": STATE_FAILED, "error": "這一件沒有排進佇列，請重跑"}
+    await _write(redis, failed)
+    return failed
 
 
 async def _gnm_queue() -> tuple[Any, Any]:
@@ -327,7 +347,7 @@ async def submit_gnm_job(
     return _public(record)
 
 
-async def retry_gnm_job(job_id: str) -> dict[str, Any] | None:
+async def retry_gnm_job(job_id: str, *, store: AvatarStore) -> dict[str, Any] | None:
     """Run a failed gnm job once more on the photo it already has."""
     redis, pool = await _gnm_queue()
     record = await _read(redis, job_id)
@@ -343,6 +363,9 @@ async def retry_gnm_job(job_id: str) -> dict[str, Any] | None:
             raise JobPending("只有失敗的 gnm 產製可以重跑")
         if not Path(failed["input_path"]).is_file():
             raise JobPending("原本的照片已經不在，請重新上傳")
+        char_id = failed["char_id"]
+        if not store.exists(char_id) or store.made_at(char_id) != failed["char_made_at"]:
+            raise JobPending("人物已經刪除或重新建立，這一件不能重跑；要做請在現在的人物卡片重新選照片")
         record = failed | {
             "state": STATE_QUEUED, "stage": STATE_QUEUED, "done": 0, "total": 0,
             "attempt": int(failed.get("attempt", 1)) + 1,
@@ -426,6 +449,8 @@ async def get_job(
     record = await _read(redis, job_id)
     if record is None:
         return None
+    if record.get("kind") == KIND_GNM and record.get("state") == STATE_QUEUED:
+        record = await _fail_if_never_queued(redis, record)
     if record.get("state") == STATE_DONE and not record.get("registered"):
         # 列表與單筆輪詢可能同時落在不同 Backend process；只讓拿到鎖的那個登錄，
         # 另一個會撞到 CharacterExists，把已成功的工作改寫成失敗。
