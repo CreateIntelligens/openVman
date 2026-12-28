@@ -15,7 +15,7 @@ docker run --rm --network none --memory 12g --memory-swap 12g --cpus 8 --tmpfs /
 
 容器以 UID 1000 執行，模型與輸出資料夾要讓它能寫。照片不適合時結束碼是 2，原因印在 `unsuitable:` 那一行；其他錯誤是 1。輸出先寫暫存檔再改名，不會出現寫到一半的檔。做好的檔可用 `PUT /api/v1/avatar/{char_id}/gnm-data` 上傳，見[人物素材指南](../docs/guides/avatar-character-assets.md)。
 
-一次只跑一件。每位約 7 分鐘，記憶體最高約 10 GB，不用 GPU。第一次向某位借牙齒時多花約 5 分鐘，結果存在模型資料夾的 `teeth/`，之後直接沿用。
+一次只跑一件。每位約 7 分鐘，記憶體最高約 10 GB，不用 GPU。第一次向某位借牙齒時多花約 5 分鐘，結果存在模型資料夾的 `teeth/`，之後直接沿用；可借的有四位，所以剛裝好的主機最多有四張要約 12 分鐘。
 
 ## 給後台用的 worker
 

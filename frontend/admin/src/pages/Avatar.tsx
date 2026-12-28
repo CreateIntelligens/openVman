@@ -331,7 +331,7 @@ export default function Avatar() {
       setJobsVersion((version) => version + 1);
       setStatus({
         type: "success",
-        message: `${character.label} 的 gnm 已排入產製，約 7 分鐘；進度在「轉檔工作」。做好後要用，再到「嘴型」選 gnm。`,
+        message: `${character.label} 的 gnm 已排入產製，約 7～12 分鐘；進度在「轉檔工作」。做好後要用，再到「嘴型」選 gnm。`,
       });
     } catch (err) {
       setStatus({ type: "error", message: errorMessage(err) });
