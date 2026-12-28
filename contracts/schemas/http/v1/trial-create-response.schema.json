@@ -10,6 +10,10 @@
       "type": "string",
       "description": "試用編號，寫進聯絡名單供專人對照。"
     },
+    "contact_code": {
+      "type": "string",
+      "description": "取回這次聯絡資料的代碼，只出現這一次。同一位訪客再次建立會換新的，舊的失效。等同個資：不要寫進記錄檔；要帶到聯絡表單時建議放 HttpOnly cookie，放網址的風險見串接文件。"
+    },
     "resumed": {
       "type": "boolean",
       "description": "是否為回到原本的試用。"
@@ -79,6 +83,7 @@
   },
   "required": [
     "trial_id",
+    "contact_code",
     "resumed",
     "embed_key",
     "character_id",

@@ -497,6 +497,21 @@ _TRIAL_STATEMENTS = (
     """,
 )
 
+# 訪客的姓名、電話、Email、公司：用官網手上的代碼加密，這裡只有代碼的雜湊與密文。
+_TRIAL_CONTACT_SCHEMA_VERSION = 34
+_TRIAL_CONTACT_MIGRATION_NAME = "trial_contacts"
+_TRIAL_CONTACT_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS trial_contacts (
+        trial_id TEXT PRIMARY KEY REFERENCES trial_sessions(id) ON DELETE CASCADE,
+        code_hash TEXT NOT NULL UNIQUE,
+        nonce BLOB NOT NULL,
+        ciphertext BLOB NOT NULL,
+        expires_at TEXT NOT NULL
+    )
+    """,
+)
+
 _PROJECT_RESOURCE_SCOPE_MIGRATION_NAME = "project_resource_scope"
 
 _PROJECT_RESOURCE_SCOPE_RESOURCES_TABLE = """

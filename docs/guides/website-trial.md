@@ -19,21 +19,23 @@
 到期    → 金鑰失效，專案留給專人刪除
 ```
 
-CAPTCHA 與聯絡名單由官網伺服器負責。openVman 不存姓名，Email 與電話只存雜湊；專人要靠名單上的 `trial_id` 才對得到專案。
+CAPTCHA 與聯絡名單由官網伺服器負責。openVman 判斷同一人只用 Email 與電話的雜湊；姓名、電話、Email 與公司另存一份加密的，要用官網手上的代碼才讀得到，見[〈取回聯絡資料〉](#取回聯絡資料官網伺服器--openvman)。資料庫裡讀不到姓名、電話與 Email，專人要靠名單上的 `trial_id` 才對得到專案。
 
 ## 建立試用（官網伺服器 → openVman）
 
 `POST /api/v1/trials`，標頭 `Authorization: Bearer <TRIAL_SERVICE_SECRET>`。密鑰只能放在官網伺服器端，不能進瀏覽器。
 
 ```json
-{ "company": "範例公司", "email": "visitor@example.com",
+{ "company": "範例公司", "name": "王小明", "email": "visitor@example.com",
   "phone": "0912345678", "client_ip": "203.0.113.5" }
 ```
+
+`name` 可以不帶，最多 100 字。舊版 openVman 不認得這個欄位，會回 400；要等 openVman 更新後官網才能開始送。
 
 新建回 201；同一位訪客在期限內回來回 200，拿到原本的金鑰：
 
 ```json
-{ "trial_id": "trl_…", "resumed": false,
+{ "trial_id": "trl_…", "contact_code": "…", "resumed": false,
   "embed_key": "ovk_…", "character_id": "local_04",
   "state": "default", "expires_at": "2026-12-25T15:00:00+08:00",
   "upload": { "allowed": true, "max_bytes": 2097152,
@@ -44,6 +46,36 @@ CAPTCHA 與聯絡名單由官網伺服器負責。openVman 不存姓名，Email 
 - 同一人的判斷：Email 不分大小寫；電話統一格式後比對（`+886 912-345-678` 與 `0912345678` 相同）。兩者都相同是同一人；只有一個相同就擋下。
 - 連點兩次只會建一個，後到的請求等前一個完成後拿到同一把金鑰，最久等 20 秒。官網伺服器的逾時請設 90 秒以上。
 - `embed_key` 在到期前可以和那份文件對話，不要放進網址或記錄檔。
+
+## 取回聯絡資料（官網伺服器 → openVman）
+
+建立試用的回應帶一個 `contact_code`，每次呼叫都不同，之後查不到。官網伺服器只要留著代碼，需要時再換回訪客填的資料，不必自己存個資。
+
+`POST /api/v1/trials/contact`，標頭同建立試用：
+
+```json
+{ "code": "建立試用時拿到的 contact_code" }
+```
+
+一律回 200，期限內可以重複取回：
+
+```json
+{ "contact": { "name": "王小明", "phone": "0912345678",
+               "email": "visitor@example.com", "company": "範例公司" } }
+```
+
+- 代碼不對、過期、試用已刪除，或請求格式錯誤，都回 `{"contact": null}`，不區分原因。只有密鑰錯（401）與太頻繁（429）會回錯誤：帶對密鑰時每個來源 IP 每分鐘 120 次，密鑰連錯 20 次也會回 429，但不影響同一個 IP 上帶對密鑰的請求。
+- 代碼跟著試用到期（預設 72 小時），到期後就讀不到，約 5 分鐘內從資料庫刪除。需要留更久的資料，請在到期前取回。
+- 同一位訪客再次建立（`resumed: true`）會拿到新代碼，舊的馬上失效，內容也換成這次填的；這次沒帶 `name`，姓名就變成空的。同一位訪客的建立請求要一個一個送，等前一個有結果再送下一個：同時送時，最後收到的回應不一定是最後生效的。用剛拿到的代碼取回卻是 `null` 時，再建立一次就有新的。
+- 代碼等同個資，不要寫進記錄檔。openVman 沒有存代碼，弄丟就取不回來。
+- 後台關閉試用時，還沒到期的代碼仍可取回。
+
+從試用頁帶到聯絡表單，兩種做法都只能由官網伺服器帶服務密鑰呼叫取回接口，瀏覽器不能直接呼叫：
+
+- **建議：放 cookie。** 試用頁與聯絡表單在同一個官網時，官網伺服器把 `contact_code` 放進 `HttpOnly`、`Secure`、`SameSite=Lax` 的 cookie，期限跟著 `expires_at`。載入表單時由官網伺服器讀 cookie 取回資料，網址不用帶東西；頁面的程式也讀不到代碼。
+- **放在網址：可以運作，但有外洩風險。** 拿到連結的人在到期前都看得到那四項資料，網址還會留在瀏覽紀錄、伺服器記錄檔與 `Referer`。一定要用的話，表單頁要設 `Referrer-Policy: no-referrer`，讀完就用 `history.replaceState` 把代碼從網址列拿掉，官網的記錄檔也不要記下這段網址參數。
+
+帶出資料的表單頁要設 `Cache-Control: no-store`，快取才不會把一位訪客的資料送給下一位。
 
 ## 對話（瀏覽器 → openVman）
 
@@ -205,7 +237,7 @@ SDK 的錯誤代碼：
 後台「專案與權限 → 專案 → 官網試用」：
 
 - 看每個試用的狀態、上傳的檔名與到期時間，點名稱切換到該專案。一般專案清單、專案選單與「網站嵌入金鑰」頁不列試用的項目。
-- 勾選已到期的整批刪除。刪除會停用金鑰，移除專案、文件與對話；Email 與電話的雜湊會留著，同一個人不能再試一次。處理中的要等它結束。
+- 勾選已到期的整批刪除。刪除會停用金鑰，移除專案、文件、對話與加密的聯絡資料；Email 與電話的雜湊會留著，同一個人不能再試一次。處理中的要等它結束。
 - 關閉試用：不能建立新的，已經發出的金鑰也馬上停用；重新開放後，沒到期的可以繼續用。
 
 專案命名：`公司名稱test`；同名公司第二位起是 `公司名稱test_月日_流水號`，例如 `範例公司test_1215_2`。
@@ -214,7 +246,13 @@ SDK 的錯誤代碼：
 
 ### 退回舊版程式
 
-沒有這個功能的舊版不認得到期時間與試用限制，會把還沒停用的試用金鑰當成永久的一般嵌入金鑰。退版前先在 backend 容器裡停用它們：
+舊版不會刪除到期的聯絡資料。退到沒有〈取回聯絡資料〉的版本前，先請官網停送 `name`，並清空：
+
+```bash
+docker compose exec backend python -c "import os, sqlite3; c = sqlite3.connect(os.environ.get('AUTH_DATABASE_PATH', '/data/auth/accounts.db'), timeout=20); print(c.execute('DELETE FROM trial_contacts').rowcount); c.commit()"
+```
+
+完全沒有官網試用的更舊版本不認得到期時間與試用限制，會把還沒停用的試用金鑰當成永久的一般嵌入金鑰。退版前先在 backend 容器裡停用它們：
 
 ```bash
 docker compose exec backend python -c "import os, sqlite3; c = sqlite3.connect(os.environ.get('AUTH_DATABASE_PATH', '/data/auth/accounts.db'), timeout=20); print(c.execute(\"UPDATE embed_keys SET disabled = 1 WHERE kind = 'trial'\").rowcount); c.commit()"
@@ -225,6 +263,7 @@ docker compose exec backend python -c "import os, sqlite3; c = sqlite3.connect(o
 - 試用金鑰會出現在瀏覽器，等於公開。它只能用對話、語音合成、人物素材、語音輸入、上傳與狀態查詢，專案由伺服器決定。一般嵌入金鑰仍不能用語音辨識。
 - 對話請求只留 `message`、`session_id`、`persona_id`、`language`、`preferred_language`，其他欄位會被拿掉。`session_id` 會加上每把金鑰專屬的前綴，上傳前共用公司介紹專案的訪客看不到彼此的對話；回應帶回的是加過前綴的值，原樣送回即可。
 - 對話比照廠商帳號：只有查知識庫的工具，沒有技能、記憶與網路搜尋；專案另外加一段試用的保護規則。文件裡要求改變身分或規則的文字不會照做，但規則擋不住全部，頁面應標示內容由 AI 依訪客文件產生。
+- 姓名、電話、Email 與公司以 AES-256-GCM 加密，金鑰由代碼導出，openVman 只存代碼的雜湊：只拿到資料庫或備份的人解不開，同時拿到代碼與服務密鑰的人可以。公司名稱另有一份原文給後台顯示，刪除試用時清掉。隱私權說明要寫明 openVman 會加密保存這四項到試用到期。
 - 轉檔在另一個行程執行，限制時間與記憶體，不傳入服務的環境變數，也不執行巨集。
 - 知道別人的 Email 與電話，期限內就能進到他的試用。頁面要提醒不要上傳機密文件。
 - 錄音只在辨識期間暫存，回覆後立刻刪除，不寫進資料庫；記錄檔只留引擎、秒數與字數。解碼在另一個行程執行，限制時間與記憶體，只開放瀏覽器會錄出來的格式。

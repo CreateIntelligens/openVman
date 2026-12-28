@@ -47,6 +47,13 @@
       "response": "trial-create-response.schema.json",
       "error_response": "trial-error.schema.json"
     },
+    "trial_contact": {
+      "method": "POST",
+      "path": "/api/v1/trials/contact",
+      "request": "trial-contact-request.schema.json",
+      "response": "trial-contact-response.schema.json",
+      "error_response": "trial-error.schema.json"
+    },
     "trial_status": {
       "method": "GET",
       "path": "/api/v1/trial",

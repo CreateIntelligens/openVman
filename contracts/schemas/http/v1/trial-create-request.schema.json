@@ -14,13 +14,13 @@
     },
     "email": {
       "type": "string",
-      "description": "訪客的 Email。openVman 只存雜湊。",
+      "description": "訪客的 Email。openVman 只留雜湊與加密後的內容，加密的內容要用 contact_code 才讀得到。",
       "minLength": 3,
       "maxLength": 254
     },
     "phone": {
       "type": "string",
-      "description": "訪客的電話，可含國碼、分隔符號與分機。openVman 只存雜湊。",
+      "description": "訪客的電話，可含國碼、分隔符號與分機。openVman 只留雜湊與加密後的內容，加密的內容要用 contact_code 才讀得到。",
       "minLength": 6,
       "maxLength": 50
     },
@@ -28,6 +28,11 @@
       "type": "string",
       "description": "訪客的 IP，用來限制建立次數。",
       "maxLength": 64
+    },
+    "name": {
+      "type": "string",
+      "description": "訪客姓名，可不填，最多 100 字。openVman 只留加密後的內容，要用 contact_code 才讀得到。",
+      "maxLength": 100
     }
   },
   "required": [

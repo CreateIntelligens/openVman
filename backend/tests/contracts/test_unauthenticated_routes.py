@@ -74,6 +74,10 @@ PUBLIC_ROUTES = {
         "POST",
         "/api/v1/trials",
     ): "官網伺服器建立試用，由 handler 驗試用服務密鑰，猜錯依來源 IP 限流。",
+    (
+        "POST",
+        "/api/v1/trials/contact",
+    ): "官網伺服器取回聯絡資料，由 handler 驗試用服務密鑰，依來源 IP 限流。",
     ("POST", "/api/v1/knowledge/fetch"): "由 FailClosedAuthMiddleware 驗證身分。",
     ("GET", "/api/v1/vision/health"): "由 FailClosedAuthMiddleware 驗證身分。",
     ("POST", "/api/v1/vision/reset"): "由 FailClosedAuthMiddleware 驗證身分。",

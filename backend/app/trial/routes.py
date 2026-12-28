@@ -41,6 +41,7 @@ from app.utils.upload import UploadTooLargeError, read_upload_limited
 from . import service
 from .documents import TRIAL_SUFFIXES, check_file, clean_filename
 from .errors import (
+    CONTACT_PATH,
     CREATE_PATH,
     DOCUMENT_PATH,
     SPEECH_PATH,
@@ -48,6 +49,7 @@ from .errors import (
     TrialError,
     error_message,
 )
+from .identity import NAME_MAX_CHARS
 from .repository import TrialSession, upload_refusal
 from .speech import scratch, write_clip
 
@@ -97,6 +99,7 @@ class CreateTrialRequest(_StrictModel):
     email: str = Field(min_length=3, max_length=254)
     phone: str = Field(min_length=6, max_length=50)
     client_ip: str = Field(max_length=64, description="訪客的 IP，由官網伺服器填")
+    name: str = Field(default="", max_length=NAME_MAX_CHARS, description="訪客姓名，可不填")
 
 
 class UploadRule(BaseModel):
@@ -112,6 +115,7 @@ class SpeechRule(BaseModel):
 
 class CreateTrialResponse(BaseModel):
     trial_id: str
+    contact_code: str = Field(description="取回這次聯絡資料的代碼，只出現這一次")
     resumed: bool = Field(description="同一位訪客在期限內回來時為 true，拿到的是原本的金鑰")
     embed_key: str
     character_id: str
@@ -119,6 +123,21 @@ class CreateTrialResponse(BaseModel):
     expires_at: str
     upload: UploadRule
     speech: SpeechRule
+
+
+class TrialContactRequest(_StrictModel):
+    code: str
+
+
+class TrialContact(BaseModel):
+    name: str
+    phone: str
+    email: str
+    company: str
+
+
+class TrialContactResponse(BaseModel):
+    contact: TrialContact | None = Field(description="代碼無效或過期時為 null")
 
 
 class UploadStatus(UploadRule):
@@ -168,19 +187,22 @@ def _speech_rule(cfg: TTSRouterConfig) -> dict[str, Any]:
 # ── 官網伺服器 ─────────────────────────────────────────────
 
 def _require_service_secret(request: Request, runtime: AuthRuntime) -> None:
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    expected = runtime.config.trial_service_secret
+    if (
+        expected
+        and scheme.casefold() == "bearer"
+        and hmac.compare_digest(token.strip().encode(), expected.encode())
+    ):
+        # 對的先放行，不看失敗次數：官網跑在共用出口 IP 的平台，別人在同一個 IP 上亂猜不能把
+        # 官網一起擋掉。密鑰至少 32 字元，猜不到靠的是長度。
+        return
     source = rate_limit_ip(client_ip(request))
     wait = runtime.trial_secret_failures.retry_after(source)
     if wait:
         raise TrialError("RATE_LIMITED", retry_after=wait)
-    scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    expected = runtime.config.trial_service_secret
-    if (
-        not expected
-        or scheme.casefold() != "bearer"
-        or not hmac.compare_digest(token.strip().encode(), expected.encode())
-    ):
-        runtime.trial_secret_failures.record_failure(source)
-        raise TrialError("SERVICE_UNAUTHORIZED")
+    runtime.trial_secret_failures.record_failure(source)
+    raise TrialError("SERVICE_UNAUTHORIZED")
 
 
 async def _limited_json(request: Request) -> bytes:
@@ -219,12 +241,13 @@ async def create_trial(
     payload = CreateTrialRequest.model_validate_json(await _limited_json(request))
     created = await service.create_trial(
         runtime, company=payload.company, email=payload.email,
-        phone=payload.phone, client_ip=payload.client_ip,
+        phone=payload.phone, client_ip=payload.client_ip, name=payload.name,
     )
     trial = created.trial
     return JSONResponse(
         {
             "trial_id": trial.id,
+            "contact_code": created.contact_code,
             "resumed": created.resumed,
             "embed_key": trial.key_id,
             "character_id": runtime.config.trial_character_id,
@@ -235,6 +258,40 @@ async def create_trial(
         },
         status_code=200 if created.resumed else 201,
         headers=_NO_STORE,
+    )
+
+
+@public_router.post(
+    CONTACT_PATH,
+    response_model=TrialContactResponse,
+    responses=_errors(401, 429),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": TrialContactRequest.model_json_schema()}},
+        },
+    },
+    summary="用代碼取回訪客的聯絡資料（官網伺服器呼叫）",
+)
+async def read_trial_contact(
+    request: Request, response: Response, runtime: AuthRuntime = Depends(get_auth_runtime),
+) -> TrialContactResponse:
+    """密鑰同建立試用。代碼不對、過期或格式錯都回 `{"contact": null}`，不說是哪一種。"""
+    response.headers.update(_NO_STORE)
+    await asyncio.to_thread(_require_service_secret, request, runtime)
+    await asyncio.to_thread(
+        service.take, runtime.trial_contact_requests, rate_limit_ip(client_ip(request)),
+    )
+    # 不看試用總開關：關閉後官網仍要能處理已經收到的名單。
+    try:
+        code = TrialContactRequest.model_validate_json(await _limited_json(request)).code
+    except (TrialError, ValidationError):
+        return TrialContactResponse(contact=None)
+    contact = await asyncio.to_thread(service.read_contact, runtime, code)
+    return TrialContactResponse(
+        contact=None if contact is None else TrialContact(
+            name=contact.name, phone=contact.phone, email=contact.email, company=contact.company,
+        ),
     )
 
 
