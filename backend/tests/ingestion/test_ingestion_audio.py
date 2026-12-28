@@ -34,7 +34,6 @@ def _asr_cfg(provider: str, **overrides) -> MagicMock:
     """
     fields = {
         "asr_provider": provider,
-        "asr_sensevoice_url": "",
         "asr_breeze_url": "",
         "asr_r2t2_url": "",
         "asr_r2t2_dev_url": "",
@@ -42,10 +41,6 @@ def _asr_cfg(provider: str, **overrides) -> MagicMock:
     }
     fields.update(overrides)
     return MagicMock(**fields)
-
-
-def _sensevoice_cfg(url: str = "http://asr:50002/") -> MagicMock:
-    return _asr_cfg("sensevoice", asr_sensevoice_url=url)
 
 
 def _breeze_cfg(url: str = "http://asr:8801/") -> MagicMock:
@@ -95,69 +90,6 @@ class TestOpenAITranscription:
         assert "轉錄失敗" in result.content
 
 
-
-class TestSenseVoiceTranscription:
-    @pytest.mark.asyncio
-    async def test_strips_emotion_markers_from_the_transcript(self, fake_audio):
-        """取 clean_text：text 尾端有情緒 emoji，raw_text 還帶控制標記。"""
-        seen: dict = {}
-        def handler(url):
-            return httpx.Response(
-                200,
-                json={"result": [{
-                    "key": "test.mp3",
-                    "text": "今仔日天氣袂歹。😊",
-                    "raw_text": "<|zh|><|HAPPY|><|Speech|>今仔日天氣袂歹。",
-                    "clean_text": "今仔日天氣袂歹。",
-                }]},
-                request=httpx.Request("POST", url),
-            )
-        with patch.object(
-            ingestion_audio, "get_tts_config", return_value=_sensevoice_cfg(),
-        ), patch.object(
-            ingestion_audio, "_http", _stub_post(handler, seen),
-        ):
-            result = await transcribe(fake_audio, "trace-sv")
-
-        assert result.content == "今仔日天氣袂歹。"
-        # 尾斜線不能疊成 //api，那會讓部分反向代理回 404。
-        assert seen["url"] == "http://asr:50002/api/v1/asr"
-        assert seen["file_field"] == "files"
-        assert seen["data"]["keys"] == "test.mp3"
-
-    @pytest.mark.asyncio
-    async def test_empty_result_list_reports_failure(self, fake_audio, caplog):
-        """result 空陣列不能靜默回空字串，那會讓 LLM 收到空 prompt。
-
-        並且要以具名的 RuntimeError 收場，不是讓 result[0] 拋 IndexError ——
-        日誌只印例外訊息，IndexError 看不出是上游回了空結果。
-        """
-        seen: dict = {}
-        def handler(url):
-            return httpx.Response(
-                200, json={"result": []}, request=httpx.Request("POST", url),
-            )
-        with patch.object(
-            ingestion_audio, "get_tts_config", return_value=_sensevoice_cfg(),
-        ), patch.object(
-            ingestion_audio, "_http", _stub_post(handler, seen),
-        ), caplog.at_level("WARNING"):
-            result = await transcribe(fake_audio, "trace-sv-empty")
-
-        assert result.content == "（音訊轉錄失敗）"
-        assert "no result" in caplog.text
-        assert "IndexError" not in caplog.text and "list index" not in caplog.text
-
-    @pytest.mark.asyncio
-    async def test_missing_url_reports_failure(self, fake_audio):
-        with patch.object(
-            ingestion_audio, "get_tts_config", return_value=_sensevoice_cfg(url=""),
-        ):
-            result = await transcribe(fake_audio, "trace-sv-nourl")
-
-        assert result.content == "（音訊轉錄失敗）"
-
-
 class TestBreezeTranscription:
     @pytest.mark.asyncio
     async def test_posts_the_file_and_trims_the_transcript(self, fake_audio):
@@ -195,14 +127,14 @@ class TestProviderFallbackChain:
     @pytest.mark.asyncio
     async def test_falls_back_to_the_next_configured_provider(self, fake_audio):
         cfg = _asr_cfg(
-            "sensevoice",
-            asr_sensevoice_url="http://down:50002",
+            "openai",
+            whisper_api_key="test-only",
             asr_breeze_url="http://up:8801",
         )
         tried: list[str] = []
 
-        async def _sensevoice(path, trace, prompt=""):
-            tried.append("sensevoice")
+        async def _openai(path, trace, prompt=""):
+            tried.append("openai")
             raise RuntimeError("GPU node restarting")
 
         async def _breeze(path, trace, prompt=""):
@@ -213,21 +145,21 @@ class TestProviderFallbackChain:
             ingestion_audio, "get_tts_config", return_value=cfg,
         ), patch.dict(
             ingestion_audio._TRANSCRIBERS,
-            {"sensevoice": _sensevoice, "breeze": _breeze},
+            {"openai": _openai, "breeze": _breeze},
         ):
             result = await transcribe(fake_audio, "trace-chain")
 
         assert result.content == "今天天氣不錯"
-        assert tried == ["sensevoice", "breeze"]
+        assert tried == ["openai", "breeze"]
 
     @pytest.mark.asyncio
     async def test_unconfigured_providers_are_skipped(self, fake_audio):
         """沒填 URL 的不排進 chain：排進來只會白等一次連線逾時。"""
-        cfg = _asr_cfg("sensevoice", asr_sensevoice_url="http://up:50002")
+        cfg = _asr_cfg("openai", whisper_api_key="test-only")
         tried: list[str] = []
 
-        async def _sensevoice(path, trace, prompt=""):
-            tried.append("sensevoice")
+        async def _openai(path, trace, prompt=""):
+            tried.append("openai")
             return "好"
 
         async def _breeze(path, trace, prompt=""):
@@ -238,29 +170,29 @@ class TestProviderFallbackChain:
             ingestion_audio, "get_tts_config", return_value=cfg,
         ), patch.dict(
             ingestion_audio._TRANSCRIBERS,
-            {"sensevoice": _sensevoice, "breeze": _breeze},
+            {"openai": _openai, "breeze": _breeze},
         ):
             result = await transcribe(fake_audio, "trace-skip")
 
         assert result.content == "好"
-        assert tried == ["sensevoice"]
+        assert tried == ["openai"]
 
     @pytest.mark.asyncio
     async def test_configured_provider_runs_first(self, fake_audio):
         """設定的那家排第一，其餘照字典序當備援。"""
         cfg = _asr_cfg(
             "breeze",
-            asr_sensevoice_url="http://a:50002",
+            whisper_api_key="test-only",
             asr_breeze_url="http://b:8801",
         )
         assert ingestion_audio._resolve_chain(cfg)[0] == "breeze"
-        assert "sensevoice" in ingestion_audio._resolve_chain(cfg)
+        assert "openai" in ingestion_audio._resolve_chain(cfg)
 
     @pytest.mark.asyncio
     async def test_every_provider_down_reports_failure_once(self, fake_audio, caplog):
         cfg = _asr_cfg(
-            "sensevoice",
-            asr_sensevoice_url="http://down:50002",
+            "openai",
+            whisper_api_key="test-only",
             asr_breeze_url="http://down:8801",
         )
 
@@ -271,13 +203,13 @@ class TestProviderFallbackChain:
             ingestion_audio, "get_tts_config", return_value=cfg,
         ), patch.dict(
             ingestion_audio._TRANSCRIBERS,
-            {"sensevoice": _dead, "breeze": _dead},
+            {"openai": _dead, "breeze": _dead},
         ), caplog.at_level("ERROR"):
             result = await transcribe(fake_audio, "trace-alldown")
 
         assert result.content == "（音訊轉錄失敗）"
         # 失敗日誌要說試過誰，不然看不出是全掛還是根本沒排進來。
-        assert "sensevoice" in caplog.text and "breeze" in caplog.text
+        assert "openai" in caplog.text and "breeze" in caplog.text
 
 
 class TestUnreachableProviders:
@@ -291,7 +223,7 @@ class TestUnreachableProviders:
 
     def _cfg(self):
         return _asr_cfg("breeze", asr_breeze_url="http://b:8801", asr_r2t2_url="http://r:8803",
-                        asr_sensevoice_url="http://s:50002", whisper_api_key="k")
+                        whisper_api_key="k")
 
     async def _run(self, fake_audio, engines, preferred="r2t2"):
         with patch.object(ingestion_audio, "get_tts_config", return_value=self._cfg()), patch.dict(
@@ -311,11 +243,11 @@ class TestUnreachableProviders:
             tried.append("breeze")
             return "布里茲"
 
-        async def sensevoice(path, trace, prompt=""):
-            tried.append("sensevoice")
+        async def openai(path, trace, prompt=""):
+            tried.append("openai")
             return "森"
 
-        return {"r2t2": r2t2, "breeze": breeze, "sensevoice": sensevoice}
+        return {"r2t2": r2t2, "breeze": breeze, "openai": openai}
 
     @pytest.mark.asyncio
     async def test_a_provider_that_cannot_connect_is_skipped_next_time(self, fake_audio):
@@ -368,7 +300,7 @@ class TestUnreachableProviders:
 
     @pytest.mark.asyncio
     async def test_when_every_provider_is_paused_they_are_tried_anyway(self, fake_audio):
-        for name in ("r2t2", "breeze", "sensevoice", "openai"):
+        for name in ("r2t2", "breeze", "openai"):
             ingestion_audio._unreachable_until[name] = self.now[0] + 30
         tried: list[str] = []
         result = await self._run(fake_audio, self._engines(tried))
@@ -383,26 +315,26 @@ class TestDeploymentDefault:
 
     def test_environment_default_leads_the_chain(self):
         cfg = _asr_cfg(
-            "sensevoice",
-            asr_sensevoice_url="http://asr:50002",
+            "openai",
+            whisper_api_key="test-only",
             asr_breeze_url="http://asr:8801",
         )
-        assert ingestion_audio._resolve_chain(cfg)[0] == "sensevoice"
+        assert ingestion_audio._resolve_chain(cfg)[0] == "openai"
 
     def test_a_leftover_site_setting_is_ignored(self):
         """舊資料庫殘留的 asr_provider 設定不能再蓋過 .env。"""
-        cfg = _asr_cfg("breeze", asr_breeze_url="http://asr:8801", asr_sensevoice_url="http://asr:50002")
-        stored = MagicMock(settings=MagicMock(get=MagicMock(return_value="sensevoice")))
+        cfg = _asr_cfg("breeze", asr_breeze_url="http://asr:8801", whisper_api_key="test-only")
+        stored = MagicMock(settings=MagicMock(get=MagicMock(return_value="openai")))
         with patch("app.auth.runtime.get_auth_runtime", return_value=stored):
             assert ingestion_audio._resolve_chain(cfg)[0] == "breeze"
 
     def test_the_user_choice_still_comes_first(self):
-        cfg = _asr_cfg("breeze", asr_breeze_url="http://asr:8801", asr_sensevoice_url="http://asr:50002")
-        assert ingestion_audio._resolve_chain(cfg, "sensevoice")[:2] == ["sensevoice", "breeze"]
+        cfg = _asr_cfg("breeze", asr_breeze_url="http://asr:8801", whisper_api_key="test-only")
+        assert ingestion_audio._resolve_chain(cfg, "openai")[:2] == ["openai", "breeze"]
 
 
 class TestAudioConversion:
-    """瀏覽器錄的是 webm/opus，SenseVoice 對它直接回 500。"""
+    """瀏覽器錄的是 webm/opus，上傳前統一轉成 WAV。"""
 
     def test_native_formats_skip_ffmpeg(self, tmp_path):
         """已是引擎吃得下的格式就不白跑一次轉檔。"""
@@ -483,13 +415,13 @@ class TestPreferredProvider:
         cfg = _asr_cfg(
             "breeze",
             asr_breeze_url="http://b:8801",
-            asr_sensevoice_url="http://s:50002",
+            whisper_api_key="test-only",
         )
         with patch.object(ingestion_audio, "get_tts_config", return_value=cfg):
-            chain = ingestion_audio._resolve_chain(cfg, "sensevoice")
+            chain = ingestion_audio._resolve_chain(cfg, "openai")
 
-        assert chain[0] == "sensevoice"
-        # 選了 sensevoice 不代表放棄 fallback：它掛了還是要有下一家。
+        assert chain[0] == "openai"
+        # 選了 openai 不代表放棄 fallback：它掛了還是要有下一家。
         assert "breeze" in chain
 
     @pytest.mark.asyncio
@@ -507,7 +439,7 @@ class TestPreferredProvider:
         """選了一個沒設 URL 的引擎，不該白等一次連線逾時。"""
         cfg = _asr_cfg("breeze", asr_breeze_url="http://b:8801")
         with patch.object(ingestion_audio, "get_tts_config", return_value=cfg):
-            chain = ingestion_audio._resolve_chain(cfg, "sensevoice")
+            chain = ingestion_audio._resolve_chain(cfg, "openai")
 
         assert chain == ["breeze"]
 
@@ -529,24 +461,24 @@ class TestProjectEngineOrder:
         cfg = _asr_cfg(
             "breeze",
             asr_breeze_url="http://asr:8801",
-            asr_sensevoice_url="http://asr:50002",
+            whisper_api_key="test-only",
             asr_r2t2_url="http://asr:8040",
         )
-        assert ingestion_audio._resolve_chain(cfg, order=("sensevoice", "r2t2")) == [
-            "sensevoice", "r2t2",
+        assert ingestion_audio._resolve_chain(cfg, order=("openai", "r2t2")) == [
+            "openai", "r2t2",
         ]
 
     def test_the_callers_choice_still_leads(self):
         cfg = _asr_cfg(
             "breeze",
             asr_breeze_url="http://asr:8801",
-            asr_sensevoice_url="http://asr:50002",
+            whisper_api_key="test-only",
             asr_r2t2_url="http://asr:8040",
         )
-        assert ingestion_audio._resolve_chain(cfg, "r2t2", order=("sensevoice", "breeze")) == [
-            "r2t2", "sensevoice", "breeze",
+        assert ingestion_audio._resolve_chain(cfg, "r2t2", order=("openai", "breeze")) == [
+            "r2t2", "openai", "breeze",
         ]
 
     def test_unconfigured_engines_in_the_order_are_skipped(self):
         cfg = _asr_cfg("breeze", asr_breeze_url="http://asr:8801")
-        assert ingestion_audio._resolve_chain(cfg, order=("sensevoice", "breeze")) == ["breeze"]
+        assert ingestion_audio._resolve_chain(cfg, order=("openai", "breeze")) == ["breeze"]

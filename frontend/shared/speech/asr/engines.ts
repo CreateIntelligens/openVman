@@ -14,7 +14,7 @@ export function isStreamAsrEngine(provider: string): boolean {
  * 在伺服器上跑、音檔要上傳的引擎（跟後端 SERVER_ASR_PROVIDERS 同一組）。沒選過
  * 引擎的人用部署設定的 ASR_PROVIDER，後台已經沒有「全站預設」可以改。
  */
-export const SERVER_ASR_ENGINES = ["breeze", "r2t2", "r2t2-dev", "sensevoice", "openai", "gemini-live-batch"] as const;
+export const SERVER_ASR_ENGINES = ["breeze", "r2t2", "r2t2-dev", "openai", "gemini-live-batch"] as const;
 
 /** ASR 引擎的顯示名稱與說明。後台「語音」頁、前端設定與聊天室的引擎選單共用。 */
 export const ASR_ENGINE_NOTES: Record<string, { label: string; note: string }> = {
@@ -29,10 +29,6 @@ export const ASR_ENGINE_NOTES: Record<string, { label: string; note: string }> =
   "r2t2-dev": {
     label: "Confucius4-R2T2 dev",
     note: ".37。只有選它才用，不當其他引擎的備援。",
-  },
-  sensevoice: {
-    label: "SenseVoice-Small",
-    note: "以臺語漢字輸出臺語語音，要保留臺語用字才選它。",
   },
   openai: {
     label: "OpenAI Whisper",

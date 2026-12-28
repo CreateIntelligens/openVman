@@ -649,7 +649,7 @@ def test_admin_scope_keeps_asr_engines(client, runtime):
     # 受限管理員因此一個 ASR 引擎都指派不出去。
     root = _root(runtime)
     admin = _create_admin(runtime, root.id)
-    for engine in ("breeze", "sensevoice"):
+    for engine in ("breeze", "r2t2"):
         runtime.resources.upsert_system_resource(
             resource_type=ResourceType.ASR_ENGINE,
             resource_id=engine,
@@ -669,4 +669,4 @@ def test_admin_scope_keeps_asr_engines(client, runtime):
     assert read_back.json()["resources"]["asr_engines"] == ["breeze"]
     scope = runtime.admin_scopes.get(admin.id)
     assert scope.allows(ResourceType.ASR_ENGINE, "breeze")
-    assert not scope.allows(ResourceType.ASR_ENGINE, "sensevoice")
+    assert not scope.allows(ResourceType.ASR_ENGINE, "r2t2")

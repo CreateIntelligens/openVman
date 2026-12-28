@@ -276,7 +276,7 @@ async def test_no_project_uses_the_deployment_credential(monkeypatch, no_ffmpeg)
 def _cfg(**overrides):
     fields = {
         "asr_provider": "breeze", "asr_breeze_url": "http://breeze", "asr_r2t2_url": "",
-        "asr_r2t2_dev_url": "", "asr_sensevoice_url": "", "whisper_api_key": "",
+        "asr_r2t2_dev_url": "", "whisper_api_key": "",
         "asr_node_base_seconds": 8.0, "asr_node_per_audio_second": 0.5,
     }
     fields.update(overrides)
@@ -308,8 +308,8 @@ def test_not_in_default_chain(monkeypatch):
 
 
 def test_not_a_fallback_for_another_preference(monkeypatch):
-    cfg = _use(monkeypatch, cfg=_cfg(asr_sensevoice_url="http://sv"))
-    assert ENGINE not in ingestion_audio._resolve_chain(cfg, "sensevoice")
+    cfg = _use(monkeypatch, cfg=_cfg(asr_r2t2_url="http://r2t2"))
+    assert ENGINE not in ingestion_audio._resolve_chain(cfg, "r2t2")
 
 
 def test_project_order_alone_does_not_pull_it_in(monkeypatch):

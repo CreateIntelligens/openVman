@@ -41,8 +41,7 @@ def setup(monkeypatch):
     monkeypatch.setenv("ASR_PROVIDER", "breeze")
     monkeypatch.setenv("ASR_BREEZE_URL", "http://breeze.test")
     monkeypatch.setenv("WHISPER_API_KEY", "test-only")
-    monkeypatch.setenv("ASR_SENSEVOICE_URL", "http://sensevoice.test")
-    monkeypatch.setenv("ASR_R2T2_URL", "")
+    monkeypatch.setenv("ASR_R2T2_URL", "http://r2t2.test")
     monkeypatch.setenv("ASR_R2T2_DEV_URL", "")
     runtime = get_auth_runtime()
     root = runtime.users.create_root(username="ai360", password_hash="unused")
@@ -51,7 +50,7 @@ def setup(monkeypatch):
             resource_type=resource_type, resource_id=resource_id,
             metadata={"provider": "indextts"},
         )
-    for engine in ("breeze", "openai", "gemini-live", "r2t2"):
+    for engine in ("breeze", "openai", "gemini-live", "r2t2-dev"):
         runtime.resources.upsert_system_resource(
             resource_type=ResourceType.ASR_ENGINE, resource_id=engine,
         )
@@ -60,7 +59,7 @@ def setup(monkeypatch):
         created_by=root.id,
         grants=_BASE_GRANTS + [
             (ResourceType.ASR_ENGINE, engine)
-            for engine in ("breeze", "openai", "gemini-live", "r2t2")
+            for engine in ("breeze", "openai", "gemini-live", "r2t2-dev")
         ],
         defaults=_DEFAULTS,
     )
@@ -97,7 +96,7 @@ def setup(monkeypatch):
 
     monkeypatch.setattr(ingestion_audio, "_TRANSCRIBERS", {
         engine: adapter(engine)
-        for engine in ("breeze", "openai", "sensevoice", "r2t2")
+        for engine in ("breeze", "openai", "r2t2", "r2t2-dev")
     })
     return app, runtime, root, owner, keys, attempts
 
@@ -154,8 +153,8 @@ def test_concurrent_keys_keep_their_engine_and_account_preference(setup, monkeyp
 
 
 @pytest.mark.parametrize(("provider", "code"), [
-    ("sensevoice", 403), ("browser", 422), ("gemini-live", 422),
-    ("unknown", 422), ("r2t2", 503),
+    ("r2t2", 403), ("browser", 422), ("gemini-live", 422),
+    ("unknown", 422), ("r2t2-dev", 503),
 ])
 def test_rejects_ungranted_wrong_mode_or_unconfigured_before_inference(
     setup, provider, code,
@@ -226,7 +225,7 @@ def test_legacy_fallback_does_not_try_ungranted_engine(setup, monkeypatch):
         response = _upload(client, keys[0][1])
     assert response.status_code == 200
     assert response.json()["provider"] == ""
-    assert "sensevoice" not in attempts
+    assert attempts == ["failed", "failed"]
 
 
 def test_explicit_provider_is_not_overridden_by_taiwanese_route(setup, monkeypatch):
