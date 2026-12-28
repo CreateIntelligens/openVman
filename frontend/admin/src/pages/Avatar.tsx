@@ -439,7 +439,12 @@ export default function Avatar() {
         aria-labelledby={`avatar-${activeTab}-tab`}
         className="page-body flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto [overflow-wrap:anywhere]"
       >
-      {status && <StatusAlert type={status.type} message={status.message} />}
+      {/* 按鈕在下方的人物卡片上；訊息跟著捲就看不到，會以為按了沒反應。 */}
+      {status && (
+        <div className="sticky top-0 z-20 shrink-0 rounded-xl bg-surface dark:bg-background-dark">
+          <StatusAlert type={status.type} message={status.message} onDismiss={() => setStatus(null)} />
+        </div>
+      )}
 
       {activeTab === "characters" && canManage && (
         <CharacterJobsPanel projects={projects} onCharacterCreated={load} version={jobsVersion} />
