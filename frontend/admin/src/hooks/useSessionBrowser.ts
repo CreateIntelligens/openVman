@@ -157,19 +157,20 @@ export function useSessionBrowser() {
     }
   }, [dateRangeError, draft, filtersDirty, loadSessions]);
 
-  /** 清除篩選：欄位與查詢一起回到預設，立刻生效；排序不算篩選條件，維持不動。 */
+  /** 清除篩選：欄位、排序與查詢一起回到預設（排序回「最近更新」），立刻生效（VH-478）。 */
   const resetFilters = useCallback(() => {
     setSearchQuery("");
     setDateFrom("");
     setDateTo("");
     setLanguage("");
     setSelectedPersonaId(ALL_PERSONAS);
-    setApplied((current) => ({ ...DEFAULT_FILTERS, sortKey: current.sortKey }));
+    setSortKey(DEFAULT_FILTERS.sortKey);
+    setApplied(DEFAULT_FILTERS);
   }, []);
 
   const hasFilter = (filters: AppliedSessionFilters) => Boolean(
     filters.search || filters.dateFrom || filters.dateTo || filters.language
-      || filters.personaId !== ALL_PERSONAS,
+      || filters.personaId !== ALL_PERSONAS || filters.sortKey !== DEFAULT_FILTERS.sortKey,
   );
   // 列表是照已套用的條件查的；「清除篩選」只要畫面或查詢任一邊有條件就該出現。
   const hasActiveFilters = hasFilter(applied);

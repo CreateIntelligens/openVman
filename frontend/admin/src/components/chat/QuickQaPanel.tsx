@@ -60,7 +60,10 @@ export default function QuickQaPanel({ open, onClose, onSelectQuestion, toggleRe
     const anchor = panel.parentElement;
     if (!anchor) return;
     const update = () => {
-      setSpaceAbove(Math.max(PANEL_MIN_HEIGHT, anchor.getBoundingClientRect().top - PANEL_GAP));
+      // 頁首固定在最上面，面板不能長到它底下（VH-479：最大字級時標題列與 × 被頁首蓋掉一半）。
+      const topBar = document.querySelector("[data-app-topbar]");
+      const ceiling = topBar ? Math.max(0, topBar.getBoundingClientRect().bottom) : 0;
+      setSpaceAbove(Math.max(PANEL_MIN_HEIGHT, anchor.getBoundingClientRect().top - ceiling - PANEL_GAP));
     };
     update();
     window.addEventListener("resize", update);

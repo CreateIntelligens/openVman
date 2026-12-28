@@ -94,4 +94,19 @@ describe("QuickQaPanel", () => {
     expect(screen.getByRole("dialog").style.maxHeight).toBe("min(60vh, 28rem, 200px)");
     anchor.remove();
   });
+
+  it("stays below the page's top bar (VH-479)", () => {
+    const topBar = document.createElement("header");
+    topBar.setAttribute("data-app-topbar", "");
+    topBar.getBoundingClientRect = () => ({ bottom: 84 } as DOMRect);
+    document.body.appendChild(topBar);
+    const anchor = document.createElement("div");
+    document.body.appendChild(anchor);
+    anchor.getBoundingClientRect = () => ({ top: 400 } as DOMRect);
+    render(<QuickQaPanel open onClose={vi.fn()} onSelectQuestion={vi.fn()} />, { container: anchor });
+
+    expect(screen.getByRole("dialog").style.maxHeight).toBe("min(60vh, 28rem, 300px)");
+    anchor.remove();
+    topBar.remove();
+  });
 });
