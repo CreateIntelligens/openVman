@@ -74,6 +74,37 @@ describe("TopBar font size (VH-447)", () => {
   });
 });
 
+describe("TopBar at large font sizes (VH-479)", () => {
+  function withHeaderWidth(px: number, rootPx: number, run: () => void) {
+    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(px);
+    document.documentElement.style.fontSize = `${rootPx}px`;
+    try {
+      run();
+    } finally {
+      width.mockRestore();
+      document.documentElement.style.fontSize = "";
+    }
+  }
+
+  it("keeps the labels while the bar has room for them", () => {
+    withHeaderWidth(960, 16, () => {
+      renderTopBar();
+      expect(screen.getByRole("button", { name: "管理帳號 API 金鑰" }).textContent).toBe("API 金鑰");
+      expect(screen.getByText("王小明").className).not.toContain("hidden");
+    });
+  });
+
+  it("folds the labels into icons when the enlarged text no longer fits", () => {
+    withHeaderWidth(840, 24, () => {
+      renderTopBar({ fontLevel: 4 });
+      const apiKeys = screen.getByRole("button", { name: "管理帳號 API 金鑰" });
+      expect(apiKeys.textContent).toBe("key");
+      expect(screen.getByText("王小明").className).toContain("hidden");
+      expect(screen.getByRole("button", { name: "登出" })).toBeTruthy();
+    });
+  });
+});
+
 describe("TopBar", () => {
   it("puts the project switcher first and the account controls on the right", () => {
     renderTopBar();

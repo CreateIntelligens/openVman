@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import QuickQaPanel from "./QuickQaPanel";
+import QuickQaPanel, { placePanel } from "./QuickQaPanel";
 
 const fetchTree = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 
@@ -93,5 +93,27 @@ describe("QuickQaPanel", () => {
 
     expect(screen.getByRole("dialog").style.maxHeight).toBe("min(60vh, 28rem, 200px)");
     anchor.remove();
+  });
+
+  it("stays below the page's top bar (VH-479)", () => {
+    const topBar = document.createElement("header");
+    topBar.setAttribute("data-app-topbar", "");
+    topBar.getBoundingClientRect = () => ({ bottom: 84 } as DOMRect);
+    document.body.appendChild(topBar);
+    const anchor = document.createElement("div");
+    document.body.appendChild(anchor);
+    anchor.getBoundingClientRect = () => ({ top: 400 } as DOMRect);
+    render(<QuickQaPanel open onClose={vi.fn()} onSelectQuestion={vi.fn()} />, { container: anchor });
+
+    expect(screen.getByRole("dialog").style.maxHeight).toBe("min(60vh, 28rem, 300px)");
+    anchor.remove();
+    topBar.remove();
+  });
+
+  it("caps at the real space and moves below the top bar when even that is too short (VH-479)", () => {
+    expect(placePanel({ top: 300, left: 0, width: 500 } as DOMRect, 84, 600)).toEqual({ kind: "above", maxHeight: 200 });
+    expect(placePanel({ top: 200, left: 40, width: 500 } as DOMRect, 84, 560)).toEqual({
+      kind: "overlay", top: 92, left: 40, width: 500, maxHeight: 460,
+    });
   });
 });
