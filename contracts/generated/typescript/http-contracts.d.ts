@@ -153,10 +153,12 @@ export type TrialCreateRequest = {
   "email": string;
   "phone": string;
   "client_ip": string;
+  "name"?: string;
 };
 
 export type TrialCreateResponse = {
   "trial_id": string;
+  "contact_code": string;
   "resumed": boolean;
   "embed_key": string;
   "character_id": string;
@@ -179,6 +181,21 @@ export type TrialCreateResponse = {
 export type TrialError = {
   "code": string;
   "detail": string;
+  [key: string]: unknown;
+};
+
+export type TrialContactRequest = {
+  "code": string;
+};
+
+export type TrialContactResponse = {
+  "contact": {
+    "name": string;
+    "phone": string;
+    "email": string;
+    "company": string;
+    [key: string]: unknown;
+  } | null;
   [key: string]: unknown;
 };
 

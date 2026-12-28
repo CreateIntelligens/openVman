@@ -16,10 +16,17 @@ from app.auth._repository_base import _as_utc
 from app.auth.database import AuthDatabase
 from app.auth.embed_keys_repository import TAIPEI_TZ, taipei_day
 
+from .contact import SealedContact
 from .errors import TrialError
 
 # 建立流程本身限時 60 秒；過這麼久還在 creating 就是途中當掉，聯絡方式要放出來。
 CREATING_TIMEOUT = timedelta(minutes=3)
+# 聯絡資料能不能讀，看的是試用本身還能不能用，不只看到期時間。
+_USABLE_TRIAL = """
+    SELECT 1 FROM trial_sessions AS trial JOIN embed_keys AS key ON key.key_id = trial.key_id
+    WHERE trial.id = contact.trial_id AND trial.expires_at > :now AND key.disabled = 0
+      AND trial.state IN ('default', 'processing', 'ready', 'failed')
+"""
 # 處理中的工作每隔幾秒續約；停這麼久代表那個 process 已經不在，名額要退還。
 UPLOAD_LEASE = timedelta(seconds=60)
 
@@ -71,6 +78,10 @@ def _get(connection: sqlite3.Connection, trial_id: str) -> TrialSession:
     return _from_row(row)
 
 
+def _drop_contact(connection: sqlite3.Connection, trial_id: str) -> None:
+    connection.execute("DELETE FROM trial_contacts WHERE trial_id = ?", (trial_id,))
+
+
 def _release(connection: sqlite3.Connection, trial_id: str) -> None:
     connection.execute(
         """
@@ -79,6 +90,7 @@ def _release(connection: sqlite3.Connection, trial_id: str) -> None:
         """,
         (trial_id,),
     )
+    _drop_contact(connection, trial_id)
 
 
 def _fail_dead_uploads(connection: sqlite3.Connection, now: datetime) -> None:
@@ -202,6 +214,49 @@ class TrialRepository:
                 )
             else:
                 _release(connection, trial_id)
+
+    # ── 聯絡資料 ──────────────────────────────────────────
+
+    def save_contact(self, trial_id: str, sealed: SealedContact) -> bool:
+        """Keep one sealed contact per trial; the code given out before stops working."""
+        with self.database.transaction(write=True) as connection:
+            return connection.execute(
+                """
+                INSERT INTO trial_contacts(trial_id, code_hash, nonce, ciphertext, expires_at)
+                SELECT id, ?, ?, ?, expires_at FROM trial_sessions
+                WHERE id = ? AND state IN ('default', 'processing', 'ready', 'failed')
+                ON CONFLICT(trial_id) DO UPDATE SET
+                    code_hash = excluded.code_hash, nonce = excluded.nonce,
+                    ciphertext = excluded.ciphertext, expires_at = excluded.expires_at
+                """,
+                (sealed.code_hash, sealed.nonce, sealed.ciphertext, trial_id),
+            ).rowcount == 1
+
+    def find_contact(self, code_hash: str, now: datetime) -> tuple[str, SealedContact] | None:
+        with self.database.transaction() as connection:
+            row = connection.execute(
+                "SELECT * FROM trial_contacts AS contact WHERE code_hash = :code_hash "
+                f"AND expires_at > :now AND EXISTS ({_USABLE_TRIAL})",
+                {"code_hash": code_hash, "now": _iso(now)},
+            ).fetchone()
+        if row is None:
+            return None
+        return row["trial_id"], SealedContact(row["code_hash"], row["nonce"], row["ciphertext"])
+
+    def purge_contacts(self, now: datetime) -> int:
+        """Delete every contact that can no longer be read."""
+        gone = f"expires_at <= :now OR NOT EXISTS ({_USABLE_TRIAL})"
+        params = {"now": _iso(now)}
+        with self.database.transaction() as connection:
+            # 平常沒有東西要刪：每個 process 定時都來看，不必每次佔寫入鎖。
+            if connection.execute(
+                f"SELECT 1 FROM trial_contacts AS contact WHERE {gone} LIMIT 1", params,
+            ).fetchone() is None:
+                return 0
+        with self.database.transaction(write=True) as connection:
+            return connection.execute(
+                f"DELETE FROM trial_contacts AS contact WHERE {gone}", params,
+            ).rowcount
 
     # ── 查詢 ──────────────────────────────────────────────
 
@@ -365,6 +420,7 @@ class TrialRepository:
             ).rowcount
             if not stopped:
                 return None
+            _drop_contact(connection, trial_id)
             connection.execute(
                 "UPDATE embed_keys SET disabled = 1 WHERE key_id = "
                 "(SELECT key_id FROM trial_sessions WHERE id = ?)",
@@ -401,6 +457,7 @@ class TrialRepository:
                 """,
                 (_iso(now), trial_id),
             )
+            _drop_contact(connection, trial_id)
         return True
 
 

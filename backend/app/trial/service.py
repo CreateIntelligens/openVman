@@ -6,11 +6,12 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import httpx
+from cryptography.exceptions import InvalidTag
 
 from app.auth.attempt_limiter import FailedAttemptLimiter, RedisAttemptLimiter
 from app.auth.client_ip import rate_limit_ip
@@ -21,7 +22,8 @@ from app.config import TTSRouterConfig
 from app.project_ids import canonical_project_id
 from app.utils.log_safe import log_safe
 
-from . import brain
+from . import brain, contact as contacts
+from .contact import Contact
 from .documents import convert
 from .errors import TrialError
 from .identity import (
@@ -29,6 +31,7 @@ from .identity import (
     contact_hash,
     normalize_company,
     normalize_email,
+    normalize_name,
     normalize_phone,
 )
 from .repository import UPLOAD_LEASE, TrialSession
@@ -42,12 +45,14 @@ _DUPLICATE_WAIT_SECONDS = 20
 _INDEX_QUEUE_SECONDS = 20 * 60
 _INDEX_POLL_SECONDS = 1.0
 _SHUTDOWN_CREATE_SECONDS = 5
+_PURGE_CONTACTS_SECONDS = 5 * 60
 
 
 @dataclass(frozen=True, slots=True)
 class CreatedTrial:
     trial: TrialSession
     resumed: bool
+    contact_code: str = field(repr=False)
 
 
 def now_utc() -> datetime:
@@ -84,7 +89,7 @@ def is_open(runtime: AuthRuntime) -> bool:
     )
 
 
-def _take(limiter: FailedAttemptLimiter | RedisAttemptLimiter, key: str) -> None:
+def take(limiter: FailedAttemptLimiter | RedisAttemptLimiter, key: str) -> None:
     wait = limiter.acquire(key)
     if isinstance(wait, int):
         raise TrialError("RATE_LIMITED", retry_after=wait)
@@ -96,11 +101,11 @@ _creating: set[asyncio.Task[CreatedTrial]] = set()
 
 
 async def create_trial(
-    runtime: AuthRuntime, *, company: str, email: str, phone: str, client_ip: str,
+    runtime: AuthRuntime, *, company: str, email: str, phone: str, client_ip: str, name: str = "",
 ) -> CreatedTrial:
     """Create or resume; a caller that hangs up does not leave a half-made trial behind."""
     task = asyncio.create_task(_create(
-        runtime, company=company, email=email, phone=phone, client_ip=client_ip,
+        runtime, company=company, email=email, phone=phone, client_ip=client_ip, name=name,
     ))
     _creating.add(task)
     task.add_done_callback(_creating.discard)
@@ -108,7 +113,7 @@ async def create_trial(
 
 
 async def _create(
-    runtime: AuthRuntime, *, company: str, email: str, phone: str, client_ip: str,
+    runtime: AuthRuntime, *, company: str, email: str, phone: str, client_ip: str, name: str,
 ) -> CreatedTrial:
     cfg = runtime.config
     secret = cfg.trial_contact_hash_secret
@@ -119,11 +124,15 @@ async def _create(
         "email_hash": contact_hash(secret, "email", normalize_email(email)),
         "phone_hash": contact_hash(secret, "phone", normalize_phone(phone)),
     }
+    # 存這次填的，不存上一次的：同一人回來時可能改了姓名或寫法。
+    typed = Contact(
+        name=normalize_name(name), phone=phone.strip(), email=email.strip(), company=company,
+    )
     source = rate_limit_ip(client_ip.strip())
     if source == "unknown":
         raise TrialError("INVALID_INPUT", "client_ip 格式不正確。")
-    await asyncio.to_thread(_take, runtime.trial_requests_by_ip, source)
-    await asyncio.to_thread(_take, runtime.trial_requests_by_email, contact["email_hash"])
+    await asyncio.to_thread(take, runtime.trial_requests_by_ip, source)
+    await asyncio.to_thread(take, runtime.trial_requests_by_email, contact["email_hash"])
 
     deadline = asyncio.get_running_loop().time() + _DUPLICATE_WAIT_SECONDS
     while True:
@@ -135,12 +144,24 @@ async def _create(
             daily_limit=cfg.trial_daily_limit,
         )
         if reservation.outcome == "resume":
-            return CreatedTrial(reservation.trial, resumed=True)
+            return await _with_code(runtime, reservation.trial, typed, resumed=True)
         if reservation.outcome == "new":
-            return CreatedTrial(await _build(runtime, reservation.trial), resumed=False)
+            built = await _build(runtime, reservation.trial)
+            return await _with_code(runtime, built, typed, resumed=False)
         if asyncio.get_running_loop().time() >= deadline:
             raise TrialError("RATE_LIMITED", "試用正在建立，請稍候幾秒再試。", retry_after=5)
         await asyncio.sleep(0.5)
+
+
+async def _with_code(
+    runtime: AuthRuntime, trial: TrialSession, typed: Contact, *, resumed: bool,
+) -> CreatedTrial:
+    code = contacts.new_code()
+    sealed = contacts.seal(code, trial.id, typed)
+    if not await asyncio.to_thread(runtime.trials.save_contact, trial.id, sealed):
+        # 剛好在這一刻被後台刪掉。
+        raise TrialError("TRIAL_EXPIRED")
+    return CreatedTrial(trial, resumed, code)
 
 
 async def _build(runtime: AuthRuntime, trial: TrialSession) -> TrialSession:
@@ -230,6 +251,36 @@ async def _undo(
 async def _remove_project(runtime: AuthRuntime, project_id: str) -> None:
     await brain.delete_project(project_id)
     await asyncio.to_thread(runtime.resources.unregister, ResourceType.PROJECT, project_id)
+
+
+# ── 聯絡資料 ──────────────────────────────────────────────
+
+def read_contact(runtime: AuthRuntime, code: str) -> Contact | None:
+    """The contact behind a code, as often as asked until the trial ends."""
+    code_hash = contacts.lookup_hash(code)
+    found = runtime.trials.find_contact(code_hash, now_utc()) if code_hash else None
+    if found is None:
+        return None
+    trial_id, sealed = found
+    try:
+        return contacts.unseal(code, trial_id, sealed)
+    except InvalidTag:
+        logger.error("trial_contact_unreadable trial_id=%s", trial_id)
+        return None
+
+
+async def purge_contacts_loop(
+    runtime: AuthRuntime, interval: float = _PURGE_CONTACTS_SECONDS,
+) -> None:
+    """Delete contacts soon after their trial ends, starting with what ended while we were down."""
+    while True:
+        try:
+            removed = await asyncio.to_thread(runtime.trials.purge_contacts, now_utc())
+            if removed:
+                logger.info("trial_contacts_purged count=%d", removed)
+        except Exception:  # noqa: BLE001 - 這次沒刪成，下一輪再刪；迴圈停掉個資就會一直留著
+            logger.exception("trial_contacts_purge_failed")
+        await asyncio.sleep(interval)
 
 
 # ── 上傳 ──────────────────────────────────────────────────

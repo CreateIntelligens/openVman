@@ -4,6 +4,7 @@
 
 ### Added
 
+- **[2026-12-28]** **官網試用可以用代碼取回訪客的聯絡資料**：建立試用時多收選填的姓名 `name`，回應多一個 `contact_code`；官網伺服器之後用它向 `POST /api/v1/trials/contact` 換回姓名、電話、Email 與公司，見[官網虛擬人試用](docs/guides/website-trial.md)。資料加密保存，資料庫裡沒有代碼也沒有金鑰，試用到期或刪除時一併刪掉。官網要等這一版上線後才能開始送 `name`。
 - **[2026-12-28]** **後台可以用一張照片替人物產生 gnm 資料（產製服務預設不啟動）**：人物卡片多了[「產生 gnm」](docs/guides/avatar-character-assets.md)，選一張正面照片就排進佇列，約 7 分鐘；進度、失敗原因與重跑在「轉檔工作」。只產生資料，不切換引擎，也不影響原版的轉檔。主機要先啟動 [`gnm-pipeline`](gnm-pipeline/README.md) 服務（compose 的 `gnm` profile），沒啟動時會直接說明。
 - **[2026-12-28]** **從一張照片產生 gnm 人物檔的程式**：[`gnm-pipeline`](gnm-pipeline/README.md) 讀一張正面照片，約 7 分鐘做出 `gnm_face.vman.gz`，不用 GPU。側臉幅度、借誰的牙齒、合成圖的描邊都自動判斷，照片不適合時說明原因。
 

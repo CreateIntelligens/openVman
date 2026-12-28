@@ -11,6 +11,8 @@ from .errors import TrialError
 
 _EMAIL = re.compile(r"[^\s@<>\"',;:()\[\]\\]{1,64}@[a-z0-9.-]{1,190}\.[a-z0-9-]{2,63}")
 _COMPANY_MAX_CHARS = 60
+NAME_MAX_CHARS = 100
+_CONTROL = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 
 
 def _fold(value: str) -> str:
@@ -46,12 +48,20 @@ def normalize_phone(value: str) -> str:
 
 
 def normalize_company(value: str) -> str:
-    if any(unicodedata.category(char) in {"Cc", "Cf", "Cs", "Co", "Zl", "Zp"} for char in value.strip()):
+    if any(unicodedata.category(char) in _CONTROL | {"Co"} for char in value.strip()):
         raise TrialError("INVALID_INPUT", "公司名稱含有不支援的字元。")
     company = re.sub(r"\s+", " ", value).strip()
     if not company or len(company) > _COMPANY_MAX_CHARS or not re.search(r"\w", company):
         raise TrialError("INVALID_INPUT", f"公司名稱請填 1 到 {_COMPANY_MAX_CHARS} 個字。")
     return company
+
+
+def normalize_name(value: str) -> str:
+    """Optional, so an empty name is fine; private-use characters stay (rare surnames use them)."""
+    name = value.strip()
+    if len(name) > NAME_MAX_CHARS or any(unicodedata.category(char) in _CONTROL for char in name):
+        raise TrialError("INVALID_INPUT", "姓名太長或含有不支援的字元。")
+    return name
 
 
 def contact_hash(secret: str, kind: str, value: str) -> str:
