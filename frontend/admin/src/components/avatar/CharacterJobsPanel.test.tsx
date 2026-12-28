@@ -168,7 +168,7 @@ describe("CharacterJobsPanel", () => {
   });
 
   it("tells gnm jobs apart, says what they wait for and runs a failed one again", async () => {
-    vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue({ jobs: [
+    vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue({ gnm_available: true, jobs: [
       job({ job_id: "a", kind: "gnm", char_id: "one", stage: "waiting_memory" }),
       job({ job_id: "b", kind: "gnm", char_id: "two", state: "failed", error: "照片裡找不到臉" }),
       job({ job_id: "c", char_id: "three", state: "failed", error: "轉檔失敗" }),
@@ -184,6 +184,40 @@ describe("CharacterJobsPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "重跑工作 two" }));
     await waitFor(() => expect(screen.queryByText("照片裡找不到臉")).toBeNull());
     expect(retry).toHaveBeenCalledWith("b");
+  });
+
+  it("notices the gnm service coming and going, and offers no retry while it is away", async () => {
+    vi.useFakeTimers();
+    const jobs = [job({ job_id: "b", kind: "gnm", char_id: "two", state: "failed", error: "照片裡找不到臉" })];
+    const list = vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue({ jobs, gnm_available: false });
+    const onGnmAvailable = vi.fn();
+    render(<CharacterJobsPanel onCharacterCreated={() => {}} onGnmAvailable={onGnmAvailable} />);
+    await vi.waitFor(() => expect(screen.getByText("照片裡找不到臉")).toBeTruthy());
+    expect(onGnmAvailable).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByRole("button", { name: "重跑工作 two" })).toBeNull();
+
+    list.mockResolvedValue({ jobs, gnm_available: true });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "重跑工作 two" })).toBeTruthy());
+    expect(onGnmAvailable).toHaveBeenLastCalledWith(true);
+
+    list.mockResolvedValue({ jobs, gnm_available: false });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "重跑工作 two" })).toBeNull());
+    expect(screen.getByText("照片裡找不到臉")).toBeTruthy();
+  });
+
+  it("does not ask while nobody looks at the page", async () => {
+    vi.useFakeTimers();
+    const list = vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue({ jobs: [] });
+    const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    render(<CharacterJobsPanel onCharacterCreated={() => {}} />);
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(list).toHaveBeenCalledTimes(1);
+    seen.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 
   it("reads the list again when a job was sent from elsewhere", async () => {

@@ -281,6 +281,12 @@ async def _fail_if_never_queued(redis: Any, record: dict[str, Any]) -> dict[str,
     return failed
 
 
+async def gnm_available() -> bool:
+    """Whether the gnm service runs now; it is optional, and the admin offers nothing that nobody would do."""
+    redis = await get_redis()
+    return redis is not None and await redis.get(GNM_HEALTH_KEY) is not None
+
+
 async def _gnm_queue() -> tuple[Any, Any]:
     redis = await get_redis()
     pool = await get_arq_pool()

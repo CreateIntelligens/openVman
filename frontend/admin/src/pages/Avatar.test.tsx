@@ -189,6 +189,7 @@ describe("Avatar page", () => {
         { char_id: "010", label: "角色十", has_video: true, has_data: true, size_bytes: 1024, updated_at: "2026-06-08T00:00:00Z" },
       ],
     });
+    vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue({ jobs: [], gnm_available: true });
     vi.spyOn(api, "submitAvatarGnmJob").mockRejectedValue(new Error("gnm 產製服務沒有啟動"));
 
     render(<Avatar />);
@@ -201,6 +202,27 @@ describe("Avatar page", () => {
     expect(alert.parentElement?.className).toContain("sticky");
     fireEvent.click(screen.getByRole("button", { name: "關閉提示" }));
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    [{ jobs: [], gnm_available: true }, true],
+    [{ jobs: [], gnm_available: false }, false],
+    [{ jobs: [] }, false],
+  ])("offers to make gnm data only while the service runs (%o)", async (answer, offered) => {
+    vi.spyOn(api, "fetchAvatarCharacters").mockResolvedValue({
+      characters: [
+        { char_id: "010", label: "角色十", has_video: true, has_data: true, size_bytes: 1024, updated_at: "2026-06-08T00:00:00Z" },
+      ],
+    });
+    const list = vi.spyOn(api, "fetchAvatarCharacterJobs").mockResolvedValue(answer);
+    render(<Avatar />);
+    await screen.findByRole("button", { name: "試用 010" });
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    if (offered) expect(await screen.findByRole("button", { name: "產生 gnm 010" })).toBeTruthy();
+    else {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole("button", { name: "產生 gnm 010" })).toBeNull();
+    }
   });
 
   it("hands the tried character and its owner project to the avatar app", async () => {
