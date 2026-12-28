@@ -48,7 +48,7 @@ gnm 還沒在真手機與展示機測過，測過之前不要替正式的人物�
 
 - API：`PUT /api/v1/avatar/{char_id}/mouth-engine`，body `{"engine": "original" | "v2" | "gnm"}`；權限與改名相同。沒有或驗證不過該引擎的資料時回 409；gnm 還要求人物有原版的影片與資料檔，因為畫不出來時要退回原版。v2 以前叫 `experimental`：舊名稱仍可送出，回應一律是 `v2`。狀態欄位 `has_render_data`、`has_gnm_data`、`mouth_engine` 由新端點 `GET /api/v1/avatar/mouth-engines`（可帶 `project_id`，可見範圍與人物清單相同）提供；`GET /api/v1/avatar` 與其他既有端點的回應不變。
 - 上傳 gnm 資料：`PUT /api/v1/avatar/{char_id}/gnm-data`，multipart 欄位 `data`，權限與改名相同。壓縮檔上限 8 MB、解壓後 32 MB，超過回 413 或 415；內容不符回 415，原本的檔案留著。只存檔，不切換引擎。
-- 從照片產生 gnm 資料：後台人物卡片按「產生 gnm」選一張照片，或 `POST /api/v1/avatar/{char_id}/gnm-jobs`，multipart 欄位 `photo`（PNG、JPEG、WebP，上限同圖片來源），權限與改名相同。約 7 分鐘，進度和其他轉檔工作一起列在 `GET /api/v1/avatar/jobs`，紀錄多一個 `kind: "gnm"`。照片要正面、閉嘴、只有一個人、四周看得到背景。做完只存檔，不切換引擎；失敗不影響原版。同一個人物一次只能有一件（409）；產製服務沒有啟動時回 503，做法見 [`gnm-pipeline`](../../gnm-pipeline/README.md)。
+- 從照片產生 gnm 資料：後台人物卡片按「產生 gnm」選一張照片，或 `POST /api/v1/avatar/{char_id}/gnm-jobs`，multipart 欄位 `photo`（PNG、JPEG、WebP，上限同圖片來源），權限與改名相同。約 7 分鐘，剛裝好的主機頭幾張約 12 分鐘，進度和其他轉檔工作一起列在 `GET /api/v1/avatar/jobs`，紀錄多一個 `kind: "gnm"`。照片要正面、閉嘴、只有一個人、四周看得到背景。做完只存檔，不切換引擎；失敗不影響原版。同一個人物一次只能有一件（409）；產製服務沒有啟動時回 503，做法見 [`gnm-pipeline`](../../gnm-pipeline/README.md)。
 - 「產生 gnm」與「重跑」只在 gnm 產製服務有在跑時出現（`GET /api/v1/avatar/jobs` 回應的 `gnm_available`）；頁面開著時每 30 秒更新一次。服務停掉時，已送出的工作與失敗原因照常看得到。
 - 做完的檔要有人打開「轉檔工作」清單或查詢那件工作才會掛到人物上；24 小時內沒有人看就會清掉，要重做。
 - 失敗的 gnm 工作可以用同一張照片重跑：`POST /api/v1/avatar/jobs/{job_id}/retry`。照片留到成功或刪除工作為止；工作紀錄 24 小時後過期，沒處理的照片在之後有人打開「轉檔工作」時刪掉。同一個人物還有別的 gnm 工作沒結束時回 409。產製期間人物被刪除，或刪除後用同一個 ID 重新建立，這件工作會標成失敗，不會寫到新的人物。

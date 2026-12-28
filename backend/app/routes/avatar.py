@@ -591,7 +591,7 @@ async def create_gnm_job(
     _admin: CurrentAccount = Depends(require_admin),
     runtime: AuthRuntime = Depends(get_auth_runtime),
 ):
-    """排一件 gnm 產製，約 7 分鐘；用 GET /api/v1/avatar/jobs/{job_id} 追進度。
+    """排一件 gnm 產製，約 7～12 分鐘；用 GET /api/v1/avatar/jobs/{job_id} 追進度。
 
     只產生資料，不切換引擎，失敗也不影響原版。照片限 png／jpg／webp，上限同圖片來源。
     """
