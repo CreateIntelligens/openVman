@@ -2,9 +2,10 @@
 
 import numpy as np
 
-# Degrees the face is turned: up to LEVEL nothing changes, from TURNED on the full reduction, beyond TOO_FAR no character.
-# Judged on one turned face (20 degrees); the ones that needed nothing were turned up to 7.
-LEVEL, TURNED, TOO_FAR = 8.0, 20.0, 32.0
+# Degrees the face is turned, as turn() measures it: up to LEVEL nothing changes, from TURNED on the full reduction,
+# beyond TOO_FAR no character. Judged by eye (README): two people at 18 degrees look right as they are, one at 22
+# needs the reduction, and nobody has looked at more.
+LEVEL, TURNED, TOO_FAR = 18.5, 22.0, 23.0
 REDUCED = {"mouthPucker": 0.5, "mouthFrown": 0.4}
 
 

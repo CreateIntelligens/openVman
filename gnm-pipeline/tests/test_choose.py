@@ -4,7 +4,7 @@ import pytest
 from pipeline.choose import lender, soften, turn
 
 
-@pytest.mark.parametrize("degrees", [0, 7, -20, 30])
+@pytest.mark.parametrize("degrees", [0, 7, -20, 22])
 def test_the_turn_is_read_back_whatever_the_tilt(degrees):
     head = np.random.default_rng(0).normal(size=(500, 3)) * [0.08, 0.12, 0.1]
     y, x = np.radians(degrees), np.radians(10)
@@ -16,11 +16,11 @@ def test_the_turn_is_read_back_whatever_the_tilt(degrees):
 
 
 def test_only_a_turned_face_is_held_back():
-    assert soften(0) == soften(8) == {}
-    assert soften(20) == soften(31) == {"mouthPucker": 0.5, "mouthFrown": 0.4}
-    assert soften(14) == {"mouthPucker": 0.75, "mouthFrown": 0.7}
+    assert soften(0) == soften(18.1) == {}
+    assert soften(22) == soften(22.3) == {"mouthPucker": 0.5, "mouthFrown": 0.4}
+    assert soften(20.25) == {"mouthPucker": 0.75, "mouthFrown": 0.7}
     with pytest.raises(ValueError, match="looks at the camera"):
-        soften(40)
+        soften(24)
 
 
 def test_teeth_come_from_the_closest_skin():
