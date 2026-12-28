@@ -1,4 +1,4 @@
-"""Document ingestion via pdf-inspector, Docling, and AnyDoc fallback."""
+"""Document ingestion: pdf-inspector, scanned pages by Gemini, Docling, AnyDoc fallback."""
 
 from __future__ import annotations
 
@@ -64,6 +64,10 @@ class DoclingServiceError(DocumentIngestionError):
 
 class AnyDocServiceError(DocumentIngestionError):
     """Raised when AnyDoc cannot provide usable markdown."""
+
+
+class ScannedPageError(DocumentIngestionError):
+    """Raised when a scanned page cannot be read."""
 
 
 class PDFRepairError(DocumentIngestionError):
@@ -134,9 +138,16 @@ def _get_docling_converter() -> Any:
     """Lazy-load the heavier Docling converter."""
     global _docling_converter
     if _docling_converter is None:
-        from docling.document_converter import DocumentConverter
+        from docling.datamodel.base_models import InputFormat
+        from docling.datamodel.pipeline_options import PdfPipelineOptions
+        from docling.document_converter import DocumentConverter, PdfFormatOption
 
-        _docling_converter = DocumentConverter()
+        # 掃描頁由 page_reader 先讀掉；Docling 預設的 OCR 是 RapidOCR，映像檔裡已經沒有。
+        _docling_converter = DocumentConverter(format_options={
+            InputFormat.PDF: PdfFormatOption(
+                pipeline_options=PdfPipelineOptions(do_ocr=False),
+            ),
+        })
 
     return _docling_converter
 
@@ -303,12 +314,34 @@ def _ingest_without_repair(
     trace_id: str,
     cfg: TTSRouterConfig,
     provider: str,
+    project_id: str = "",
 ) -> str:
     pdf_inspector_markdown = _try_pdf_inspector(file_path, trace_id, cfg)
     if pdf_inspector_markdown is not None:
         return pdf_inspector_markdown
 
+    if Path(file_path).suffix.lower() == ".pdf":
+        scanned_markdown = _read_scanned_pages(file_path, trace_id, cfg, project_id)
+        if scanned_markdown is not None:
+            return scanned_markdown
+
     return _convert_with_docling_fallback(file_path, trace_id, cfg, provider)
+
+
+def _read_scanned_pages(
+    file_path: str, trace_id: str, cfg: TTSRouterConfig, project_id: str,
+) -> str | None:
+    from app.gateway.page_reader import PageReadError, read_scanned_pdf
+
+    try:
+        return read_scanned_pdf(
+            file_path, trace_id=trace_id, cfg=cfg, project_id=project_id,
+        )
+    except PageReadError as exc:
+        raise ScannedPageError(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - 檔案本身壞掉，交給後面的轉換與修復判斷
+        logger.warning("scanned_pdf_check_failed trace_id=%s err=%s", trace_id, exc)
+        return None
 
 
 def _remove_temp_file(path: Path, trace_id: str) -> None:
@@ -334,14 +367,6 @@ def _build_repair_command(
     ]
 
 
-def _convert_repaired_pdf(file_path: str, trace_id: str, cfg: TTSRouterConfig) -> str:
-    pdf_inspector_markdown = _try_pdf_inspector(file_path, trace_id, cfg)
-    if pdf_inspector_markdown is not None:
-        return pdf_inspector_markdown
-
-    return _convert_with_docling_fallback(file_path, trace_id, cfg, "docling")
-
-
 def _attempt_pdf_repair_backend(
     *,
     backend: str,
@@ -352,6 +377,7 @@ def _attempt_pdf_repair_backend(
     timeout_sec: float,
     size_before: int,
     pages_before: int | None,
+    project_id: str = "",
 ) -> IngestionResult | None:
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
         repaired_path = Path(tmp.name)
@@ -366,7 +392,9 @@ def _attempt_pdf_repair_backend(
             return None
 
         try:
-            repaired_markdown = _convert_repaired_pdf(repaired_file_path, trace_id, cfg)
+            repaired_markdown = _ingest_without_repair(
+                repaired_file_path, trace_id, cfg, "docling", project_id,
+            )
         except Exception as exc:
             logger.warning(
                 "pdf_repair_rerun_failed trace_id=%s backend=%s err=%s",
@@ -422,6 +450,7 @@ def _repair_pdf(
     trace_id: str,
     cfg: TTSRouterConfig,
     initial_exc: Exception,
+    project_id: str = "",
 ) -> IngestionResult:
     logger.info(
         "pdf_ingestion_failed_trigger_repair trace_id=%s err=%s",
@@ -448,6 +477,7 @@ def _repair_pdf(
             timeout_sec=timeout_sec,
             size_before=size_before,
             pages_before=pages_before,
+            project_id=project_id,
         )
         if result is not None:
             return result
@@ -474,14 +504,19 @@ def ingest_document(
     file_path: str,
     trace_id: str,
     cfg: TTSRouterConfig | None = None,
+    project_id: str = "",
 ) -> IngestionResult:
     cfg = cfg or get_tts_config()
     suffix = Path(file_path).suffix.lower()
     provider = "docling" if suffix in _DOCLING_SUPPORTED_SUFFIXES else "anydoc"
 
     try:
-        markdown = _ingest_without_repair(file_path, trace_id, cfg, provider)
+        markdown = _ingest_without_repair(file_path, trace_id, cfg, provider, project_id)
         return _to_ingestion_result(markdown)
+    except ScannedPageError as exc:
+        # 檔案沒壞，是讀圖失敗；跑修復只會把同樣的頁再付費讀三次。
+        logger.error("scanned_pdf_failed trace_id=%s err=%s", trace_id, exc)
+        raise
     except Exception as exc:
         initial_exc = exc
 
@@ -497,4 +532,4 @@ def ingest_document(
         )
         raise initial_exc
 
-    return _repair_pdf(file_path, trace_id, cfg, initial_exc)
+    return _repair_pdf(file_path, trace_id, cfg, initial_exc, project_id)
