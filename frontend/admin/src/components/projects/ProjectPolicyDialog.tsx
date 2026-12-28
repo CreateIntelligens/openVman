@@ -20,7 +20,7 @@ import GroupedChecklist from "../accounts/GroupedChecklist";
 import { useModalDismiss } from "../useModalDismiss";
 
 // 台語分流走批次辨識，只能選這些。後端 SERVER_ASR_PROVIDERS 還有 gemini-live-batch，但 Gemini 聽不懂台語。
-export const BATCH_ASR_ENGINES = new Set(["breeze", "r2t2", "r2t2-dev", "sensevoice", "openai"]);
+export const BATCH_ASR_ENGINES = new Set(["breeze", "r2t2", "r2t2-dev", "openai"]);
 
 const TTS_ENGINE_LABELS: Record<string, string> = {
   indextts: "IndexTTS",
@@ -37,7 +37,6 @@ const ASR_ENGINE_LABELS: Record<string, string> = {
   breeze: "Breeze",
   r2t2: "R2T2",
   "r2t2-dev": "R2T2 dev",
-  sensevoice: "SenseVoice",
   openai: "OpenAI",
   "gemini-live-batch": "Gemini 整段辨識",
 };

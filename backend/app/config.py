@@ -380,12 +380,7 @@ class TTSRouterConfig(BaseSettings):
     vision_clef_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
 
     # --- ASR ---
-    # "breeze" | "r2t2" | "r2t2-dev" | "sensevoice" | "openai" | "gemini-live-batch"
-    # 都是整檔上傳、無串流端點：使用者講完才開始辨識。我們要的是華語逐字稿：
-    # breeze 把臺語轉寫成華語，sensevoice 則保留臺語漢字，所以它
-    # 退居備援——全掛時臺語漢字仍比「音訊轉錄失敗」六個字進 prompt 好。
-    #
-    # 四個選項沒有一個是 Whisper，叫 WHISPER_PROVIDER 只會讓人以為改了沒用。
+    # "breeze" | "r2t2" | "r2t2-dev" | "openai" | "gemini-live-batch"
     # 舊名留著讀，既有部署的 .env 不必跟著改。
     asr_provider: str = Field(
         default="breeze",
@@ -400,8 +395,6 @@ class TTSRouterConfig(BaseSettings):
     asr_openai_base_url: str = Field(default="", validation_alias="ASR_OPENAI_BASE_URL")
     # Breeze-ASR-26（MediaTek Research）：POST /transcribe，multipart ``file``。
     asr_breeze_url: str = ""
-    # SenseVoice-Small（阿里）：POST /api/v1/asr，multipart ``files`` + ``keys``。
-    asr_sensevoice_url: str = ""
     # Confucius4-R2T2（網易有道，Qwen3-ASR-1.7B）：POST /transcribe，multipart
     # ``file`` + ``language`` + ``context``（熱詞）。輸出簡體。同一台也有 WebSocket 串流。
     # 部署接 .35（vLLM 版，對外是 asr.5gao.ai），2026-10-05 起它是主機。

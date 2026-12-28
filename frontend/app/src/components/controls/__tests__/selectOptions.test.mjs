@@ -48,7 +48,7 @@ test('disabled options are unselectable and skipped by keyboard navigation and t
   const options = [
     { value: 'r2t2', label: 'Confucius4-R2T2（離線）', disabled: true },
     { value: 'breeze', label: 'Breeze-ASR-26' },
-    { value: 'sensevoice', label: 'SenseVoice-Small', disabled: true },
+    { value: 'r2t2-dev', label: 'Confucius4-R2T2 dev', disabled: true },
     { value: 'openai', label: 'OpenAI Whisper' },
   ]
 

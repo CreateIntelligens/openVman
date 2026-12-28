@@ -47,7 +47,7 @@ openVman 採用三層（邏輯上為四層）解耦架構，將「低延遲的�
 | LLM（`LLM_PROVIDER`：Gemini、OpenAI、Azure、Claude、Groq、vLLM） | Brain | 對話推理；Gemini Live 也用於即時語音 |
 | Clef、Jev（Decisions API） | Brain | 每輪決策與個資掃描 |
 | TTS（IndexTTS、VoxCPM、CosyVoice、Gemini TTS、Edge TTS） | Backend | 語音合成；IndexTTS 等跑在外部 GPU 節點。壓測時最先成為瓶頸的就是外部 TTS |
-| ASR（R2T2、Breeze、SenseVoice、OpenAI、Gemini Live） | Backend | 語音辨識 |
+| ASR（R2T2、Breeze、OpenAI、Gemini Live） | Backend | 語音辨識 |
 | 2MD（URL 轉 Markdown） | Brain | 網頁工具 |
 
 ---
@@ -86,7 +86,7 @@ graph TD
     subgraph External["外部服務"]
         LLM[LLM：Gemini、OpenAI、Azure、Claude、Groq、vLLM<br/>決策：Clef、Jev]
         TTS[TTS：IndexTTS、VoxCPM、CosyVoice、Gemini TTS、Edge TTS]
-        ASR[ASR：R2T2、Breeze、SenseVoice、OpenAI、Gemini Live]
+        ASR[ASR：R2T2、Breeze、OpenAI、Gemini Live]
     end
 
     Api --> LLM

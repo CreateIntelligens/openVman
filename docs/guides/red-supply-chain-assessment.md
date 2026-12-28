@@ -99,7 +99,7 @@ D-ID 企業自架可用官方角色或製作專屬角色，錄製規格由 D-ID 
 | IndexTTS | 外部 TTS 節點，設定 `TTS_INDEXTTS_URL` 後才使用；本 repo 不含伺服器 | 上游模型協議要求商用書面許可；官方模型頁標 Apache-2.0，兩份內容不同 [^index] | 已接 GCP TTS／Gemini TTS／AWS Polly |
 | VoxCPM、CosyVoice | 外部 TTS 服務，CosyVoice adapter 用於臺語 | OpenBMB／ModelBest／清華、阿里巴巴；聲音與客製模型授權要查 [^vox][^cosy] | 華語可改 GCP；臺語要先試聽替代服務 |
 | Xiaomi-CocktailASR-1 | 已移除（2026-10-07） | 小米 [^xiaomi] | 主機停機、部署設定早已停用；引擎、帳號授權與存著它的偏好一併清掉 |
-| SenseVoice | 可選語音辨識，也可能在主服務失敗時接手 | 阿里巴巴；模型授權與實際備援設定要查 [^sense] | 已接臺灣 MediaTek Breeze、OpenAI；自架可用 Whisper |
+| SenseVoice | 已移除（2026-12-28） | 阿里巴巴 [^sense] | 已接臺灣 MediaTek Breeze、OpenAI；自架可用 Whisper |
 | RapidOCR、PP-OCR | 已移除（2026-12-28） | 百度，docling 帶進來的 OCR，原本讀掃描 PDF | 掃描頁與圖片改由 Gemini 讀 |
 | ModelScope | 部分模型／tokenizer 下載來源 | 建置與啟動時可能下載外部檔案 | 先下載到公司管理的儲存庫，固定版本與檔案校驗值 |
 | OpenCC、jieba、中文文字處理 | 繁簡轉換、數字讀法等 | 個人／社群套件，依實際套件查發布者與授權 [^text] | 核准後保留，或重寫專案需要的規則 |

@@ -106,7 +106,7 @@ Clef-Flash 決策 API 使用獨立網域 `https://decision-primary.example.com`�
 
 | 類型 | 引擎（設定 id） | 設定 |
 |---|---|---|
-| 批次 ASR | Breeze-ASR（`breeze`）、Confucius4-R2T2（`r2t2`）、SenseVoice（`sensevoice`）、OpenAI Whisper（`openai`） | `ASR_BREEZE_URL`、`ASR_R2T2_URL`、`ASR_SENSEVOICE_URL`、`WHISPER_API_KEY` |
+| 批次 ASR | Breeze-ASR（`breeze`）、Confucius4-R2T2（`r2t2`）、OpenAI Whisper（`openai`） | `ASR_BREEZE_URL`、`ASR_R2T2_URL`、`WHISPER_API_KEY` |
 | 串流 ASR | Confucius4-R2T2 串流（`r2t2-live`）、Gemini Live（`gemini-live`） | `ASR_R2T2_URL`、`ASR_R2T2_SECRET_KEY`、`GEMINI_API_KEY`；串流網址預設自動推導 |
 | 批次 ASR（選了才用，不進備援） | Gemini 整段辨識（`gemini-live-batch`）；比串流與 OpenAI 慢，即時情境請用 `gemini-live` | `GEMINI_API_KEY` 或專案的 Gemini 金鑰；模型同 `ASR_GEMINI_STREAM_MODEL` |
 | 開發節點 | `r2t2-dev`、`r2t2-dev-live`（帳號選了才用，不進備援） | `ASR_R2T2_DEV_URL`、`ASR_R2T2_DEV_SECRET_KEY`；串流網址預設自動推導 |

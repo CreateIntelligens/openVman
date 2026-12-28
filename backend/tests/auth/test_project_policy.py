@@ -112,7 +112,7 @@ def test_replace_round_trips_and_normalizes(env):
     assert stored.taiwanese_asr_engine == "breeze"
     assert stored.allowed_tts_voices == ("voice-a", "edge-a")
     assert stored.updated_by == env.root.id
-    assert stored.narrow_asr({"breeze", "sensevoice"}) == {"breeze"}
+    assert stored.narrow_asr({"breeze", "r2t2"}) == {"breeze"}
 
 
 @pytest.mark.parametrize(("fields", "message"), [
@@ -255,14 +255,14 @@ def test_engine_order_round_trips(env):
     record = env.runtime.project_policies.replace(
         project_id="p1",
         tts_engine_order=["voxcpm", " cosyvoice ", "voxcpm", "edge-tts"],
-        asr_engine_order=["sensevoice", "breeze"],
+        asr_engine_order=["r2t2", "breeze"],
         updated_by=env.root.id,
     )
     assert record.tts_engine_order == ("voxcpm", "cosyvoice", "edge-tts")
-    assert record.asr_engine_order == ("sensevoice", "breeze")
+    assert record.asr_engine_order == ("r2t2", "breeze")
     stored = env.runtime.project_policies.get("p1")
     assert stored.tts_engine_order == ("voxcpm", "cosyvoice", "edge-tts")
-    assert stored.asr_engine_order == ("sensevoice", "breeze")
+    assert stored.asr_engine_order == ("r2t2", "breeze")
     # 只有順位也算有設定：清掉後整列消失。
     env.runtime.project_policies.replace(project_id="p1", updated_by=env.root.id)
     assert env.runtime.project_policies.get("p1").tts_engine_order == ()
@@ -272,7 +272,7 @@ def test_engine_order_round_trips(env):
     ({"tts_engine_order": ["indextts", "polly"]}, "unknown engines"),
     ({"asr_engine_order": ["gemini-live"]}, "batch ASR"),
     (
-        {"allowed_asr_engines": ["breeze"], "asr_engine_order": ["sensevoice"]},
+        {"allowed_asr_engines": ["breeze"], "asr_engine_order": ["r2t2"]},
         "subset of allowed_asr_engines",
     ),
 ])
