@@ -482,19 +482,16 @@ async def delete_character(
     if not store.exists(cid):
         raise HTTPException(status_code=404, detail=f"角色不存在：{cid}")
     _guard_not_bound(cid)
-    # 先撤銷登錄再刪檔：反過來的話，撤銷失敗會留下舊登錄，而檔案已經不在，沒辦法再刪一次。
     try:
-        runtime.resources.unregister(ResourceType.AVATAR_CHARACTER, cid)
-    except Exception as exc:
-        logger.exception("character_unregister_failed char_id=%s", cid)
-        raise HTTPException(status_code=500, detail="角色刪除失敗，角色還在，請再試一次") from exc
-    try:
-        store.delete_character(cid)
+        store.delete_character(
+            cid,
+            unregister=lambda: runtime.resources.unregister(ResourceType.AVATAR_CHARACTER, cid),
+        )
     except CharacterNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except OSError as exc:
-        logger.exception("character_files_not_removed char_id=%s", cid)
-        raise HTTPException(status_code=500, detail="角色檔案沒有刪乾淨，請再刪一次") from exc
+    except Exception as exc:
+        logger.exception("character_delete_failed char_id=%s", cid)
+        raise HTTPException(status_code=500, detail="角色刪除失敗，角色還在，請再試一次") from exc
     return {"status": "ok", "char_id": cid}
 
 

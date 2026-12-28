@@ -242,16 +242,29 @@ def test_delete_that_cannot_be_unregistered_can_be_retried(client, tmp_path):
     assert not (tmp_path / "008").exists() and _registered("008") is None
 
 
-def test_delete_that_leaves_files_behind_can_be_retried(client, tmp_path):
+def test_delete_that_cannot_move_the_files_changes_nothing(client, tmp_path):
     _upload(client)
     with pytest.MonkeyPatch.context() as broken:
         def fail(*_args):
             raise OSError("disk error")
 
-        broken.setattr(type(avatar_routes.get_store()), "delete_character", fail)
+        broken.setattr("app.avatar.store.os.rename", fail)
         assert client.delete("/api/v1/avatar/008").status_code == 500
-    assert client.delete("/api/v1/avatar/008").status_code == 200
-    assert not (tmp_path / "008").exists()
+    assert (tmp_path / "008").is_dir() and _registered("008") is not None
+    assert [p.name for p in tmp_path.iterdir() if p.name.startswith(".deleted")] == []
+
+
+def test_files_that_cannot_be_erased_do_not_bring_the_character_back(client, tmp_path):
+    _upload(client)
+    with pytest.MonkeyPatch.context() as broken:
+        def fail(*_args, **_kwargs):
+            raise OSError("disk error")
+
+        broken.setattr("app.avatar.store.shutil.rmtree", fail)
+        assert client.delete("/api/v1/avatar/008").status_code == 200
+    assert _registered("008") is None
+    assert client.get("/api/v1/avatar").json() == {"characters": []}
+    assert _upload(client).status_code == 200
 
 
 @pytest.mark.parametrize("conflict", [False, True])

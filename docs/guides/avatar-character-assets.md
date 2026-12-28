@@ -38,7 +38,7 @@
 
 - 帶 `project_id`：建成該專案的專屬人物，只有能讀該專案的帳號（與綁定該專案的 Embed key）看得到、下載得到；公開的 `GET /api/v1/characters` 不列。
 - 不帶：全域人物，照帳號授權。
-- 上傳、刪除、改名時登錄失敗會回 500（ID 被別的登錄占用回 409），不會只做一半：上傳失敗會收回檔案，刪除失敗時人物還在，改名失敗會還原，照訊息再做一次即可。backend 記錄 `character_register_failed` 或 `character_unregister_failed`。
+- 上傳、刪除、改名時登錄失敗會回 500（ID 被別的登錄占用回 409），不會只做一半：上傳失敗會收回檔案，刪除失敗時人物還在，改名失敗會還原，照訊息再做一次即可。backend 記錄 `character_register_failed` 或 `character_delete_failed`；`character_files_left_behind` 代表人物已刪除，只剩 `data/avatar/.deleted.tmp.*` 要手動清。
 - 不要直接把檔案複製進 `data/avatar/`，也不要改 Auth DB 的 `resources` 來「讓檔案拿得到 200」：前者不會登錄資源，後者會把專案專屬人物變成任何人（含未登入）都能下載。要替換素材就用同一個 `char_id` 與 `project_id` 重新上傳。
 
 ## 嘴型引擎（原版／v2／gnm）
