@@ -94,11 +94,21 @@ const SMILE_WIDTH = [1.26, 1.4];
 // How much of the corner hold and corner pinch a grin's neutral mouth lets go of.
 const GRIN_CORNER_LOOSEN = 0.6;
 const LIP_THICKNESS_KEPT = [0.85, 1.15];
+// An opening mouth pulls its lips thin and keeps its width. Holding them at their resting
+// thickness, and letting the corners spread with the opening, looked like the whole mouth being
+// enlarged: measured on three characters at the widest tenth of a sentence, the original's upper
+// lip lost 19 to 33 percent and its width kept within 3, where these lips lost 4 to 18, the lower
+// one gained 6 to 20 and the mouth spread by 8 to 10. Shares at full stretch, and the opening
+// (mouth widths) at which that is.
+const STRETCH_FULL = 0.16;
+const UPPER_THINS = 0.3;
+const LOWER_THINS = 0.14;
+const SPREAD_HELD = 0.85;
 const CORNER_HOLD = 0.6;
 // Measured on the original: its openings at the middle are this much (mouth widths)
 // smaller than the lip field alone gives; the lower lip makes it up, as the upper
 // lip's edge sits where the field puts it.
-const LIP_OVERLAP = 0.02;
+const LIP_OVERLAP = 0.006;
 // The upper lip moves as one piece across its middle; the fitted curve bends it only
 // from the first of these (in s) outwards and applies in full from the second, so the
 // corners move as fitted. Bent across the whole lip, the curve lifted the lip more
@@ -130,7 +140,7 @@ const DECODE = Object.freeze({
 const GAP_SHARE = 0.8;
 // People rated the model's own openings a little small. Only a mouth already open is opened
 // further (`opening` in tuning.mjs, 1.3): scaling everything also parted the lips on m, b and p.
-export const OPENING_GAIN_FROM = Object.freeze([0.02, 0.07]);
+export const OPENING_GAIN_FROM = Object.freeze([0.012, 0.045]);
 
 /** Signed anatomy for one latent vector, in mouth widths (round is -1..1 after gain). */
 export function decodeMouthPose(coefficients, { opening } = DEFAULT_TUNING) {
@@ -548,6 +558,8 @@ export class CharacterBinding {
     // Both lips share their corner, as one vertex does in the original; fitted apart,
     // they left a sliver open at the corner and the opening read as a box.
     const PARTNER = { upper: 'lower', lower: 'upper', outerUpper: 'outerLower', outerLower: 'outerUpper' };
+    // How far this opening stretches the lips: 0 shut, 1 wide open.
+    const stretch = smooth((raw('lower', 0)[1] - raw('upper', 0)[1]) * scale / STRETCH_FULL);
     const field = (line, side) => {
       const [x, y] = raw(line, side), own = raw(line, 1), other = raw(PARTNER[line], 1);
       const s2 = side * side;
@@ -557,8 +569,9 @@ export class CharacterBinding {
       // jaw turned a smile's corners down and folded the thin lip beside them.
       const cornerY = ((own[1] + other[1]) / 2 - own[1]) * s2 * s2 - cornerHold * s2 * s2 * (own[1] + other[1]) / 2;
       // Model outputs far outside speech must not drag the mesh off the face.
-      // Only drawing in is rounding; a spread mouth (i, e) is left as it is.
-      const inward = (x + cornerX) * side < 0 ? tuning.rounding : 1;
+      // Only drawing in is rounding. A spread mouth (i, e) is left as it is while it is narrow;
+      // opening wide, it does not spread as well.
+      const inward = (x + cornerX) * side < 0 ? tuning.rounding : 1 - SPREAD_HELD * stretch;
       return [soft((x + cornerX) * inward * scale, 0.12), soft((y + cornerY) * scale, 0.32)];
     };
     const open = Math.max(0, field('lower', 0)[1] - field('upper', 0)[1]);
@@ -685,8 +698,10 @@ export class CharacterBinding {
         const rounded = middle * (1 - 0.55 * side * side);
         const thickness = rest.thickness[i] + Math.max(0, rounded - rest.thickness[i]) * GRIN_ROUNDING * speaking
           + Math.abs(sealShift[i]) * (1 - SEAL_OUTER_FOLLOW) * SEAL_STRETCH_KEPT;
-        const kept = clamp(upper ? innerY - outerY : outerY - innerY,
-          thickness * LIP_THICKNESS_KEPT[0], thickness * LIP_THICKNESS_KEPT[1]) * (1 + (tuning.lips - 1) * expression);
+        // Stretched, a lip has no room left to swell either.
+        const most = LIP_THICKNESS_KEPT[1] + (1 - LIP_THICKNESS_KEPT[1]) * stretch;
+        const kept = clamp(upper ? innerY - outerY : outerY - innerY, thickness * LIP_THICKNESS_KEPT[0], thickness * most)
+          * (1 - (upper ? UPPER_THINS : LOWER_THINS) * stretch) * (1 + (tuning.lips - 1) * expression);
         outerShift[i * 2 + 1] = (upper ? innerY - kept : innerY + kept) - rest.outerLocal[i][1];
       }
       // That limit follows each lip's own outer edge; when both outer edges close in hard
