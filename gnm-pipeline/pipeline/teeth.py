@@ -60,6 +60,7 @@ def smile(name):
     kept.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=kept.parent, suffix=".npz", delete=False) as part:
         np.savez(part, **fitted)
+    Path(part.name).chmod(0o644)
     Path(part.name).replace(kept)
     return fitted, photo
 

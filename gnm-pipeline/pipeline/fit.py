@@ -7,9 +7,10 @@ pose. Speech is added on top of the photo's own expression, so the mouth should 
 
 from __future__ import annotations
 
+import multiprocessing
 import os
 import tempfile
-from functools import lru_cache
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -19,9 +20,17 @@ from .channels import channel_deltas, load_channels
 from .head import load_head
 
 
-@lru_cache(maxsize=1)
+def fit(image) -> dict:
+    """base, deltas, W, K, uv and names: see face.py for what they are used for.
+
+    In a process of its own: the models hold on to several gigabytes, which the next fit or the cut-out would need
+    on top of its own.
+    """
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as apart:
+        return apart.submit(_fit, image).result()
+
+
 def _suite():
-    """The models and the pieces of the suite, loaded once however many photos are fitted."""
     for name in ("fit_head", "landmarks_info", "landmarks", "mesh_info", "mesh"):
         files.get(name)                  # the suite itself would go and download what is missing, unchecked
     os.environ["GNM_CACHE_DIR"] = str(files.folder() / "gnm")
@@ -41,8 +50,7 @@ def _suite():
     )
 
 
-def fit(image) -> dict:
-    """base, deltas, W, K, uv and names: see face.py for what they are used for."""
+def _fit(image) -> dict:
     from gnm.prediction.fitter import (
         collection,
         first_order_fitter,

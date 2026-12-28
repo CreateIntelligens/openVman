@@ -35,7 +35,7 @@ class Download:
 FILES = {
     "head": Download("gnm_openxr_head.npz", _HF.format(**_GNM, path="v4_0/gnm_openxr_head.npz"),
                      "92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229"),
-    "fit_head": Download("gnm/models/v4_0/gnm_head.npz", _HF.format(**_GNM, path="v4_0/gnm_head.npz"),
+    "fit_head": Download("gnm/v4_0/gnm_head.npz", _HF.format(**_GNM, path="v4_0/gnm_head.npz"),
                          "89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44"),
     "landmarks_info": Download("gnm/prediction/v4_0/landmarks/head/vit_large/metadata.json",
                                _HF.format(**_GLR, path="v4_0/tflite/glr_head_large/metadata.json"),
