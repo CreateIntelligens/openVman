@@ -42,6 +42,7 @@ class GeminiLiveAudio:
         # Live 按音訊秒數計價，不是 token。逐 turn 累積、turnComplete 時記帳。
         self._input_audio_seconds = 0.0
         self._output_audio_seconds = 0.0
+        self._input_failure_logged = False
         self._usage_tasks: set[asyncio.Task] = set()
         self._chunk_counter = 0
         self._background_tasks: set[asyncio.Task] = set()
@@ -54,8 +55,14 @@ class GeminiLiveAudio:
             self._input_audio_seconds += len(pcm) / (2 * rate)
             if self._audio_language_id:
                 self._buffer_utterance(pcm, rate)
-        except Exception:  # noqa: BLE001 - 計量失敗不該擋住音訊送出
-            pass
+        except Exception as exc:  # noqa: BLE001 - 計量失敗不該擋住音訊送出
+            # 每小段聲音都會走到這裡，一場對話只記一次。
+            if not self._input_failure_logged:
+                self._input_failure_logged = True
+                logger.warning(
+                    "live_input_not_metered session=%s project=%s error=%s",
+                    self._context.session_id, self._context.project_id, type(exc).__name__,
+                )
 
     def bind_turn_language(self, speech_language: str | None) -> None:
         # 語言判定綁定回合：先清掉前一句（可能是台語）的判定，再套這一句自己的。

@@ -1,4 +1,5 @@
 import io
+import json
 
 import pytest
 from fastapi import FastAPI
@@ -175,3 +176,97 @@ def test_rename_bound_conflict(client, monkeypatch):
     monkeypatch.setattr(avatar_routes, "_personas_bound_to", lambda char_id: ["doctor01"])
     r = client.post("/api/v1/avatar/008/rename", json={"new_char_id": "008b"})
     assert r.status_code == 409
+
+
+# ── 登錄失敗 ──────────────────────────────────────────────
+
+def _break(monkeypatch, method, error):
+    from app.auth.runtime import get_auth_runtime
+
+    def fail(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(type(get_auth_runtime().resources), method, fail)
+
+
+def _registered(char_id):
+    from app.auth.models import ResourceType
+    from app.auth.runtime import get_auth_runtime
+
+    return get_auth_runtime().resources.get(ResourceType.AVATAR_CHARACTER, char_id)
+
+
+def _register(char_id, **overrides):
+    from app.auth.models import ResourceType, ResourceVisibility
+    from app.auth.runtime import get_auth_runtime
+
+    get_auth_runtime().resources.register(**{
+        "resource_type": ResourceType.AVATAR_CHARACTER, "resource_id": char_id,
+        "owner_user_id": None, "visibility": ResourceVisibility.SYSTEM_PUBLIC, **overrides,
+    })
+
+
+def test_upload_that_cannot_be_registered_is_not_a_success(client, tmp_path):
+    with pytest.MonkeyPatch.context() as broken:
+        _break(broken, "register", RuntimeError("database is locked"))
+        failed = _upload(client)
+    assert failed.status_code == 500
+    assert "再上傳一次" in failed.json()["detail"]
+    assert not (tmp_path / "008").exists()
+    assert _upload(client).status_code == 200
+
+
+def test_upload_reuses_its_own_leftover_registration(client):
+    _register("008", metadata={"label": "舊名"})
+    assert _upload(client, label="新名").status_code == 200
+    assert json.loads(_registered("008").metadata_json) == {"label": "新名"}
+
+
+def test_upload_refuses_a_leftover_registration_with_other_access(client, tmp_path):
+    from app.auth.models import ResourceVisibility
+    from app.auth.runtime import get_auth_runtime
+
+    admin = get_auth_runtime().users.get_by_username("admin")
+    _register("008", visibility=ResourceVisibility.PRIVATE, owner_user_id=admin.id)
+    assert _upload(client).status_code == 409
+    assert not (tmp_path / "008").exists()
+
+
+def test_delete_that_cannot_be_unregistered_can_be_retried(client, tmp_path):
+    _upload(client)
+    with pytest.MonkeyPatch.context() as broken:
+        _break(broken, "unregister", RuntimeError("database is locked"))
+        assert client.delete("/api/v1/avatar/008").status_code == 500
+    assert (tmp_path / "008").is_dir() and _registered("008") is not None
+    assert client.delete("/api/v1/avatar/008").status_code == 200
+    assert not (tmp_path / "008").exists() and _registered("008") is None
+
+
+def test_delete_that_leaves_files_behind_can_be_retried(client, tmp_path):
+    _upload(client)
+    with pytest.MonkeyPatch.context() as broken:
+        def fail(*_args):
+            raise OSError("disk error")
+
+        broken.setattr(type(avatar_routes.get_store()), "delete_character", fail)
+        assert client.delete("/api/v1/avatar/008").status_code == 500
+    assert client.delete("/api/v1/avatar/008").status_code == 200
+    assert not (tmp_path / "008").exists()
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_rename_of_an_unregistered_character_is_undone_on_failure(client, tmp_path, conflict):
+    from app.auth.models import ResourceType
+    from app.auth.repository_errors import ResourceConflictError
+    from app.auth.runtime import get_auth_runtime
+
+    _upload(client)
+    get_auth_runtime().resources.unregister(ResourceType.AVATAR_CHARACTER, "008")
+    error = ResourceConflictError("taken") if conflict else RuntimeError("database is locked")
+    with pytest.MonkeyPatch.context() as broken:
+        _break(broken, "register", error)
+        failed = client.post("/api/v1/avatar/008/rename", json={"new_char_id": "009"})
+    assert failed.status_code == (409 if conflict else 500)
+    assert (tmp_path / "008").is_dir() and not (tmp_path / "009").exists()
+    assert client.post("/api/v1/avatar/008/rename", json={"new_char_id": "009"}).status_code == 200
+    assert _registered("009") is not None
