@@ -42,7 +42,7 @@ MOST_WAITS = 180                     # six hours
 JOB_SECONDS = int(os.environ.get("GNM_JOB_TIMEOUT", "1800"))
 WATCH_SECONDS = 3
 LOW_READINGS = 3                     # a short dip does not end a job
-STEPS = ("photo", "face", "teeth", "cut out", "pack")
+STEPS = ("photo", "cut out", "face", "teeth", "pack")
 FINISHED = re.compile(rf"({'|'.join(STEPS)}): \d+ s$")
 UNSUITABLE = "unsuitable: "
 

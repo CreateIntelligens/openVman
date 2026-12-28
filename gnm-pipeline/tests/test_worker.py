@@ -1,7 +1,9 @@
 import asyncio
 import json
 import os
+import re
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -45,9 +47,14 @@ def job(monkeypatch):
 
 def test_progress_and_the_end(job):
     start, redis, _ = job
-    start("print('W0000 noise'); print('photo: 2 s'); print('face: 258 s'); print('pack: 2 s')")
-    assert [(r["stage"], r["done"]) for r in redis.seen[:4]] == [("photo", 0), ("face", 1), ("teeth", 2), ("pack", 5)]
+    start("print('W0000 noise'); print('photo: 2 s'); print('cut out: 90 s'); print('pack: 2 s')")
+    assert [(r["stage"], r["done"]) for r in redis.seen[:4]] == [("photo", 0), ("cut out", 1), ("face", 2), ("pack", 5)]
     assert redis.record["state"] == "done" and redis.record["char_id"] == "hero"
+
+
+def test_the_steps_are_the_ones_the_work_reports():
+    source = (Path(__file__).resolve().parents[1] / "pipeline/build.py").read_text(encoding="utf-8")
+    assert tuple(re.findall(r'done\("([^"]+)"\)', source)) == worker.STEPS
 
 
 def test_the_photo_s_fault_is_told_and_other_faults_are_not_quoted(job):
