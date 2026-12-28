@@ -28,6 +28,9 @@ def make(source, say=lambda step, seconds: None, *, fitted=None) -> bytes:
 
     portrait = read(source)
     done("photo")
+    # Before the long step: a photo that cannot be cut out is known after a minute or two.
+    person, matte, ground = cut_out(portrait.image)
+    done("cut out")
     fitted = fitted or fit(portrait.face)
     head = load_head(files.get("head"))
     turned = choose.turn(head.template, fitted["base"], fitted["W"])
@@ -44,8 +47,6 @@ def make(source, say=lambda step, seconds: None, *, fitted=None) -> bytes:
     face = build_face(head, fitted, portrait.face, lend)
     face.texture = teeth.tint(face.texture, face.skin, lender)
     done("teeth")
-    person, matte, ground = cut_out(portrait.image)
-    done("cut out")
     data = pack(place(face, portrait.crop, portrait.image.size), person=person, matte=matte, ground=ground,
                 eyes=eyelids(portrait.landmarks, portrait.image.size), soften=choose.soften(turned))
     done("pack")

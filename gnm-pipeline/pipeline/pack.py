@@ -14,11 +14,15 @@ import numpy as np
 from scipy.ndimage import gaussian_filter, map_coordinates
 
 from .face import Face
+from .photo import UnsuitablePhoto
 
 SCHEMA = "openvman.gnm.v1"
 UNSEEN = ("back", "neck")                 # behind the photo
 GRID = (97, 78)                           # the flow is smooth: a large photo needs no finer one
 STILL = 2e-6                              # metres; a vertex that moves less is not stored as moving
+MOST_PACKED = 8 * 1024 * 1024            # what the backend takes as an upload, and unpacked
+MOST_UNPACKED = 32 * 1024 * 1024
+QUALITIES = (94, 88, 80, 70)              # of the JPEGs; the first that fits
 SMOOTH = 1.2                              # the outline of the mesh is a staircase on the flow's grid
 
 
@@ -36,13 +40,23 @@ def whole_numbers(values):
     return np.round(values / scale).astype("<i2"), scale
 
 
-def encoded(image, kind):
+def encoded(image, kind, quality):
     out = io.BytesIO()
-    image.save(out, "PNG", optimize=True) if kind == "image/png" else image.save(out, "JPEG", quality=94)
+    image.save(out, "PNG", optimize=True) if kind == "image/png" else image.save(out, "JPEG", quality=quality)
     return out.getvalue()
 
 
 def pack(face: Face, *, person, matte, ground, eyes, soften) -> bytes:
+    """The file, with the photo as good as the limits of the backend allow."""
+    for quality in QUALITIES:
+        raw = _unpacked(face, person, matte, ground, eyes, soften, quality)
+        data = gzip.compress(raw, mtime=0)
+        if len(raw) <= MOST_UNPACKED and len(data) <= MOST_PACKED:
+            return data
+    raise UnsuitablePhoto("照片的細節太多，做出來的檔案超過上限，請換一張解析度低一點的照片")
+
+
+def _unpacked(face, person, matte, ground, eyes, soften, quality) -> bytes:
     triangles = {name: part for name, part in face.triangles.items()
                  if name not in UNSEEN and not (name == "upper" and face.teeth)}
     used, renumbered = np.unique(np.concatenate([part.ravel() for part in triangles.values()]), return_inverse=True)
@@ -57,7 +71,7 @@ def pack(face: Face, *, person, matte, ground, eyes, soften) -> bytes:
     shifts, flow_scale = whole_numbers(flow)
     pictures = [("person", "image/jpeg", person), ("matte", "image/png", matte), ("teeth", "image/png", face.texture),
                 ("ground", "image/jpeg", ground)]
-    contents = [encoded(image, kind) for _, kind, image in pictures]
+    contents = [encoded(image, kind, quality) for _, kind, image in pictures]
     header = {
         "schema": SCHEMA, "channels": face.channels, "size": list(face.size), "vertices": len(used),
         "moving": len(moving), "indices": int(start), "groups": groups, "moveScale": move_scale,
@@ -72,5 +86,4 @@ def pack(face: Face, *, person, matte, ground, eyes, soften) -> bytes:
     text += b" " * (-len(text) % 4)
     arrays = (face.positions[used].astype("<f4"), face.uv[used].astype("<f4"), steps, shifts, moving.astype("<u2"),
               renumbered.astype("<u2"), np.round(face.shade[used] * 255).astype("u1"))
-    return gzip.compress(b"".join([np.uint32(len(text)).tobytes(), text, *(a.tobytes() for a in arrays), *contents]),
-                         mtime=0)
+    return b"".join([np.uint32(len(text)).tobytes(), text, *(a.tobytes() for a in arrays), *contents])
