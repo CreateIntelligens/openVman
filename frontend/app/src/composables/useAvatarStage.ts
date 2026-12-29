@@ -178,12 +178,17 @@ export function useAvatarStage(
 
   /** 斷網或伺服器沒回應時重新載入，頁面會變成瀏覽器的錯誤畫面，之後就沒有人能再重試。 */
   async function pageReachable(): Promise<boolean> {
+    // 不用 AbortSignal.timeout：iOS 15 等舊瀏覽器沒有，會每次都被當成連不上。
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), REACHABLE_TIMEOUT_MS);
     try {
       return (await fetch(window.location.href, {
-        method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(REACHABLE_TIMEOUT_MS),
+        method: "HEAD", cache: "no-store", signal: abort.signal,
       })).ok;
     } catch {
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
