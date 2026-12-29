@@ -15,7 +15,7 @@ async function loadModule(name) {
   return import(`data:text/javascript;base64,${Buffer.from(output.text).toString('base64')}`)
 }
 const { AvatarMotionSession } = await loadModule('avatarMotionSession')
-const { hasAvatarMotionProfile, validateAvatarMotionManifest, HCIOT_MOTION_PROJECT_IDS } = await loadModule('avatarMotionProfile')
+const { handReleaseStep, hasAvatarMotionProfile, validateAvatarMotionManifest, HCIOT_MOTION_PROJECT_IDS } = await loadModule('avatarMotionProfile')
 
 const manifest = {
   id: 'hciot-v1', fps: 25, frameCount: 800, width: 1080, height: 1920,
@@ -208,7 +208,7 @@ async function thinkingWithUndecodedIdleStandby(t) {
 
 test('thinking keeps playing unfrozen until the speaking standby has decoded a frame', async (t) => {
   const { session, outgoing, standby, held } = await thinkingWithUndecodedIdleStandby(t)
-  outgoing.time = 10
+  outgoing.time = 8.5
   const speaking = session.setState('speaking')
   await until(() => standby.plays > 0)
   await new Promise((resolve) => setTimeout(resolve, 30))
@@ -225,7 +225,7 @@ test('thinking keeps playing unfrozen until the speaking standby has decoded a f
 
 test('a superseded handoff rewinds the standby it had already started', async (t) => {
   const { session, outgoing, standby } = await thinkingWithUndecodedIdleStandby(t)
-  outgoing.time = 10
+  outgoing.time = 8.5
   const speaking = session.setState('speaking')
   await until(() => standby.plays > 0)
   standby.time = 0.3
@@ -324,4 +324,226 @@ test('invalid metadata cannot apply new WASM data or allocate standby decoders',
   assert.equal(applications.length, 0)
   assert.equal(standbys.length, 0)
   assert.equal(revocations.length, 0)
+})
+
+async function thinkingAt(t, time, options) {
+  const context = fixture(t, options)
+  await context.session.start()
+  await context.session.setState('thinking')
+  await until(() => (context.session.snapshot().cache?.pending ?? 0) === 0)
+  window.characterVideo.time = time
+  return { ...context, thinking: window.characterVideo }
+}
+
+test('hand release covers the hand going up, at the chin and coming down', () => {
+  const at = (frame) => handReleaseStep(8 + frame / 25)
+  assert.deepEqual([0, 30, 39].map(at), [null, null, null])
+  assert.deepEqual([40, 44, 48].map(at), ['raising', 'raising', 'raising'])
+  assert.deepEqual([49, 62, 87, 111].map(at), ['chin', 'chin', 'chin', 'chin'])
+  assert.deepEqual([112, 125, 131].map(at), ['lowering', 'lowering', 'lowering'])
+  assert.deepEqual([132, 162, 199].map(at), [null, null, null])
+})
+
+test('speaking from the chin pose plays the hand coming down before it resolves', async (t) => {
+  const { session, changes, thinking } = await thinkingAt(t, 11.48)
+  const speaking = session.setState('speaking')
+  assert.equal(session.setState('speaking'), speaking, 'the audio gate and the watcher share one handoff')
+  await until(() => window.characterVideo !== thinking)
+  const release = window.characterVideo
+  assert.equal(release.seeks.at(-1), 12.48)
+  assert.equal(release.playbackRate, 0.25, 'the hand must not move ahead under the fade')
+  await until(() => session.snapshot().state === 'hand-release' && !session.snapshot().transitioning)
+  await until(() => release.playbackRate === 2)
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(window.characterVideo, release, 'speech waits until the hand is down')
+  assert.deepEqual(changes, ['idle', 'thinking'], 'the internal segment is not reported as a state')
+  release.time = 13.28
+  assert.equal(await speaking, true)
+  assert.notEqual(window.characterVideo, release)
+  assert.equal(window.characterVideo.currentTime, 0)
+  assert.equal(release.playbackRate, 1)
+  assert.deepEqual(changes, ['idle', 'thinking', 'speaking'])
+  assert.deepEqual(session.snapshot().errors, [])
+  await until(() => session.snapshot().cache.pending === 0)
+  const { hits, misses } = session.snapshot().cache
+  await session.setState('thinking')
+  assert.deepEqual([session.snapshot().cache.hits, session.snapshot().cache.misses], [hits + 1, misses],
+    'the standby is back at the thinking entry')
+})
+
+test('a hand already coming down finishes on the same video', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 13)
+  const speaking = session.setState('speaking')
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(window.characterVideo, thinking)
+  assert.equal(thinking.playbackRate, 2)
+  thinking.time = 13.28
+  assert.equal(await speaking, true)
+  assert.equal(thinking.playbackRate, 1)
+  assert.ok(!session.snapshot().transitions.some((entry) => entry.state === 'hand-release'))
+})
+
+test('stopping while the hand comes down cancels speech and restores the playback rate', async (t) => {
+  const { session, thinking, changes } = await thinkingAt(t, 11.48)
+  const speaking = session.setState('speaking')
+  await until(() => session.snapshot().state === 'hand-release' && !session.snapshot().transitioning)
+  const release = window.characterVideo
+  assert.notEqual(release, thinking)
+  const idle = session.setState('idle')
+  assert.equal(await speaking, false)
+  assert.equal(await idle, true)
+  assert.equal(release.playbackRate, 1)
+  assert.deepEqual(changes, ['idle', 'thinking', 'idle'])
+  assert.equal(session.snapshot().state, 'idle')
+})
+
+test('a stalled hand release times out and still reaches speaking', async (t) => {
+  const { session } = await thinkingAt(t, 11.48)
+  // The release clip never advances, as when a device cannot keep up.
+  const started = performance.now()
+  assert.equal(await session.setState('speaking'), true)
+  assert.ok(performance.now() - started < 2000)
+  assert.equal(session.snapshot().state, 'speaking')
+  assert.equal(window.characterVideo.playbackRate ?? 1, 1)
+})
+
+test('a gesture requested while thinking keeps the speaking standby in place', async (t) => {
+  const { session } = await thinkingAt(t, 11.48)
+  assert.equal(await session.setState('greeting', true), true)
+  await until(() => session.snapshot().cache.pending === 0)
+  const hits = session.snapshot().cache.hits
+  assert.equal(await session.setState('speaking'), true)
+  assert.equal(session.snapshot().cache.hits, hits + 1)
+})
+
+test('two standbys are enough to lower the hand', async (t) => {
+  const { session, standbys } = await thinkingAt(t, 11.48, { memory: 4 })
+  assert.equal(standbys.length, 2)
+  const speaking = session.setState('speaking')
+  await until(() => window.characterVideo.playbackRate === 2)
+  assert.equal(window.characterVideo.seeks.at(-1), 12.48)
+  window.characterVideo.time = 13.28
+  assert.equal(await speaking, true)
+  assert.equal(session.snapshot().cache.misses, 0)
+})
+
+test('a hand still going up reaches the chin before it comes down', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 9.7)
+  const speaking = session.setState('speaking')
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(window.characterVideo, thinking)
+  assert.equal(thinking.playbackRate, 2)
+  thinking.time = 9.92
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(window.characterVideo, thinking, 'two frames short of the chin is still too early')
+  thinking.time = 10.01
+  await until(() => window.characterVideo !== thinking && window.characterVideo.playbackRate === 2)
+  window.characterVideo.time = 13.28
+  assert.equal(await speaking, true)
+  assert.equal(thinking.playbackRate, 1)
+})
+
+test('thinking loops without a cache miss once the release moment has passed', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 13.3, { memory: 4 })
+  // The timer was set from the start of the clip; run it now instead of waiting five seconds.
+  clearTimeout(session.loopTimer)
+  session.prepareLoopAfterRelease()
+  await until(() => thinking.src && standbyAt(session, 'thinking'))
+  thinking.time = 15.97
+  await until(() => session.snapshot().loops === 1)
+  assert.equal(session.snapshot().cache.misses, 0)
+  assert.ok(standbyAt(session, 'idle'), 'the speaking standby stays parked')
+})
+
+test('a loop before the release moment is handed back still keeps the speaking standby', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 15.97, { memory: 4 })
+  await until(() => session.snapshot().loops === 1)
+  assert.notEqual(window.characterVideo, thinking)
+  assert.ok(standbyAt(session, 'idle'))
+})
+
+test('without standby decoders the previous direct handoff is kept', async (t) => {
+  const { session } = await thinkingAt(t, 11.48, { standbyFailure: true })
+  assert.equal(await session.setState('speaking'), true)
+  assert.ok(!session.snapshot().transitions.some((entry) => entry.state === 'hand-release'))
+})
+
+function standbyAt(session, state) {
+  return session.cache.ready(state)
+}
+
+test('a hand release that times out mid-fade leaves no decoder at the hold rate', async (t) => {
+  const { session, active, standbys } = await thinkingAt(t, 11.48)
+  const release = [active, ...standbys].find((video) => video.currentTime === 12.48)
+  release.readyState = 1
+  const speaking = session.setState('speaking')
+  await until(() => release.plays > 0)
+  release.readyState = 4
+  await until(() => window.characterVideo === release)
+  assert.equal(release.playbackRate, 0.25)
+  session.releasing.abort()
+  assert.equal(await speaking, true)
+  await until(() => session.snapshot().cache.pending === 0)
+  assert.deepEqual([active, ...standbys].map((video) => video.playbackRate ?? 1), [1, 1, 1, 1])
+})
+
+test('stopping while the speaking clip decodes hands its standby to idle without rewinding it', async (t) => {
+  const { session, standby } = await thinkingWithUndecodedIdleStandby(t)
+  window.characterVideo.time = 8.5
+  const speaking = session.setState('speaking')
+  await until(() => standby.plays > 0)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const seeks = standby.seeks.length
+  const idle = session.setState('idle')
+  assert.equal(await speaking, false)
+  standby.readyState = 4
+  assert.equal(await idle, true)
+  assert.equal(standby.seeks.length, seeks, 'the cancelled handoff must not rewind it')
+  assert.equal(standby.paused, false)
+  assert.equal(window.characterVideo, standby)
+})
+
+test('going back to thinking while the release clip decodes succeeds', async (t) => {
+  const { session, active, standbys } = await thinkingAt(t, 11.48, { memory: 4 })
+  const release = [active, ...standbys].find((video) => video.currentTime === 12.48)
+  release.readyState = 1
+  const speaking = session.setState('speaking')
+  await until(() => release.plays > 0)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  // Seeks take real time on a device; a second rewind here would abort the first.
+  release.autoSeek = false
+  const thinking = session.setState('thinking')
+  assert.equal(await speaking, false)
+  release.readyState = 4
+  release.seeking = false
+  release.dispatchEvent(new Event('seeked'))
+  assert.equal(await thinking, true)
+  assert.deepEqual(session.snapshot().errors, [])
+})
+
+test('a hidden page skips the hand release so audio is not held for nothing', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 13)
+  document.visibilityState = 'hidden'
+  const speaking = session.setState('speaking')
+  assert.equal(session.snapshot().transitioning, true, 'the handoff to speaking starts at once')
+  assert.equal(thinking.playbackRate ?? 1, 1)
+  assert.equal(await speaking, true)
+})
+
+test('a refill redirected by the next motion is not reported as an error', async (t) => {
+  const { session, active, standbys } = fixture(t)
+  await session.start()
+  const videos = [active, ...standbys]
+  await until(() => session.snapshot().cache.pending === 0)
+  const outgoing = window.characterVideo
+  outgoing.autoSeek = false
+  await session.setState('thinking')
+  await until(() => outgoing.seeking && session.snapshot().cache.pending === 1)
+  await session.setState('idle')
+  for (const video of videos) {
+    video.autoSeek = true
+    if (video.seeking) { video.seeking = false; video.dispatchEvent(new Event('seeked')) }
+  }
+  await until(() => session.snapshot().cache.pending === 0)
+  assert.deepEqual(session.snapshot().errors, [])
 })
