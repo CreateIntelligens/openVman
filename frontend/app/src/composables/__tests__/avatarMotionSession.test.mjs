@@ -433,7 +433,10 @@ test('a hand still going up reaches the chin before it comes down', async (t) =>
   await new Promise((resolve) => setTimeout(resolve, 30))
   assert.equal(window.characterVideo, thinking)
   assert.equal(thinking.playbackRate, 2)
-  thinking.time = 9.9
+  thinking.time = 9.92
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(window.characterVideo, thinking, 'two frames short of the chin is still too early')
+  thinking.time = 10.01
   await until(() => window.characterVideo !== thinking && window.characterVideo.playbackRate === 2)
   window.characterVideo.time = 13.28
   assert.equal(await speaking, true)
