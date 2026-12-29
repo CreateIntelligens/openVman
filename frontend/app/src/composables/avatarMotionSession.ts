@@ -180,7 +180,8 @@ export class AvatarMotionSession {
           await this.revealFrame(requestSignal, state === HAND_RELEASE ? HAND_RELEASE_FADE_MS : FADE_MS)
           void this.cache?.refill()?.then(
             () => { if (!this.disposed) this.options.onUpdate() },
-            (error) => { if (!this.disposed) this.recordError(error) },
+            // 回填被下一個動作改派是正常流程，不算錯誤。
+            (error) => { if (!this.disposed && error?.name !== 'AbortError') this.recordError(error) },
           )
         },
         onChange: (state) => {
