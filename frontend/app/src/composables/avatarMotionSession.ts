@@ -49,7 +49,7 @@ export class AvatarMotionSession {
   private frozen = false
   private held: HTMLCanvasElement | null = null
   private canvas: HTMLCanvasElement | null = null
-  private incoming: { video: HTMLVideoElement, state: string, decoded?: boolean } | null = null
+  private incoming: { video: HTMLVideoElement, state: string, lease?: object, decoded?: boolean } | null = null
   private activeVideo: HTMLVideoElement
   private readonly errors: string[] = []
   private readonly externalAbort = () => this.dispose()
@@ -139,9 +139,9 @@ export class AvatarMotionSession {
           },
           // Only remember the standby here; it starts playing next while WASM keeps
           // drawing the outgoing motion, and is swapped in once it has a frame.
-          activateVideo: (selected: HTMLVideoElement, state: string) => {
+          activateVideo: (selected: HTMLVideoElement, state: string, lease?: object) => {
             this.assertActive()
-            this.incoming = { video: selected, state: cacheState(state) }
+            this.incoming = { video: selected, state: cacheState(state), lease }
           },
         } : {}),
         afterSeek: async (state, requestSignal, selected) => {
@@ -153,7 +153,7 @@ export class AvatarMotionSession {
             try { incoming.decoded = await this.waitForIncomingFrame(selected, requestSignal, segment) }
             catch (error) {
               if (this.incoming === incoming) this.incoming = null
-              void this.cache?.release(selected)?.catch(() => {})
+              void this.cache?.release(selected, incoming.lease!)?.catch(() => {})
               throw error
             }
             this.assertActive()
@@ -390,6 +390,8 @@ export class AvatarMotionSession {
 
   private nextHandStep(): HandReleaseStep | null {
     if (!this.player || this.player.transitioning || this.player.state !== 'thinking') return null
+    // 背景分頁不會更新畫面，放手只會讓聲音白等。
+    if (document.visibilityState === 'hidden') return null
     const step = handReleaseStep(this.activeVideo.currentTime)
     // 沒有備好放手段（待命播放器建立失敗、還在跳轉）就照原本的淡化切換。
     return step !== 'lowering' && !this.cache?.ready(HAND_RELEASE) ? null : step
@@ -426,6 +428,8 @@ export class AvatarMotionSession {
     try {
       if (this.disposed || !this.player || this.releasing !== abort) return false
       this.releasing = null
+      // 逾時的時候放手段可能剛換上來、還在放慢，也要記得恢復。
+      video ??= this.activeVideo
       return await this.player.setState('speaking')
     } finally {
       // 說話片在背景解碼時手還在放，換過去才恢復速度；中途取消也走這裡。

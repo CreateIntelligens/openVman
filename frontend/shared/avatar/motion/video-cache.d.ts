@@ -14,11 +14,11 @@ export class MotionVideoCache {
   });
   active: HTMLVideoElement;
   warm(): Promise<void>;
-  acquire(state: string, signal: AbortSignal): Promise<{ video: HTMLVideoElement; cacheHit: boolean }>;
+  acquire(state: string, signal: AbortSignal): Promise<{ video: HTMLVideoElement; cacheHit: boolean; lease: object }>;
   activate(video: HTMLVideoElement, state: string, options?: { deferRefill?: boolean; refillAs?: string }): void;
   ready(state: string): boolean;
   repark(from: string, to: string): Promise<void> | undefined;
-  release(video: HTMLVideoElement): Promise<void> | undefined;
+  release(video: HTMLVideoElement, lease: object): Promise<void> | undefined;
   refill(): Promise<void> | undefined;
   snapshot(): MotionCacheSnapshot;
   dispose(options?: { keepActive?: boolean }): void;

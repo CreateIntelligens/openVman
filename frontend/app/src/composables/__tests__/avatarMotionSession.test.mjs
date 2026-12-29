@@ -471,3 +471,61 @@ test('without standby decoders the previous direct handoff is kept', async (t) =
 function standbyAt(session, state) {
   return session.cache.ready(state)
 }
+
+test('a hand release that times out mid-fade leaves no decoder at the hold rate', async (t) => {
+  const { session, active, standbys } = await thinkingAt(t, 11.48)
+  const release = [active, ...standbys].find((video) => video.currentTime === 12.48)
+  release.readyState = 1
+  const speaking = session.setState('speaking')
+  await until(() => release.plays > 0)
+  release.readyState = 4
+  await until(() => window.characterVideo === release)
+  assert.equal(release.playbackRate, 0.25)
+  session.releasing.abort()
+  assert.equal(await speaking, true)
+  await until(() => session.snapshot().cache.pending === 0)
+  assert.deepEqual([active, ...standbys].map((video) => video.playbackRate ?? 1), [1, 1, 1, 1])
+})
+
+test('stopping while the speaking clip decodes hands its standby to idle without rewinding it', async (t) => {
+  const { session, standby } = await thinkingWithUndecodedIdleStandby(t)
+  window.characterVideo.time = 8.5
+  const speaking = session.setState('speaking')
+  await until(() => standby.plays > 0)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const seeks = standby.seeks.length
+  const idle = session.setState('idle')
+  assert.equal(await speaking, false)
+  standby.readyState = 4
+  assert.equal(await idle, true)
+  assert.equal(standby.seeks.length, seeks, 'the cancelled handoff must not rewind it')
+  assert.equal(standby.paused, false)
+  assert.equal(window.characterVideo, standby)
+})
+
+test('going back to thinking while the release clip decodes succeeds', async (t) => {
+  const { session, active, standbys } = await thinkingAt(t, 11.48, { memory: 4 })
+  const release = [active, ...standbys].find((video) => video.currentTime === 12.48)
+  release.readyState = 1
+  const speaking = session.setState('speaking')
+  await until(() => release.plays > 0)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  // Seeks take real time on a device; a second rewind here would abort the first.
+  release.autoSeek = false
+  const thinking = session.setState('thinking')
+  assert.equal(await speaking, false)
+  release.readyState = 4
+  release.seeking = false
+  release.dispatchEvent(new Event('seeked'))
+  assert.equal(await thinking, true)
+  assert.deepEqual(session.snapshot().errors, [])
+})
+
+test('a hidden page skips the hand release so audio is not held for nothing', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 13)
+  document.visibilityState = 'hidden'
+  const speaking = session.setState('speaking')
+  assert.equal(session.snapshot().transitioning, true, 'the handoff to speaking starts at once')
+  assert.equal(thinking.playbackRate ?? 1, 1)
+  assert.equal(await speaking, true)
+})

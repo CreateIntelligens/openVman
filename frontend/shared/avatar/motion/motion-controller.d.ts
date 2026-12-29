@@ -15,8 +15,8 @@ export interface MotionTransition {
 export interface MotionPlayerHooks {
   reuseContinuousSegment?: boolean;
   beforeSeek?: (state: string) => void;
-  acquireVideo?: (state: string, signal: AbortSignal) => Promise<{ video: HTMLVideoElement; cacheHit: boolean }>;
-  activateVideo?: (video: HTMLVideoElement, state: string) => void;
+  acquireVideo?: (state: string, signal: AbortSignal) => Promise<{ video: HTMLVideoElement; cacheHit: boolean; lease?: object }>;
+  activateVideo?: (video: HTMLVideoElement, state: string, lease?: object) => void;
   afterSeek?: (state: string, signal: AbortSignal, video: HTMLVideoElement) => Promise<void>;
   onChange?: (state: string) => void;
   onError?: (error: unknown) => void;
