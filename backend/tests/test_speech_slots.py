@@ -32,7 +32,7 @@ async def redis(monkeypatch):
     import redis.asyncio as aioredis
 
     client = aioredis.from_url(REDIS_URL)
-    # 結束時會清空整個資料庫；裡面有東西就不是測試專用的，不能碰。
+    # 測試會檢查「沒有留下任何 key」；裡面有東西就不是測試專用的，不能碰。
     if await client.dbsize():
         await client.aclose()
         pytest.fail("TEST_REDIS_URL is not empty; use a throwaway Redis")
@@ -42,7 +42,9 @@ async def redis(monkeypatch):
 
     monkeypatch.setattr(speech_slots, "get_redis", get)
     yield client
-    await client.flushdb()
+    await client.delete(
+        speech_slots._ACTIVE, speech_slots._WAITING, speech_slots._SEEN, speech_slots._LIVE,
+    )
     await client.aclose()
 
 
