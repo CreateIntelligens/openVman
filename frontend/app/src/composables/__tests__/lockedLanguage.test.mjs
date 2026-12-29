@@ -13,7 +13,7 @@ async function load(file) {
   });
   return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`);
 }
-const { resolveLockedLanguage, languageFromSearch, normalizeLockedLanguage } = await load("../../types/lockedLanguage.ts");
+const { choosesTaiwanese, resolveLockedLanguage, languageFromSearch, normalizeLockedLanguage, normalizeReplyLanguage } = await load("../../types/lockedLanguage.ts");
 const { createGreetingScheduler, fetchGreeting } = await load("../greeting.ts");
 
 test("the URL language beats the saved one, which beats no lock", () => {
@@ -29,6 +29,15 @@ test("values outside zh/en/es/ja/ko are ignored, in the URL and in storage", () 
   assert.equal(resolveLockedLanguage("?lang=fr", "ko"), "ko", "a bad URL value falls through to the saved language");
   assert.equal(normalizeLockedLanguage("klingon"), "");
   for (const code of ["zh", "en", "es", "ja", "ko"]) assert.equal(languageFromSearch(`?x=1&lang=${code}`), code);
+});
+
+test("Taiwanese can be saved as the answer language but never locks the text language", () => {
+  assert.equal(normalizeReplyLanguage("nan"), "nan");
+  assert.equal(normalizeReplyLanguage("klingon"), "");
+  assert.equal(resolveLockedLanguage("", "nan"), "", "the backend refuses nan as a locked language");
+  assert.equal(choosesTaiwanese("", "nan"), true);
+  assert.equal(choosesTaiwanese("?lang=en", "nan"), false, "the URL still wins");
+  assert.equal(choosesTaiwanese("", "zh"), false);
 });
 
 const KEY = { language: "es", personaId: "walter", projectId: "p1" };

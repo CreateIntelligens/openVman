@@ -1,6 +1,6 @@
 import { watch, type Ref } from "vue";
 import { saveSettings, type useSettingsStore } from "../stores/useSettingsStore";
-import { normalizeLockedLanguage } from "../types/lockedLanguage";
+import { normalizeReplyLanguage } from "../types/lockedLanguage";
 import type { ReplyMode } from "../types/replyMode";
 import type { useAvatarBootstrap } from "./useAvatarBootstrap";
 export function useAvatarSettings(
@@ -47,7 +47,7 @@ export function useAvatarSettings(
     saveSettings({ replyMode: mode });
   }
   function handleLockedLanguageChange(language: string): void {
-    saveSettings({ lockedLanguage: normalizeLockedLanguage(language) });
+    saveSettings({ lockedLanguage: normalizeReplyLanguage(language) });
   }
   watch(showSettings, (open) => {
     void fetchPersonas(settings.projectId, { syncSelected: true });

@@ -17,6 +17,17 @@ export function normalizeLockedLanguage(value: string | null | undefined): strin
   return LOCKED_LANGUAGES.some((option) => option.value === value) ? (value as string) : ''
 }
 
+/**
+ * 設定裡另外可以選台語：台語寫出來也是中文字，所以不鎖文字語言，只讓每一句都用
+ * 台語念、先查台語文件（跟聽出使用者講台語時一樣）。
+ */
+export const TAIWANESE_REPLY = 'nan'
+
+/** 設定存的值：鎖定的語言，或台語。 */
+export function normalizeReplyLanguage(value: string | null | undefined): string {
+  return value === TAIWANESE_REPLY ? TAIWANESE_REPLY : normalizeLockedLanguage(value)
+}
+
 /** 網址參數 ?lang=xx；其他值忽略。 */
 export function languageFromSearch(search: string): string {
   return normalizeLockedLanguage(new URLSearchParams(search).get('lang'))
@@ -29,6 +40,11 @@ export function resolveLockedLanguage(search: string, saved: string): string {
 
 export function urlLockedLanguage(): string {
   return typeof window === 'undefined' ? '' : languageFromSearch(window.location.search)
+}
+
+/** 設定選了台語，而且網址沒有另外指定語言。 */
+export function choosesTaiwanese(search: string, saved: string): boolean {
+  return !languageFromSearch(search) && saved === TAIWANESE_REPLY
 }
 
 export function activeLockedLanguage(saved: string): string {

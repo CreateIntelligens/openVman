@@ -4,7 +4,7 @@ import {
   normalizeAvatarBackgroundFit,
   normalizeAvatarBackgroundId,
 } from "../types/avatarBackground"
-import { normalizeLockedLanguage } from "../types/lockedLanguage"
+import { normalizeReplyLanguage } from "../types/lockedLanguage"
 import { normalizeReplyMode } from "../types/replyMode"
 import { normalizeVoiceMode } from "../types/voiceMode"
 import {
@@ -36,7 +36,7 @@ function loadState() {
     backgroundFit: normalizeAvatarBackgroundFit(readPref(STORAGE_KEYS.BACKGROUND_FIT, "cover")),
     cameraPreviewScale: normalizeCameraPreviewScale(readPref(STORAGE_KEYS.CAMERA_PREVIEW_SCALE, "1")),
     replyMode: normalizeReplyMode(readPref(STORAGE_KEYS.REPLY_MODE, "fast")),
-    lockedLanguage: normalizeLockedLanguage(readPref(STORAGE_KEYS.LOCKED_LANGUAGE, "")),
+    lockedLanguage: normalizeReplyLanguage(readPref(STORAGE_KEYS.LOCKED_LANGUAGE, "")),
   }
 }
 
@@ -121,19 +121,43 @@ async function pullAccountSettings(accountId: string): Promise<void> {
   Object.assign(state, saved)
 }
 
+let unsent: { scope: string; values: Record<string, string> } | null = null
+let sending = false
+
+/**
+ * Send the latest settings, one request at a time.
+ *
+ * 按一次套用會連續存好幾個欄位（引擎、聲音…）。各送各的話，先送的可能後到，舊聲音就
+ * 蓋掉新的，引擎與聲音配不起來。所以同時改的併成一筆，前一筆回來才送下一筆。
+ */
 async function pushAccountSettings(patch: Partial<SettingsState>): Promise<void> {
-  if (!currentPrefScope()) return
+  const scope = currentPrefScope()
+  if (!scope) return
   const values = Object.fromEntries(
     Object.entries(patch).map(([field, value]) => [field, String(value)]),
   )
+  unsent = { scope, values: { ...(unsent?.scope === scope ? unsent.values : {}), ...values } }
+  if (sending) return
+  sending = true
   try {
-    await apiFetch(PREFERENCES_PATH, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ values }),
-    })
-  } catch {
-    // 存不到後端就只留在這台；下次按套用會再送一次。
+    await Promise.resolve()
+    while (unsent) {
+      const next: { scope: string; values: Record<string, string> } = unsent
+      unsent = null
+      // 等待期間換了帳號，這份就不能存到現在這個人身上。
+      if (next.scope !== currentPrefScope()) continue
+      try {
+        await apiFetch(PREFERENCES_PATH, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ values: next.values }),
+        })
+      } catch {
+        // 存不到後端就只留在這台；下次按套用會再送一次。
+      }
+    }
+  } finally {
+    sending = false
   }
 }
 

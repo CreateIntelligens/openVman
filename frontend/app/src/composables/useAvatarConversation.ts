@@ -14,12 +14,12 @@ import { reportClientEvent } from "./useClientDiagnostics";
 import { useTtsStreamer, type TtsProvider } from "./useTtsStreamer";
 import { useTypewriter } from "./useTypewriter";
 import type { useAvatarStage } from "./useAvatarStage";
-import type { useLanguageRoutes } from "./useLanguageRoutes";
+import { TAIWANESE_ROUTE, type useLanguageRoutes } from "./useLanguageRoutes";
 import type { useTurnTiming } from "./useTurnTiming";
 import type { useSettingsStore } from "../stores/useSettingsStore";
 import type StatusToast from "../components/StatusToast.vue";
 import { serverErrorText } from "../utils/serverErrorText";
-import { activeLockedLanguage } from "../types/lockedLanguage";
+import { activeLockedLanguage, choosesTaiwanese } from "../types/lockedLanguage";
 import type { Greeting } from "./greeting";
 import { speechStartLeadMs } from "../../../shared/avatar/speechStartLead";
 import { activeAvatarVideo } from "./activeAvatarVideo"
@@ -218,8 +218,15 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     replySpeech.collect(text);
   }
 
-  /** TTS 參數：使用者真的講台語（且有台語分流）才換 CosyVoice，後端會再核對一次。 */
-  function languageRoutesSpeakOptions(speechLanguage: string | null) {
+  /** 設定選了台語；專案沒開台語，或在「可以使用的語言」關掉了，就當作沒選。 */
+  function repliesInTaiwanese(): boolean {
+    return languageRoutes.taiwaneseOn.value
+      && choosesTaiwanese(window.location.search, settings.lockedLanguage);
+  }
+
+  /** TTS 參數：使用者講台語或選了用台語回答（且有台語分流）才換 CosyVoice，後端會再核對一次。 */
+  function languageRoutesSpeakOptions(heardLanguage: string | null) {
+    const speechLanguage = repliesInTaiwanese() ? TAIWANESE_ROUTE : heardLanguage;
     const { provider, switched } = languageRoutes.ttsProviderFor(
       settings.ttsProvider,
       speechLanguage,
@@ -242,6 +249,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     mode: settings.voiceMode,
     replyMode: () => settings.replyMode,
     language: () => activeLockedLanguage(settings.lockedLanguage),
+    preferredLanguage: () => (repliesInTaiwanese() ? TAIWANESE_ROUTE : ""),
     onAudioChunk: (data) => {
       // Live 模式由 Gemini 直接出聲音，沒有另外的 TTS。
       turnTiming.mark("first_audio");
