@@ -6,7 +6,7 @@ import {
   type FrameSyncMarkerRepair,
 } from '../../../shared/avatar/avatarFrameSyncRepair'
 import type { OpenVmanAvatarRuntimeInstance } from '../types/openVmanAvatarRuntime'
-import { AvatarLoadError, type LoadFailureType } from './avatarLoadFailure'
+import { AvatarLoadError, ENGINE_BROKEN_MESSAGE, isEngineBroken, type LoadFailureType } from './avatarLoadFailure'
 import { isPlaybackBlocked, playAvatarVideo } from './mediaPlayback'
 import {
   installIdleLipSyncBypass,
@@ -226,6 +226,13 @@ export function useOpenVmanAvatarRuntime() {
     try {
       await ensureAvatarRuntimeScript()
       failureType = 'wasm'
+      // 登入過期後馬上重新登入時，舊舞台和新舞台會一起等同一份腳本；引擎每頁只能建一次，
+      // 各建一次就兩個都壞（createVertexArray of undefined、memory access out of bounds）。
+      if (runtimeInitPromise) {
+        const shared = await runtimeInitPromise
+        isReady.value = true
+        return shared
+      }
       idleLipSyncBypass ??= installIdleLipSyncBypass()
       frameSyncMarkerRepair ??= installFrameSyncMarkerRepair()
       if (typeof window.createQtAppInstance !== 'function') {
@@ -388,9 +395,10 @@ export function useOpenVmanAvatarRuntime() {
     } catch (caughtError) {
       if (loadId !== latestLoad) return
       const described = describeWasmError(caughtError, runtime)
-      error.value = described
+      const engineBroken = isEngineBroken(caughtError)
+      error.value = engineBroken ? ENGINE_BROKEN_MESSAGE : described
       console.error('[OpenVmanAvatarRuntime] loadCharacter failed:', described, caughtError)
-      throw new AvatarLoadError(failureType, described, caughtError)
+      throw new AvatarLoadError(engineBroken ? 'engine' : failureType, described, caughtError)
     } finally {
       if (loadId === latestLoad) isLoading.value = false
     }

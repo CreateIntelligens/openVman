@@ -288,3 +288,47 @@ test("an older character load that finishes last does not overwrite the newer on
   assert.equal(avatar.isLoading.value, false);
   assert.deepEqual(runtime.processed, [JSON.stringify({ name: "1014" })]);
 });
+
+test("only an engine that never got WebGL counts as broken, in every browser's wording", async () => {
+  const { outputFiles: built } = await build({
+    entryPoints: [resolve(__dirname, "../avatarLoadFailure.ts")],
+    bundle: true, write: false, platform: "node", format: "esm", logLevel: "error",
+  });
+  const { isEngineBroken } = await import(
+    `data:text/javascript;base64,${Buffer.from(built[0].text).toString("base64")}`
+  );
+  for (const message of [
+    "Cannot read properties of undefined (reading 'createVertexArray')",
+    "GLctx is undefined",
+    "undefined is not an object (evaluating 'GLctx[createFunction]')",
+  ]) assert.equal(isEngineBroken(new TypeError(message)), true, message);
+  assert.equal(isEngineBroken(new WebAssembly.RuntimeError("memory access out of bounds")), true);
+  assert.equal(isEngineBroken(new TypeError("Failed to fetch")), false);
+  assert.equal(isEngineBroken(new Error("角色資料是空的")), false);
+  assert.equal(isEngineBroken(10609760), false);
+});
+
+test("two stages waiting for the same engine script start the engine once", async (t) => {
+  // 登入過期、瀏覽器自動填好帳密馬上登入：舊舞台與新舞台都在等引擎檔（2026-12-29）。
+  const { document, scripts } = createFakeDom();
+  const context = { clearRect() {}, drawImage() {}, getImageData() {} };
+  document.getElementById = () => ({ width: 720, height: 1280, isConnected: true, getContext: () => context });
+  installGlobals(t, { document, runtime: createFakeRuntime(), video: fakeVideo() });
+  const { useOpenVmanAvatarRuntime } = await loadRuntimeModule();
+  const before = useOpenVmanAvatarRuntime();
+  const after = useOpenVmanAvatarRuntime();
+  const both = Promise.all([before.initWasm(), after.initWasm()]);
+  await new Promise((done) => setTimeout(done, 0));
+  let started = 0;
+  const runtime = createFakeRuntime();
+  globalThis.window.createQtAppInstance = async () => {
+    started += 1;
+    await new Promise((done) => setTimeout(done, 5));
+    return runtime;
+  };
+  scripts[0].fire("load");
+  const [first, second] = await both;
+  assert.equal(started, 1);
+  assert.equal(first, second);
+  assert.equal(after.isReady.value, true);
+});

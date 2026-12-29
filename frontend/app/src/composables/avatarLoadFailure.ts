@@ -1,6 +1,6 @@
 import type { BrowserFamily } from './useClientDiagnostics'
 
-export type LoadFailureType = 'script' | 'wasm' | 'character_data' | 'unknown'
+export type LoadFailureType = 'script' | 'wasm' | 'engine' | 'character_data' | 'unknown'
 
 export class AvatarLoadError extends Error {
   constructor(readonly failureType: LoadFailureType, message: string, readonly cause: unknown) {
@@ -10,6 +10,20 @@ export class AvatarLoadError extends Error {
 
 export function classifyLoadFailure(error: unknown): LoadFailureType {
   return error instanceof AvatarLoadError ? error.failureType : 'unknown'
+}
+
+/** 給使用者看的說法；原始訊息只進診斷回報。 */
+export const ENGINE_BROKEN_MESSAGE = '虛擬人的繪圖功能沒有啟動'
+
+/**
+ * 引擎啟動了、卻沒有拿到 WebGL：啟動當下舞台不在頁面上，或瀏覽器暫時給不出來。
+ * 引擎每頁只能建一次，之後載哪個人物都會失敗，只有整頁重新載入救得回來。
+ * Chrome 的訊息帶函式名，Firefox 與 Safari 帶的是引擎裡的變數名。
+ * WASM 執行到一半中斷（memory access out of bounds）後，同一個引擎也不能再用。
+ */
+export function isEngineBroken(error: unknown): boolean {
+  if (error instanceof WebAssembly.RuntimeError) return true
+  return error instanceof TypeError && /createVertexArray|GLctx/.test(error.message)
 }
 
 const LOAD_FAILURES_KEY = 'openvman.avatar.load_failures'
