@@ -409,13 +409,6 @@ test("an engine script that failed to download is retried on the same page", asy
 
 test("a server that never answers counts as unreachable instead of blocking recovery", async (t) => {
   const page = fakePage(t);
-  let abort;
-  t.mock.method(AbortSignal, "timeout", (ms) => {
-    assert.ok(ms > 0 && ms <= 10_000);
-    const controller = new AbortController();
-    abort = () => controller.abort(new DOMException("timed out", "TimeoutError"));
-    return controller.signal;
-  });
   t.mock.method(globalThis, "fetch", (_url, { method, signal } = {}) => method === "HEAD"
     ? new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)))
     : Promise.resolve(new Response(null, { status: 204 })));
@@ -424,8 +417,17 @@ test("a server that never answers counts as unreachable instead of blocking reco
   const booting = stage.bootstrapRenderer();
   await flush();
   assert.equal(stage.fatalError.value, null);
-  abort();
+  t.mock.timers.tick(5000);
   await booting;
   assert.equal(stage.fatalError.value.code, "AVATAR_RENDERER");
   assert.equal(page.reloads, 0);
+});
+
+test("a browser without AbortSignal.timeout still reloads a broken engine by itself", async (t) => {
+  const page = fakePage(t);
+  const original = AbortSignal.timeout;
+  AbortSignal.timeout = undefined;
+  t.after(() => { AbortSignal.timeout = original; });
+  await createStage(createFakeWasm({ loadFailures: ["engine"] })).stage.bootstrapRenderer();
+  assert.equal(page.reloads, 1);
 });
