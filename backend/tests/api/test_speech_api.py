@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import logging
 import tempfile
+import threading
 import wave
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -415,3 +417,42 @@ def test_uploads_are_deleted(api, breeze, scratch):
         speech_api.ingestion_audio.transcribe_with = original
     assert seen == [1]
     assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize("reply", [
+    {}, ["x"], {"text": None}, {"text": "ok", "duration": "bad"},
+])
+def test_malformed_engine_answer_is_a_502_not_a_success(api, breeze, log_lines, reply):
+    breeze["reply"] = reply
+    assert _transcribe(api, response_format="verbose_json").status_code == 502
+    entry = next(json.loads(x) for x in log_lines if '"speech_api"' in x)
+    assert entry["status"] == 502
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", [
+    lambda path: ingestion_audio.transcribe_with("breeze", path, audio_seconds=1),
+    # 對話用的那條同樣會在逾時時取消。
+    lambda path: ingestion_audio._transcribe_breeze(path, "t"),
+])
+async def test_cancelled_conversion_leaves_no_recording(monkeypatch, scratch, call):
+    started, finish = threading.Event(), threading.Event()
+
+    def slow(path):
+        handle = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        handle.close()
+        started.set()
+        finish.wait(5)
+        return handle.name, handle.name
+
+    monkeypatch.setattr(ingestion_audio, "_as_wav", slow)
+    task = asyncio.create_task(call("a.webm"))
+    await asyncio.to_thread(started.wait, 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(list(scratch.iterdir())) == 1
+    finish.set()
+    async with asyncio.timeout(3):
+        while list(scratch.iterdir()):
+            await asyncio.sleep(0.01)

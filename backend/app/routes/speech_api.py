@@ -251,6 +251,8 @@ async def create_transcription(
                     result = await ingestion_audio.transcribe_with(
                         model, tmp_path, prompt=prompt, audio_seconds=seconds,
                     )
+                    # 在這裡就組好：引擎回了奇怪的型別也算它失敗，不能先記成功再回 500。
+                    transcription = _transcription(result, model, seconds, response_format)
                 except Exception as exc:
                     raise HTTPException(
                         status_code=502, detail=f"{model} 辨識失敗",
@@ -264,11 +266,16 @@ async def create_transcription(
         finally:
             await file.close()
             cleanup_temp_path(tmp_path)
-    call_text = str(result.get("text") or "")
+    return transcription
+
+
+def _transcription(
+    result: dict, model: str, seconds: float, response_format: str,
+) -> Transcription:
     if response_format == "json":
-        return Transcription(text=call_text)
+        return Transcription(text=result["text"])
     return Transcription(
-        text=call_text,
+        text=result["text"],
         model=model,
         duration=result.get("duration") or seconds,
         suspect=result.get("suspect"),

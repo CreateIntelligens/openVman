@@ -18,6 +18,7 @@ from app import speech_slots
 from app.speech_slots import (
     CallerGone,
     LimiterUnavailable,
+    LiveSpeechMiddleware,
     QueueFull,
     speech_slot,
 )
@@ -125,8 +126,8 @@ async def test_slot_of_a_dead_worker_expires_but_a_live_one_is_renewed(redis, mo
     monkeypatch.setattr(speech_slots, "RENEW_SECONDS", 0.1)
     # 死掉的 worker：名額在，但沒有人續約。
     assert await redis.eval(
-        speech_slots._ACQUIRE, 3, speech_slots._ACTIVE, speech_slots._WAITING,
-        speech_slots._SEEN, "dead", 1, 400, 5000, 64,
+        speech_slots._ACQUIRE, 4, speech_slots._ACTIVE, speech_slots._WAITING,
+        speech_slots._SEEN, speech_slots._LIVE, "dead", 1, 400, 5000, 64,
     ) == 1
     async with speech_slot(limit=1, wait_seconds=2) as waited:
         assert waited >= 0.2
@@ -144,3 +145,69 @@ async def test_cancelled_request_returns_its_slot(redis):
     with pytest.raises(asyncio.CancelledError):
         await task
     await _hold(wait_seconds=0.3)
+
+
+@pytest.mark.asyncio
+async def test_caller_already_gone_never_gets_a_free_slot(monkeypatch):
+    class Free:
+        async def eval(self, *_):
+            return 1
+
+    async def get():
+        return Free()
+
+    monkeypatch.setattr(speech_slots, "get_redis", get)
+    with pytest.raises(CallerGone):
+        async with speech_slot(limit=1, wait_seconds=1, gone=lambda: True):
+            pytest.fail("ran for nobody")
+
+
+def _live_app(seconds: float, path: str = "/api/v1/tts/stream"):
+    async def app(scope, receive, send):
+        await asyncio.sleep(seconds)
+
+    async def request():
+        await LiveSpeechMiddleware(app)(
+            {"type": "http", "method": "POST", "path": path}, None, None,
+        )
+
+    return request
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_batch_waits_for_the_conversation_to_finish(redis):
+    live = asyncio.create_task(_live_app(0.6)())
+    await asyncio.sleep(0.1)
+    async with speech_slot(limit=2, wait_seconds=5) as waited:
+        assert live.done()
+        assert waited >= 0.4
+    await live
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_other_requests_do_not_hold_up_the_batch(redis):
+    other = asyncio.create_task(_live_app(0.6, "/api/v1/projects")())
+    await asyncio.sleep(0.1)
+    async with speech_slot(limit=2, wait_seconds=5) as waited:
+        assert waited < 0.3
+    await other
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_instant_conversation_request_leaves_no_mark(redis):
+    await asyncio.gather(*(_live_app(0)() for _ in range(20)))
+    await asyncio.sleep(0.2)
+    assert await redis.keys("*") == []
+
+
+@pytest.mark.asyncio
+async def test_conversation_never_waits_for_redis(monkeypatch):
+    async def stuck():
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(speech_slots, "get_redis", stuck)
+    async with asyncio.timeout(0.5):
+        await _live_app(0)()
