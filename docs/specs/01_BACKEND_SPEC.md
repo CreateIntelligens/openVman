@@ -407,7 +407,8 @@ Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`�
 - **辨識**走 `ingestion_audio.transcribe_with()`：只跑指定的引擎，Breeze 的回應原樣交回（可疑段落不清空、重複句不收掉），不判斷語言。
 - **合成**只開 IndexTTS、VoxCPM、CosyVoice，不備援、不讀寫 TTS 快取，也不打 `NORMALIZE_API_URL`（那支服務會把每一句記下來排審核），數字改用本機規則念。要用 Edge 或 Gemini 請走 `/v1/audio/speech`。
 - **同時數**：兩個端點合計最多 `SPEECH_API_MAX_CONCURRENT`（2），計數與排隊在 Redis（`app/speech_slots.py`），全部 worker 共用、先到先得；等超過 `SPEECH_API_QUEUE_SECONDS`（60）或已有 64 個在排就回 429。名額每 10 秒續約，worker 中途死掉 30 秒內自己釋出。Redis 不通時回 503，不放行。
-- **不影響對話**：這些請求標成批次流量（`upstream_guard.as_batch_client`），成功與失敗都不動斷路器；`upstream_attempt` 與用量紀錄多一個 `client`，錯誤只留類型，因為上游的錯誤本文可能把送去的文字抄回來。
+- **讓路給對話**：`LiveSpeechMiddleware` 在對話請求（`/api/v1/asr/transcribe`、`/api/v1/chat`、`/api/v1/chat/stream`、`/api/v1/tts/stream`、`/v1/audio/speech` 與試用語音）進行中時，在 Redis 留一個標記，這段期間不放新的批次，已經在跑的跑完為止。標記在背景寫，對話不等 Redis；worker 死掉沒清到時 30 秒後失效。對話一直不停時批次會排到 429。
+- **不動斷路器**：這些請求標成批次流量（`upstream_guard.as_batch_client`），成功與失敗都不動斷路器；`upstream_attempt` 與用量紀錄多一個 `client`，錯誤只留類型，因為上游的錯誤本文可能把送去的文字抄回來。
 - **服務帳號**：名稱等於 `SPEECH_API_SERVICE_USERNAME` 的帳號只能打這兩個端點，其他路徑（含 WebSocket）一律 403，也不受每把 key 每分鐘上限管制（內網所有人共用一把）。內網免金鑰由主機 nginx 補上它的 key，見 [Native nginx 說明](../../infra/nginx/native/README.md#speech-api-without-a-key-on-the-lan)。
 - **紀錄**：每個請求一行 `speech_api` 事件，欄位是 `client`、`username`、`endpoint`、`engine`、`status`、`audio_seconds` 或 `chars`、`waited_ms`、`elapsed_ms`。
 
