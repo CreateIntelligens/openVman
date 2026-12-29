@@ -335,9 +335,10 @@ async function thinkingAt(t, time, options) {
   return { ...context, thinking: window.characterVideo }
 }
 
-test('hand release applies only while the hand is at the chin or already coming down', () => {
+test('hand release covers the hand going up, at the chin and coming down', () => {
   const at = (frame) => handReleaseStep(8 + frame / 25)
-  assert.deepEqual([0, 30, 42, 48].map(at), [null, null, null, null])
+  assert.deepEqual([0, 30, 39].map(at), [null, null, null])
+  assert.deepEqual([40, 44, 48].map(at), ['raising', 'raising', 'raising'])
   assert.deepEqual([49, 62, 87, 111].map(at), ['chin', 'chin', 'chin', 'chin'])
   assert.deepEqual([112, 125, 131].map(at), ['lowering', 'lowering', 'lowering'])
   assert.deepEqual([132, 162, 199].map(at), [null, null, null])
@@ -364,9 +365,10 @@ test('speaking from the chin pose plays the hand coming down before it resolves'
   assert.deepEqual(changes, ['idle', 'thinking', 'speaking'])
   assert.deepEqual(session.snapshot().errors, [])
   await until(() => session.snapshot().cache.pending === 0)
-  const hits = session.snapshot().cache.hits
-  await session.setState('greeting')
-  assert.equal(session.snapshot().cache.hits, hits + 1, 'the borrowed standby is back at the greeting entry')
+  const { hits, misses } = session.snapshot().cache
+  await session.setState('thinking')
+  assert.deepEqual([session.snapshot().cache.hits, session.snapshot().cache.misses], [hits + 1, misses],
+    'the standby is back at the thinking entry')
 })
 
 test('a hand already coming down finishes on the same video', async (t) => {
@@ -414,8 +416,55 @@ test('a gesture requested while thinking keeps the speaking standby in place', a
   assert.equal(session.snapshot().cache.hits, hits + 1)
 })
 
-test('without a standby for the hand release the previous direct handoff is kept', async (t) => {
-  const { session } = await thinkingAt(t, 11.48, { memory: 4 })
+test('two standbys are enough to lower the hand', async (t) => {
+  const { session, standbys } = await thinkingAt(t, 11.48, { memory: 4 })
+  assert.equal(standbys.length, 2)
+  const speaking = session.setState('speaking')
+  await until(() => window.characterVideo.playbackRate === 2)
+  assert.equal(window.characterVideo.seeks.at(-1), 12.48)
+  window.characterVideo.time = 13.28
+  assert.equal(await speaking, true)
+  assert.equal(session.snapshot().cache.misses, 0)
+})
+
+test('a hand still going up reaches the chin before it comes down', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 9.7)
+  const speaking = session.setState('speaking')
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.equal(window.characterVideo, thinking)
+  assert.equal(thinking.playbackRate, 2)
+  thinking.time = 9.9
+  await until(() => window.characterVideo !== thinking && window.characterVideo.playbackRate === 2)
+  window.characterVideo.time = 13.28
+  assert.equal(await speaking, true)
+  assert.equal(thinking.playbackRate, 1)
+})
+
+test('thinking loops without a cache miss once the release moment has passed', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 13.3, { memory: 4 })
+  // The timer was set from the start of the clip; run it now instead of waiting five seconds.
+  clearTimeout(session.loopTimer)
+  session.prepareLoopAfterRelease()
+  await until(() => thinking.src && standbyAt(session, 'thinking'))
+  thinking.time = 15.97
+  await until(() => session.snapshot().loops === 1)
+  assert.equal(session.snapshot().cache.misses, 0)
+  assert.ok(standbyAt(session, 'idle'), 'the speaking standby stays parked')
+})
+
+test('a loop before the release moment is handed back still keeps the speaking standby', async (t) => {
+  const { session, thinking } = await thinkingAt(t, 15.97, { memory: 4 })
+  await until(() => session.snapshot().loops === 1)
+  assert.notEqual(window.characterVideo, thinking)
+  assert.ok(standbyAt(session, 'idle'))
+})
+
+test('without standby decoders the previous direct handoff is kept', async (t) => {
+  const { session } = await thinkingAt(t, 11.48, { standbyFailure: true })
   assert.equal(await session.setState('speaking'), true)
   assert.ok(!session.snapshot().transitions.some((entry) => entry.state === 'hand-release'))
 })
+
+function standbyAt(session, state) {
+  return session.cache.ready(state)
+}
