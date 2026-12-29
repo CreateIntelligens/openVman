@@ -288,3 +288,21 @@ test("an older character load that finishes last does not overwrite the newer on
   assert.equal(avatar.isLoading.value, false);
   assert.deepEqual(runtime.processed, [JSON.stringify({ name: "1014" })]);
 });
+
+test("only an engine that never got WebGL counts as broken, in every browser's wording", async () => {
+  const { outputFiles: built } = await build({
+    entryPoints: [resolve(__dirname, "../avatarLoadFailure.ts")],
+    bundle: true, write: false, platform: "node", format: "esm", logLevel: "error",
+  });
+  const { isEngineBroken } = await import(
+    `data:text/javascript;base64,${Buffer.from(built[0].text).toString("base64")}`
+  );
+  for (const message of [
+    "Cannot read properties of undefined (reading 'createVertexArray')",
+    "GLctx is undefined",
+    "undefined is not an object (evaluating 'GLctx[createFunction]')",
+  ]) assert.equal(isEngineBroken(new TypeError(message)), true, message);
+  assert.equal(isEngineBroken(new TypeError("Failed to fetch")), false);
+  assert.equal(isEngineBroken(new Error("角色資料是空的")), false);
+  assert.equal(isEngineBroken(10609760), false);
+});

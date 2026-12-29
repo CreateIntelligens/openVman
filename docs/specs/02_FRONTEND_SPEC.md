@@ -70,9 +70,10 @@
 
 `useAvatarStage.bootstrapRenderer` 依序：初始化引擎並等專案決定 → 載入該專案的人物清單 → 挑選人物（偏好、帳號預設、清單第一個）→ 載入角色。
 
-* 失敗時依 2、4、8 秒退避重試，依失敗階段記錄 `script`、`wasm`、`character_data` 或 `unknown`；帳號沒有可用人物時不重試。上一次失敗是 `character_data` 時，下一次自動或手動重試用 `cache: "reload"` 抓角色資料，`01.webm` 的請求網址加上 `?r=<時間戳>`。
-* 重試用完且引擎本身沒起來時，整頁重新載入一次（以 sessionStorage 記錄，5 分鐘內不重複），避免無限重新整理。
-* 仍失敗則顯示全螢幕錯誤 `AVATAR_RENDERER`，按「重試」重新跑一次開場流程。
+* 失敗時依 2、4、8 秒退避重試，依失敗階段記錄 `script`、`wasm`、`engine`、`character_data` 或 `unknown`；帳號沒有可用人物時不重試。上一次失敗是 `character_data` 時，下一次自動或手動重試用 `cache: "reload"` 抓角色資料，`01.webm` 的請求網址加上 `?r=<時間戳>`。
+* `engine` 表示引擎啟動了卻沒有拿到 WebGL（啟動當下舞台不在頁面上，或瀏覽器暫時給不出來）。引擎每頁只能建一次，所以不退避重試，直接整頁重新載入。
+* 引擎壞掉，或重試用完且引擎本身沒起來時，整頁重新載入一次（以 sessionStorage 記錄，5 分鐘內不重複），避免無限重新整理。
+* 仍失敗則顯示全螢幕錯誤 `AVATAR_RENDERER`，按「重試」重新跑一次開場流程，引擎壞掉時改為整頁重新載入。沒人按也會自己再試：引擎沒起來或壞掉每 5 分鐘重新載入一次，其他失敗每分鐘重跑開場流程，成功後錯誤畫面自動消失。
 * 連續失敗次數存在 `sessionStorage` 的 `openvman.avatar.load_failures`，角色成功載入後清除。累積三次以上且進入錯誤畫面時，LINE、Facebook、Instagram 內建瀏覽器會提示改用 Safari 或 Chrome，iPhone／iPad 會提示檢查低耗電模式，各瀏覽器都會顯示網路連線建議。
 * 專案切換後設定值換了人物時，`syncCharacter` 讓舞台跟著載入。
 

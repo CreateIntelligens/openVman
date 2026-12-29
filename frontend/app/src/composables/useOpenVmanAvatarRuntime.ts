@@ -6,7 +6,7 @@ import {
   type FrameSyncMarkerRepair,
 } from '../../../shared/avatar/avatarFrameSyncRepair'
 import type { OpenVmanAvatarRuntimeInstance } from '../types/openVmanAvatarRuntime'
-import { AvatarLoadError, type LoadFailureType } from './avatarLoadFailure'
+import { AvatarLoadError, ENGINE_BROKEN_MESSAGE, isEngineBroken, type LoadFailureType } from './avatarLoadFailure'
 import { isPlaybackBlocked, playAvatarVideo } from './mediaPlayback'
 import {
   installIdleLipSyncBypass,
@@ -388,9 +388,10 @@ export function useOpenVmanAvatarRuntime() {
     } catch (caughtError) {
       if (loadId !== latestLoad) return
       const described = describeWasmError(caughtError, runtime)
-      error.value = described
+      const engineBroken = isEngineBroken(caughtError)
+      error.value = engineBroken ? ENGINE_BROKEN_MESSAGE : described
       console.error('[OpenVmanAvatarRuntime] loadCharacter failed:', described, caughtError)
-      throw new AvatarLoadError(failureType, described, caughtError)
+      throw new AvatarLoadError(engineBroken ? 'engine' : failureType, described, caughtError)
     } finally {
       if (loadId === latestLoad) isLoading.value = false
     }
