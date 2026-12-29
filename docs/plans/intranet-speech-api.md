@@ -1,6 +1,6 @@
 # 內網語音 API：給同事的程式用的語音轉文字與文字轉語音
 
-狀態：Draft（2026-12-29）。使用者確認前維持 Draft。
+狀態：Draft（2026-12-29）。程式已完成並在 dev 測試，使用者確認前維持 Draft。用法見[內網語音 API](../guides/intranet-speech-api.md)，實作說明見[後端規格](../specs/01_BACKEND_SPEC.md#內網語音-apiapispeechv1)。
 
 ## 要解決什麼
 
@@ -35,7 +35,10 @@
 
 ### 文字轉語音 `POST /audio/speech`
 
-沿用現有端點。免金鑰時只開自架引擎（IndexTTS、VoxCPM、CosyVoice），失敗時不退到 Edge 或 Gemini。
+另開端點，不直接沿用 `/v1/audio/speech`：前台自己在用那一支，同時數上限掛上去會限到正式站對話，而且它會把音檔存進快取。`model` 指定引擎，只開自架的 IndexTTS、VoxCPM、CosyVoice，有沒有帶金鑰都一樣；失敗就回 502，不換別家。要用 Edge 或 Gemini 的程式本來就能打 `/v1/audio/speech`，不占 GPU。
+
+- IndexTTS 平常會先把文字送到 `NORMALIZE_API_URL` 整理，那支服務會記下每一句，所以這裡改用本機規則，數字的念法可能略有不同。
+- 不轉檔：IndexTTS 出 wav，CosyVoice 與 VoxCPM 出 mp3。
 
 ### 誰在用
 
@@ -55,7 +58,9 @@
 
 ## 不存內容
 
-暫存檔用完即刪。紀錄只有 `X-Client`、端點、引擎、秒數或字數、耗時與結果，不含錄音、文字、詞彙表。引擎服務本身會不會留檔要另外確認。
+暫存檔用完即刪。紀錄只有 `X-Client`、端點、引擎、秒數或字數、耗時與結果，不含錄音、文字、詞彙表。
+
+引擎本身（2026-12-29 查 GPU 主機上的程式與紀錄）：Breeze 不留錄音與文字；CosyVoice 走我們這條路只查詞表，不呼叫外部模型，紀錄裡沒有文字；**VoxCPM 的執行紀錄會寫出要念的文字**，已寫進使用說明，要不要改那邊的程式另外決定；IndexTTS 那台主機沒有登入權限，沒查。
 
 ## 驗收
 
