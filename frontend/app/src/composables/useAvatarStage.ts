@@ -15,6 +15,8 @@ const RUNTIME_RELOAD_KEY = "openvman.avatar.runtime_reload_at";
 const RUNTIME_RELOAD_COOLDOWN_MS = 5 * 60 * 1000;
 // 錯誤畫面沒人按重試時（展示機台、大廳螢幕）自己再試的間隔。
 const AUTO_RETRY_MS = 60 * 1000;
+// 伺服器接了連線卻一直不回應，也當作連不上，錯誤畫面與下一次重試才不會被卡住。
+const REACHABLE_TIMEOUT_MS = 5 * 1000;
 
 export function useAvatarStage(
   settings: ReturnType<typeof useSettingsStore>,
@@ -177,7 +179,9 @@ export function useAvatarStage(
   /** 斷網或伺服器沒回應時重新載入，頁面會變成瀏覽器的錯誤畫面，之後就沒有人能再重試。 */
   async function pageReachable(): Promise<boolean> {
     try {
-      return (await fetch(window.location.href, { method: "HEAD", cache: "no-store" })).ok;
+      return (await fetch(window.location.href, {
+        method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(REACHABLE_TIMEOUT_MS),
+      })).ok;
     } catch {
       return false;
     }

@@ -280,6 +280,8 @@ Backend 透過 CastAgent 相容介面整合 VoxCPM360：`GET /api/v1/health` 探
 
 服務端的串流端點用自訂的 JSON-line＋WAV chunk 格式，與本服務的 PCM 串流不相容，因此 CosyVoice 只走整段合成；`POST /api/v1/tts/stream` 指名 `provider=cosyvoice` 時會直接回完整 MP3，不落入 IndexTTS／Edge-TTS 的串流 fallback——那會把台語請求默默換成華語音色。只要這次用的是 CosyVoice 或 VoxCPM，不管請求有沒有帶語言，兩個台語引擎都互為備援：CosyVoice 失敗先換 VoxCPM、VoxCPM 失敗先換 CosyVoice，聲音依 `voxcpm2-cosy-<id>` ↔ `<id>` 對應成同一個人（對不到用該引擎預設；專案限制了聲音則只能換到清單裡那家的聲音），都失敗再退 IndexTTS 的部署預設角色（hayley，同一位、念華語），IndexTTS 也失敗才退 Edge；partners 的順序就是專案 `tts_engine_order`，沒設則用 `TTS_TAIWANESE_FALLBACK_ORDER`（預設 `cosyvoice,voxcpm,indextts`）；跳過正在用的那家與 Edge，沒列的不試。`service.synthesize(partners=...)` 實作，fallback hop 一樣記進指標；任何引擎回零長度或只有 WAV 檔頭（44 bytes）的音訊視為失敗（`EmptyAudioError`），擋 IndexTTS 停機時的 200 空檔。
 
+**只念一半的處理**：引擎偶爾念到一半就停，照樣回 200。`providers/cosyvoice_segments.py` 先把超過 80 字的文字在句末或換行切開（單句太長就切在逗號）、逐段送出，再拿回應的 `X-Duration-Sec` 核對每段：每個音節少於 0.24 秒就當作沒念完（漢字、外文單字各算一個，數字結尾的零合算一個），沒有聲音內容也算；不帶種子重念，每段最多再試 2 次，各段與重念共用這一站的時間額度。仍然太短或時間不夠時這一站算失敗，由備援念完整句，不進快取，也不讓引擎進入冷卻。每次太短都記 `cosyvoice_truncated`（只有字數與秒數，沒有文字）。只少最後幾個字的情況抓不到；回應沒帶秒數時不檢查。
+
 #### 6.3 第二台 IndexTTS（`indextts-nurse`）
 
 另一台跑同一套 index-tts-vllm 的節點，以獨立引擎 `indextts-nurse`（顯示名稱「IndexTTS（nurse24h）」）接入，與 `TTS_INDEXTTS_URL` 那台並存、互不影響。由 `TTS_INDEXTTS_NURSE_URL` 啟用，留空時引擎不出現在 `/api/v1/tts/providers`、不同步聲音、健康檢查回 `disabled`；`TTS_INDEXTTS_NURSE_DEFAULT_CHARACTER`（預設 `hayley`，空字串也當 `hayley`）是沒指定聲音時用的角色。介面與主要那台相同：`GET /audio/voices` 列聲音（`{名稱: [參考音檔…]}`）、`POST /tts` 整段合成、`POST /tts_stream` 串流，皆送 `{text, character}`、回 16 kHz mono WAV；健康檢查打 `GET /health`（這台沒有 `/health/ready`），結果放在 `/health` 的 `index-tts-nurse`。這台不驗證，Backend 不對它送 `X-Internal-Token`。

@@ -35,3 +35,7 @@ test("hashed JS and CSS are precompressed in the image and served gzipped", () =
     /find \/usr\/share\/nginx\/html\/assets [^\n]*'\*\.js'[^\n]*'\*\.css'[^\n]*-exec gzip -9 -k/,
   );
 });
+
+test("the avatar engine's script and wasm are revalidated so a release never mixes versions", () => {
+  assert.match(block("~ ^/(js|wasm)/OpenVmanAvatarRuntime\\."), /Cache-Control "no-cache"/);
+});
