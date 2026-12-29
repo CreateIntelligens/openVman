@@ -1,10 +1,20 @@
 import { MotionSegmentPlayer, waitForDecodedFrame } from '../../../shared/avatar/motion/motion-controller.js'
 import { MotionVideoCache } from '../../../shared/avatar/motion/video-cache.js'
 import {
-  HCIOT_MOTION_SEGMENTS,
+  HAND_RELEASE,
+  HAND_RELEASE_DONE,
+  HAND_RELEASE_RATE,
+  MOTION_SEGMENTS,
+  handReleaseStep,
   validateAvatarMotionManifest,
   type AvatarMotionState,
 } from './avatarMotionProfile'
+
+/** 放手段最多佔用的時間；逾時就直接切到說話，不讓聲音一直等。 */
+const HAND_RELEASE_TIMEOUT_MS = 1200
+const FADE_MS = 180
+// 放手段開頭與托腮姿勢幾乎相同，手接著就快速移動；淡化太久反而會疊出兩隻手。
+const HAND_RELEASE_FADE_MS = 80
 
 const cancelled = () => new DOMException('取消', 'AbortError')
 
@@ -27,6 +37,8 @@ export class AvatarMotionSession {
   private disposed = false
   private desired: AvatarMotionState = 'idle'
   private pending: Promise<boolean> | null = null
+  private releasing: AbortController | null = null
+  private transition: ((state: string) => Promise<boolean>) | null = null
   private restoreDraw: (() => void) | null = null
   private frames = 0
   private renderedVideo: CanvasImageSource | null = null
@@ -74,7 +86,7 @@ export class AvatarMotionSession {
       this.options.applyData(new Uint8Array(data), `${this.options.baseUrl}/combined_data.json.gz`)
       this.assertActive()
       // Speaking uses the same idle entry decoder, keeping the pool bounded and useful.
-      const cacheSegments = { ...HCIOT_MOTION_SEGMENTS }
+      const cacheSegments = { ...MOTION_SEGMENTS }
       delete (cacheSegments as Partial<typeof cacheSegments>).speaking
       const deviceMemory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
       const cache = new MotionVideoCache(this.initialVideo, cacheSegments, {
@@ -107,7 +119,7 @@ export class AvatarMotionSession {
       }
       this.assertActive()
       const cacheState = (state: string) => state === 'speaking' ? 'idle' : state
-      this.player = new MotionSegmentPlayer(this.initialVideo, HCIOT_MOTION_SEGMENTS, {
+      this.player = new MotionSegmentPlayer(this.initialVideo, MOTION_SEGMENTS, {
         reuseContinuousSegment: true,
         beforeSeek: () => {
           // Keep the outgoing animation moving during a cache miss. Only the
@@ -116,16 +128,21 @@ export class AvatarMotionSession {
           this.options.onUpdate()
         },
         ...(this.cache ? {
-          acquireVideo: (state: string, requestSignal: AbortSignal) => this.cache!.acquire(cacheState(state), requestSignal),
+          acquireVideo: (state: string, requestSignal: AbortSignal) => {
+            // 思考中比心：拿回借給放手段的那一格，不要擠掉說話要用的播放器。
+            if (state === 'greeting') this.reparkStandby(HAND_RELEASE, 'greeting')
+            return this.cache!.acquire(cacheState(state), requestSignal)
+          },
           // Only remember the standby here; it starts playing next while WASM keeps
           // drawing the outgoing motion, and is swapped in once it has a frame.
           activateVideo: (selected: HTMLVideoElement, state: string) => {
             this.assertActive()
             this.incoming = { video: selected, state: cacheState(state) }
+            if (state === HAND_RELEASE) selected.playbackRate = HAND_RELEASE_RATE
           },
         } : {}),
         afterSeek: async (state, requestSignal, selected) => {
-          const segment = HCIOT_MOTION_SEGMENTS[state as AvatarMotionState]
+          const segment = MOTION_SEGMENTS[state as keyof typeof MOTION_SEGMENTS]
           const incoming = this.incoming?.video === selected ? this.incoming : null
           if (incoming) {
             // 新播放器在背景解出畫面前，舊動作照常播放、不凍結；
@@ -139,7 +156,11 @@ export class AvatarMotionSession {
             this.assertActive()
             this.incoming = null
             this.freezeFrame()
-            this.cache!.activate(selected, incoming.state, { deferRefill: true })
+            this.cache!.activate(selected, incoming.state, {
+              deferRefill: true,
+              // 放手段每次思考只用一次，換下來的播放器直接回去準備比心。
+              ...(state === HAND_RELEASE ? { refillAs: 'greeting' } : {}),
+            })
             window.characterVideo = selected
             this.activeVideo = selected
             // 舊動作已播到片段結尾才切的，還沒確認新畫面已解碼，這裡補等。
@@ -150,13 +171,17 @@ export class AvatarMotionSession {
             await waitForDecodedFrame(selected, requestSignal, segment)
           }
           await this.waitForRenderedFrame(selected, requestSignal)
-          await this.revealFrame(requestSignal)
+          await this.revealFrame(requestSignal, state === HAND_RELEASE ? HAND_RELEASE_FADE_MS : FADE_MS)
           void this.cache?.refill()?.then(
             () => { if (!this.disposed) this.options.onUpdate() },
             (error) => { if (!this.disposed) this.recordError(error) },
           )
         },
         onChange: (state) => {
+          if (state === HAND_RELEASE) return this.options.onUpdate()
+          // 只有思考會用到放手段，而思考時不能比心，兩者輪流用同一個待命播放器。
+          if (state === 'thinking') this.reparkStandby('greeting', HAND_RELEASE)
+          else this.reparkStandby(HAND_RELEASE, 'greeting')
           this.desired = state as AvatarMotionState
           this.options.onChange(this.desired)
           this.options.onUpdate()
@@ -166,6 +191,7 @@ export class AvatarMotionSession {
       // The controller also requests loops and one-shot completion itself. Track those
       // promises too, so a speech gate cannot bypass an in-flight automatic transition.
       const transition = this.player.setState.bind(this.player)
+      this.transition = transition
       this.player.setState = (state, reason) => {
         this.desired = state as AvatarMotionState
         const pending = transition(state, reason).catch((error) => {
@@ -281,7 +307,7 @@ export class AvatarMotionSession {
     video: HTMLVideoElement, signal: AbortSignal, segment: { start: number, end: number },
   ): Promise<boolean> {
     const outgoing = window.characterVideo
-    const ending = this.player ? HCIOT_MOTION_SEGMENTS[this.player.state as AvatarMotionState] : null
+    const ending = this.player ? MOTION_SEGMENTS[this.player.state as keyof typeof MOTION_SEGMENTS] : null
     const local = new AbortController()
     const stop = () => local.abort()
     signal.addEventListener('abort', stop, { once: true })
@@ -305,10 +331,10 @@ export class AvatarMotionSession {
     })
   }
 
-  private async revealFrame(signal: AbortSignal): Promise<void> {
+  private async revealFrame(signal: AbortSignal, duration: number): Promise<void> {
     const started = performance.now()
     await this.animate(signal, () => {
-      const progress = Math.min(1, (performance.now() - started) / 180)
+      const progress = Math.min(1, (performance.now() - started) / duration)
       const fade = progress * progress * (3 - 2 * progress)
       if (this.held) this.held.style.opacity = String(1 - fade)
       return progress === 1
@@ -344,7 +370,63 @@ export class AvatarMotionSession {
       if (this.pending) return this.pending
       if (!this.player.transitioning && this.player.state === state) return Promise.resolve(true)
     }
-    return this.player.setState(state)
+    this.releasing?.abort()
+    this.releasing = null
+    const step = state === 'speaking' ? this.nextHandStep() : null
+    if (!step) return this.player.setState(state)
+    this.desired = state
+    const pending = this.lowerHandThenSpeak(step).finally(() => {
+      if (this.pending === pending) this.pending = null
+    })
+    this.pending = pending
+    return pending
+  }
+
+  private nextHandStep(): 'chin' | 'lowering' | null {
+    if (!this.player || this.player.transitioning || this.player.state !== 'thinking') return null
+    const step = handReleaseStep(this.activeVideo.currentTime)
+    // 沒有備好放手段（低記憶體裝置、待命播放器建立失敗）就照原本的淡化切換。
+    return step === 'chin' && !this.cache?.ready(HAND_RELEASE) ? null : step
+  }
+
+  /** 先讓手真的放下來再接說話；被新的切換取代時回傳 false。 */
+  private async lowerHandThenSpeak(step: 'chin' | 'lowering'): Promise<boolean> {
+    const abort = new AbortController()
+    this.releasing = abort
+    const timer = setTimeout(() => abort.abort(), HAND_RELEASE_TIMEOUT_MS)
+    const stopped = new Promise<boolean>((resolve) => {
+      abort.signal.addEventListener('abort', () => resolve(false), { once: true })
+    })
+    try {
+      const lowering = step === 'lowering'
+        || await Promise.race([this.transition!(HAND_RELEASE), stopped])
+      if (lowering && !abort.signal.aborted) {
+        const video = this.activeVideo
+        video.playbackRate = HAND_RELEASE_RATE
+        await this.animate(abort.signal, () => video.paused || video.currentTime >= HAND_RELEASE_DONE)
+      }
+    } catch (error) {
+      if (!abort.signal.aborted && !this.disposed) this.recordError(error)
+    } finally {
+      clearTimeout(timer)
+      this.restorePlaybackRate()
+    }
+    if (this.disposed || !this.player || this.releasing !== abort) return false
+    this.releasing = null
+    return this.player.setState('speaking')
+  }
+
+  private restorePlaybackRate(): void {
+    for (const video of [this.activeVideo, this.player?.video]) {
+      if (video) video.playbackRate = 1
+    }
+  }
+
+  private reparkStandby(from: string, to: string): void {
+    // 背景準備失敗時，下次切換會重新準備，這裡只要讓畫面更新快取狀態。
+    void this.cache?.repark(from, to)?.catch(() => {}).then(() => {
+      if (!this.disposed) this.options.onUpdate()
+    })
   }
 
   private recordError(error: unknown): void {
@@ -369,6 +451,7 @@ export class AvatarMotionSession {
     this.disposed = true
     this.options.signal.removeEventListener('abort', this.externalAbort)
     this.abort.abort()
+    this.releasing?.abort()
     this.player?.dispose()
     // The global decoder is reused by the next ordinary character load.
     this.cache?.dispose({ keepActive: true })

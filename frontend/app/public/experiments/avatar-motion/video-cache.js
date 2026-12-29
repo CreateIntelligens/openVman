@@ -68,7 +68,7 @@ export class MotionVideoCache {
     return { video: slot.video, cacheHit };
   }
 
-  activate(video, state, { deferRefill = false } = {}) {
+  activate(video, state, { deferRefill = false, refillAs = state } = {}) {
     if (this.disposed) throw new DOMException("取消", "AbortError");
     const slot = this.slots.find((entry) => entry.video === video);
     if (!slot?.ready || slot.state !== state) throw new Error("影片快取已失效");
@@ -80,8 +80,19 @@ export class MotionVideoCache {
     slot.state = null;
     // Recycle the old decoder at this segment's entry while the new one plays.
     // The next loop can then swap without seeking the active video.
-    this.deferredRefill = { slot, state };
+    this.deferredRefill = { slot, state: refillAs };
     if (!deferRefill) this.refill();
+  }
+
+  ready(state) {
+    return !this.disposed && this.slots.some((slot) => slot.state === state && slot.ready);
+  }
+
+  /** Point the standby parked at one entry to another, so the pool stays bounded. */
+  repark(from, to) {
+    if (this.disposed || this.slots.some((slot) => slot.state === to)) return;
+    const slot = this.slots.find((entry) => entry.state === from);
+    if (slot) return this.prepare(slot, to);
   }
 
   /** Return a standby that started playing but was never activated to its segment entry. */
