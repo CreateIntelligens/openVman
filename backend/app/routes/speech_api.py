@@ -71,7 +71,7 @@ _CLIENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 # 只開自架引擎，值是它原生的輸出格式。Edge、Gemini 會把文字送出公司，不從這裡走。
 SPEECH_ENGINES = {
     tts_routes.INDEXTTS_PROVIDER: "wav",
-    VOXCPM_PROVIDER_NAME: "wav",
+    VOXCPM_PROVIDER_NAME: "mp3",
     COSYVOICE_PROVIDER_NAME: "mp3",
 }
 _CLIENT_CLOSED_REQUEST = 499
@@ -288,7 +288,7 @@ class IntranetSpeechRequest(BaseModel):
     )
     voice: str = Field("", description="聲音 ID，省略時用該引擎的預設聲音")
     response_format: str = Field(
-        "", description="省略即可。indextts、voxcpm 出 wav，cosyvoice 出 mp3，不轉檔",
+        "", description="省略即可。indextts 出 wav，cosyvoice、voxcpm 出 mp3，不轉檔",
     )
     speed: float = Field(1.0, ge=1, le=1, description="相容欄位，只接受 1")
 

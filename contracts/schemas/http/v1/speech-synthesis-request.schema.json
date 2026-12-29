@@ -23,7 +23,7 @@
     },
     "response_format": {
       "type": "string",
-      "description": "省略，或填該引擎原生的格式：indextts、voxcpm 是 wav，cosyvoice 是 mp3。",
+      "description": "省略，或填該引擎原生的格式：indextts 是 wav，cosyvoice、voxcpm 是 mp3。",
       "default": ""
     },
     "speed": {
