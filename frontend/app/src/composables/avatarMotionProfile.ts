@@ -26,9 +26,11 @@ const THINKING_START = HCIOT_MOTION_SEGMENTS.thinking.start
 const CHIN_FIRST_FRAME = 49
 const RELEASE_FIRST_FRAME = 112
 const RELEASE_LAST_FRAME = 132
-/** 手已放到腰前、可以接說話的時刻。 */
-export const HAND_RELEASE_DONE = THINKING_START + RELEASE_LAST_FRAME / FPS
+/** 開始準備說話片的時刻：比手放到定位早兩格，背景解碼完剛好接上。 */
+export const HAND_RELEASE_DONE = THINKING_START + (RELEASE_LAST_FRAME - 2) / FPS
 export const HAND_RELEASE_RATE = 2
+/** 換畫面與淡化期間的速度；暫停會讓對嘴引擎停止繪製，所以只放慢。 */
+export const HAND_RELEASE_HOLD_RATE = 0.25
 export const MOTION_SEGMENTS: Record<AvatarMotionState | typeof HAND_RELEASE, MotionSegment> = {
   ...HCIOT_MOTION_SEGMENTS,
   [HAND_RELEASE]: {

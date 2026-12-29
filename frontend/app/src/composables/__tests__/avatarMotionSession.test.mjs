@@ -350,8 +350,9 @@ test('speaking from the chin pose plays the hand coming down before it resolves'
   await until(() => window.characterVideo !== thinking)
   const release = window.characterVideo
   assert.equal(release.seeks.at(-1), 12.48)
-  assert.equal(release.playbackRate, 2)
+  assert.equal(release.playbackRate, 0.25, 'the hand must not move ahead under the fade')
   await until(() => session.snapshot().state === 'hand-release' && !session.snapshot().transitioning)
+  await until(() => release.playbackRate === 2)
   await new Promise((resolve) => setTimeout(resolve, 30))
   assert.equal(window.characterVideo, release, 'speech waits until the hand is down')
   assert.deepEqual(changes, ['idle', 'thinking'], 'the internal segment is not reported as a state')

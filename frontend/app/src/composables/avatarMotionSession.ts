@@ -3,6 +3,7 @@ import { MotionVideoCache } from '../../../shared/avatar/motion/video-cache.js'
 import {
   HAND_RELEASE,
   HAND_RELEASE_DONE,
+  HAND_RELEASE_HOLD_RATE,
   HAND_RELEASE_RATE,
   MOTION_SEGMENTS,
   handReleaseStep,
@@ -138,7 +139,6 @@ export class AvatarMotionSession {
           activateVideo: (selected: HTMLVideoElement, state: string) => {
             this.assertActive()
             this.incoming = { video: selected, state: cacheState(state) }
-            if (state === HAND_RELEASE) selected.playbackRate = HAND_RELEASE_RATE
           },
         } : {}),
         afterSeek: async (state, requestSignal, selected) => {
@@ -155,6 +155,8 @@ export class AvatarMotionSession {
             }
             this.assertActive()
             this.incoming = null
+            // 換畫面的時間依機器快慢而異；放手段先近乎停住，免得淡化時疊到已經放下的手。
+            if (state === HAND_RELEASE) selected.playbackRate = HAND_RELEASE_HOLD_RATE
             this.freezeFrame()
             this.cache!.activate(selected, incoming.state, {
               deferRefill: true,
@@ -397,28 +399,30 @@ export class AvatarMotionSession {
     const stopped = new Promise<boolean>((resolve) => {
       abort.signal.addEventListener('abort', () => resolve(false), { once: true })
     })
+    let video: HTMLVideoElement | null = null
     try {
       const lowering = step === 'lowering'
         || await Promise.race([this.transition!(HAND_RELEASE), stopped])
       if (lowering && !abort.signal.aborted) {
-        const video = this.activeVideo
-        video.playbackRate = HAND_RELEASE_RATE
-        await this.animate(abort.signal, () => video.paused || video.currentTime >= HAND_RELEASE_DONE)
+        const lowered = this.activeVideo
+        video = lowered
+        lowered.playbackRate = HAND_RELEASE_RATE
+        await this.animate(abort.signal, () => lowered.paused || lowered.currentTime >= HAND_RELEASE_DONE)
       }
     } catch (error) {
       if (!abort.signal.aborted && !this.disposed) this.recordError(error)
     } finally {
       clearTimeout(timer)
-      this.restorePlaybackRate()
     }
-    if (this.disposed || !this.player || this.releasing !== abort) return false
-    this.releasing = null
-    return this.player.setState('speaking')
-  }
-
-  private restorePlaybackRate(): void {
-    for (const video of [this.activeVideo, this.player?.video]) {
-      if (video) video.playbackRate = 1
+    try {
+      if (this.disposed || !this.player || this.releasing !== abort) return false
+      this.releasing = null
+      return await this.player.setState('speaking')
+    } finally {
+      // 說話片在背景解碼時手還在放，換過去才恢復速度；中途取消也走這裡。
+      for (const used of [video, this.activeVideo, this.player?.video]) {
+        if (used) used.playbackRate = 1
+      }
     }
   }
 
