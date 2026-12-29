@@ -37,6 +37,7 @@ from app.routes import capabilities as capabilities_routes
 from app.routes import documents as document_routes
 from app.routes import interrupt as interrupt_routes
 from app.routes import public_characters as public_characters_routes
+from app.routes import speech_api as speech_api_routes
 from app.routes import static_assets as static_assets_routes
 from app.routes import tts as tts_routes
 from app.trial.routes import admin_router as trial_admin_router
@@ -85,6 +86,7 @@ app.include_router(interrupt_routes.router)
 app.include_router(tts_routes.router)
 app.include_router(document_routes.router)
 app.include_router(asr_routes.router)
+app.include_router(speech_api_routes.router)
 app.include_router(capabilities_routes.router)
 
 # The Brain proxy owns the `/api/v1/{path:path}` catch-all, so it must be the

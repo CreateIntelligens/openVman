@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import contextvars
 import json
 import logging
@@ -24,7 +25,7 @@ import sys
 import threading
 import uuid
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, TypeVar
@@ -112,6 +113,31 @@ class RequestIdMiddleware:
 
 
 # ---------------------------------------------------------------------------
+# Batch callers
+# ---------------------------------------------------------------------------
+
+# 內網語音 API 的呼叫端名稱（X-Client）；空字串代表正式站自己的流量。設了之後：
+# 失敗與成功都不動斷路器（批次排隊逾時不能讓對話也換引擎）、嘗試紀錄標上名稱，
+# 而且錯誤只留類型——上游的錯誤本文可能把送去的文字原樣抄回來。
+_BATCH_CLIENT: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "batch_client", default="",
+)
+
+
+def batch_client() -> str:
+    return _BATCH_CLIENT.get()
+
+
+@contextlib.contextmanager
+def as_batch_client(name: str) -> Iterator[None]:
+    token = _BATCH_CLIENT.set(name)
+    try:
+        yield
+    finally:
+        _BATCH_CLIENT.reset(token)
+
+
+# ---------------------------------------------------------------------------
 # Attempt log
 # ---------------------------------------------------------------------------
 
@@ -181,6 +207,10 @@ def emit_attempt(
         "elapsed_ms": round(elapsed_ms),
         "request_id": current_request_id(),
     }
+    client = batch_client()
+    if client:
+        entry["client"] = client
+        error = error.split(":", 1)[0]
     if error:
         entry["error"] = error
     entry.update({key: value for key, value in extra.items() if value not in (None, "")})
@@ -380,11 +410,15 @@ class Breaker:
             return False
 
     def record_success(self, node: str) -> None:
+        if batch_client():
+            return
         with self._lock:
             self._states.pop(node, None)
 
     def record_failure(self, node: str, exc: BaseException) -> bool:
         """Count one failure; True when this call opened the breaker."""
+        if batch_client():
+            return False
         threshold, cooldown = self._settings()
         unreachable = is_unreachable(exc)
         if not unreachable and not is_transient(exc):

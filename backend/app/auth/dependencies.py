@@ -29,6 +29,7 @@ from .models import (
 )
 from .runtime import AuthRuntime, get_auth_runtime
 from .settings_repository import TRIAL_CLOSED, TRIAL_OPEN_KEY
+from .speech_service import ensure_speech_service_route, is_speech_service
 from .tokens import InvalidSessionTokenError
 
 _SESSION_COOKIE_NAME = "openvman_session"
@@ -166,7 +167,10 @@ def _authenticate_connection(
                 user, api_key = runtime.api_keys.authenticate(token)
             except InvalidApiKeyError as exc:
                 raise _unauthorized() from exc
-            _enforce_api_key_rate_limit(runtime, api_key.key_id)
+            ensure_speech_service_route(user, runtime.config, connection)
+            # 內網所有呼叫端共用這一把，每分鐘上限會互相擠掉；它有自己的同時數上限。
+            if not is_speech_service(user, runtime.config):
+                _enforce_api_key_rate_limit(runtime, api_key.key_id)
             current = CurrentAccount(
                 user=user, transport=AuthTransport.API_KEY, api_key=api_key
             )
@@ -179,6 +183,7 @@ def _authenticate_connection(
         raise _unauthorized()
 
     user = _token_user(runtime, token)
+    ensure_speech_service_route(user, runtime.config, connection)
     if transport is AuthTransport.COOKIE and require_cookie_origin:
         enforce_same_origin(connection)
 

@@ -121,17 +121,21 @@ def _as_wav(file_path: str) -> tuple[str, str | None]:
 
     handle = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     handle.close()
-    result = subprocess.run(
-        [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-i", file_path,
-            "-ac", "1", "-ar", "16000",
-            handle.name,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=ffmpeg_seconds(get_tts_config(), clip_seconds()),
-    )
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error",
+                "-i", file_path,
+                "-ac", "1", "-ar", "16000",
+                handle.name,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=ffmpeg_seconds(get_tts_config(), clip_seconds()),
+        )
+    except BaseException:
+        Path(handle.name).unlink(missing_ok=True)
+        raise
     if result.returncode != 0:
         Path(handle.name).unlink(missing_ok=True)
         raise RuntimeError(f"audio conversion failed: {result.stderr[:200]}")
@@ -144,24 +148,12 @@ async def _transcribe_breeze(file_path: str, trace_id: str, prompt: str = "") ->
     整個音檔一次送出——這個服務沒有串流端點，所以使用者講完才開始算延遲。
     臺語語音會轉寫成華語文字：語意保留、用字不保留。
     """
-    cfg = get_tts_config()
-    url = cfg.asr_breeze_url.rstrip("/")
-    if not url:
-        raise RuntimeError("ASR_BREEZE_URL is not configured")
-
     source, scratch = await asyncio.to_thread(_as_wav, file_path)
     try:
-        response = await _http.get().post(
-            f"{url}/transcribe",
-            files={"file": (Path(source).name, Path(source).read_bytes())},
-            # 專案詞表當 Whisper 前文（Breeze 1.4 起）：「污泥泵」不再聽成「烏尼本」。
-            data={"prompt": prompt} if prompt else None,
-        )
+        payload = await _breeze_request(source, prompt)
     finally:
         if scratch:
             Path(scratch).unlink(missing_ok=True)
-    response.raise_for_status()
-    payload = response.json()
     text = str(payload.get("text", "")).strip()
     reasons = breeze_discard_reasons(payload)
     if reasons:
@@ -174,6 +166,20 @@ async def _transcribe_breeze(file_path: str, trace_id: str, prompt: str = "") ->
         )
         return ""
     return collapse_repeated_transcript(text)
+
+
+async def _breeze_request(source: str, prompt: str) -> dict:
+    url = get_tts_config().asr_breeze_url.rstrip("/")
+    if not url:
+        raise RuntimeError("ASR_BREEZE_URL is not configured")
+    response = await _http.get().post(
+        f"{url}/transcribe",
+        files={"file": (Path(source).name, Path(source).read_bytes())},
+        # 專案詞表當 Whisper 前文（Breeze 1.4 起）：「污泥泵」不再聽成「烏尼本」。
+        data={"prompt": prompt} if prompt else None,
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 def breeze_discard_reasons(payload: dict) -> list[str]:
@@ -457,6 +463,60 @@ def _provider_ready(cfg, name: str, project_id: str = "") -> bool:
     if name == "r2t2-dev":
         return bool(cfg.asr_r2t2_dev_url)
     return bool(cfg.whisper_api_key)
+
+
+# 內網語音 API 可以指定的引擎。
+SINGLE_ENGINES = ("breeze", GEMINI_LIVE_BATCH)
+_VOCABULARY_SEPARATORS = re.compile(r"[,，、;；\n]+")
+
+
+async def transcribe_with(
+    engine: str, file_path: str, *, prompt: str = "", audio_seconds: float,
+) -> dict:
+    """One named engine, no fallback, and its own verdict passed through untouched.
+
+    對話用的 transcribe() 會清空可疑段落、收掉重複句、失敗換下一家；批次呼叫端要的是
+    引擎原本的結果，自己決定用不用。Breeze 的回應原樣交回（text、suspect、reasons、
+    avg_logprob、compression_ratio、duration）；Gemini 只有 text。失敗直接丟例外。
+    """
+    cfg = get_tts_config()
+    seconds = asr_node_seconds(cfg, audio_seconds)
+    host = _provider_host(cfg, engine)
+    scratch: str | None = None
+    # 轉檔放在逾時外面：取消等待中的執行緒不會停下 ffmpeg，暫存檔會沒人刪。
+    if engine == "breeze":
+        source, scratch = await asyncio.to_thread(_as_wav, file_path)
+        call = _breeze_request(source, prompt)
+    else:
+        terms = [term.strip() for term in _VOCABULARY_SEPARATORS.split(prompt) if term.strip()]
+
+        async def vocabulary() -> list[str]:
+            return terms
+
+        call = _transcribe_gemini_live_batch(
+            file_path, "speech-api", vocabulary_loader=vocabulary,
+        )
+    started = time.monotonic()
+    try:
+        try:
+            result = await asyncio.wait_for(call, seconds)
+        except TimeoutError:
+            raise HopTimeout("total", seconds, engine) from None
+    except Exception as exc:
+        outcome, error = classify_outcome(exc)
+        emit_attempt(
+            "asr", engine, outcome, (time.monotonic() - started) * 1000, host=host,
+            error=error, budget_ms=round(seconds * 1000), audio_seconds=audio_seconds,
+        )
+        raise
+    finally:
+        if scratch:
+            Path(scratch).unlink(missing_ok=True)
+    emit_attempt(
+        "asr", engine, OK, (time.monotonic() - started) * 1000, host=host,
+        budget_ms=round(seconds * 1000), audio_seconds=audio_seconds,
+    )
+    return result if isinstance(result, dict) else {"text": result}
 
 
 async def transcribe(

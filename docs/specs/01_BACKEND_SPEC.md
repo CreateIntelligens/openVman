@@ -400,6 +400,17 @@ ws.send(JSON.stringify(payload));
 
 Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`、`hit_token_cap`、`low_logprob`、`high_compression`）、`repaired`、`avg_logprob`、`compression_ratio`、`gen_tokens`。`suspect` 為真時這句當作沒聽清楚，回空字串（前台請使用者重說，不送進對話），log 事件 `breeze_transcript_discarded` 記原因與分數；不換下一個引擎。`repaired`（跳針已被壓縮）不改變判斷：Breeze 校準裡修過又被標可疑的句子壓完只剩殘渣；偶發的小跳針不會被標，照常可用。舊版 Breeze 沒有這些欄位時行為不變。判斷在 `app/gateway/ingestion_audio.breeze_discard_reasons`。
 
+### 內網語音 API（`/api/speech/v1`）
+
+`POST /audio/transcriptions` 與 `POST /audio/speech`，格式照 OpenAI，用法見[內網語音 API](../guides/intranet-speech-api.md)。實作在 `app/routes/speech_api.py`，跟對話用的端點刻意不同：
+
+- **辨識**走 `ingestion_audio.transcribe_with()`：只跑指定的引擎，Breeze 的回應原樣交回（可疑段落不清空、重複句不收掉），不判斷語言。
+- **合成**只開 IndexTTS、VoxCPM、CosyVoice，不備援、不讀寫 TTS 快取，也不打 `NORMALIZE_API_URL`（那支服務會把每一句記下來排審核），數字改用本機規則念。要用 Edge 或 Gemini 請走 `/v1/audio/speech`。
+- **同時數**：兩個端點合計最多 `SPEECH_API_MAX_CONCURRENT`（2），計數與排隊在 Redis（`app/speech_slots.py`），全部 worker 共用、先到先得；等超過 `SPEECH_API_QUEUE_SECONDS`（60）或已有 64 個在排就回 429。名額每 10 秒續約，worker 中途死掉 30 秒內自己釋出。Redis 不通時回 503，不放行。
+- **不影響對話**：這些請求標成批次流量（`upstream_guard.as_batch_client`），成功與失敗都不動斷路器；`upstream_attempt` 與用量紀錄多一個 `client`，錯誤只留類型，因為上游的錯誤本文可能把送去的文字抄回來。
+- **服務帳號**：名稱等於 `SPEECH_API_SERVICE_USERNAME` 的帳號只能打這兩個端點，其他路徑（含 WebSocket）一律 403，也不受每把 key 每分鐘上限管制（內網所有人共用一把）。內網免金鑰由主機 nginx 補上它的 key，見 [Native nginx 說明](../../infra/nginx/native/README.md#speech-api-without-a-key-on-the-lan)。
+- **紀錄**：每個請求一行 `speech_api` 事件，欄位是 `client`、`username`、`endpoint`、`engine`、`status`、`audio_seconds` 或 `chars`、`waited_ms`、`elapsed_ms`。
+
 ### 批次引擎 `gemini-live-batch`
 
 畫面上顯示為「Gemini 整段辨識」。ID 裡的 live 指的是它走 Gemini 的 Live API（轉寫模型只開放在 Live API 上），不是邊講邊辨識；ID 是對外參數（請求的 `provider`、`ASR_PROVIDER`、帳號偏好與專案設定都存它），所以不改。
@@ -502,7 +513,7 @@ Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`�
 |---|---|---|
 | `POST /api/v1/uploads` | `GATEWAY_MAX_FILE_SIZE_MB`，100 MB | Content-Type 須在 `MEDIA_SUPPORTED_TYPES`；圖片驗 magic 與尺寸（存檔類型以實際內容為準）；影片 ffprobe、長度 ≤ `GATEWAY_VIDEO_MAX_DURATION_SECONDS`（120 秒），送 VLM 的影格最多 `GATEWAY_VIDEO_MAX_FRAMES`（60 張，短片每秒 1 張，長片平均取樣）；音訊 ffprobe、長度 ≤ `ASR_MAX_DURATION_SECONDS`；PDF 驗 `%PDF-`，Office 檔做 zip 檢查 |
 | `POST /api/v1/knowledge/upload`、`POST /api/v1/knowledge/raw/upload`、`POST /api/v1/documents/convert` | `DOCUMENT_MAX_UPLOAD_BYTES`，100 MB | 副檔名限 `.md` `.markdown` `.txt` `.csv` `.pdf` `.docx` `.pptx` `.xlsx` `.html` `.htm`；PDF 驗 `%PDF-`；docx／pptx／xlsx 解壓後總量 ≤ `DOCUMENT_ZIP_MAX_UNCOMPRESSED_BYTES`（500 MB）且檔案數 ≤ `DOCUMENT_ZIP_MAX_ENTRIES`（10,000）；`target_dir` 不可含 `..`、絕對路徑或反斜線（400），raw 上傳一律正規化到 `raw/` 底下 |
-| `POST /api/v1/asr/transcribe`、`POST /api/v1/asr/preview` | `ASR_MAX_UPLOAD_BYTES`，25 MB | ffprobe 讀得出音訊；長度 ≤ `ASR_MAX_DURATION_SECONDS`（300 秒），在呼叫任何辨識引擎前檢查 |
+| `POST /api/v1/asr/transcribe`、`POST /api/v1/asr/preview`、`POST /api/speech/v1/audio/transcriptions` | `ASR_MAX_UPLOAD_BYTES`，25 MB | ffprobe 讀得出音訊；長度 ≤ `ASR_MAX_DURATION_SECONDS`（300 秒），在呼叫任何辨識引擎前檢查 |
 | `POST /api/v1/avatar`（素材包） | `AVATAR_MAX_UPLOAD_BYTES`，影片＋驅動資料合計 100 MB | 影片 `.webm`（EBML magic）、驅動資料 `.gz`（gzip magic） |
 | `POST /api/v1/avatar/jobs`（影片或人像） | 影片 `AVATAR_SOURCE_MAX_UPLOAD_BYTES`，200 MB；圖片 `AVATAR_SOURCE_IMAGE_MAX_UPLOAD_BYTES`，25 MB | 影片 `.mp4`／`.mov`／`.m4v` 看 `ftyp`、`.webm` 看 EBML，ffprobe 須有影像軌、長度 ≤ `AVATAR_SOURCE_MAX_DURATION_SECONDS`（60 秒）；圖片依 magic bytes 認 PNG／JPEG／WebP、驗尺寸、不檢查時長，存檔副檔名跟著實際格式（`.png`／`.jpg`／`.webp`），素材管線靠它判斷是圖片 |
 | `POST /api/v1/backgrounds` | `AVATAR_BACKGROUND_MAX_UPLOAD_BYTES`，25 MB | PNG／JPEG／WebP，副檔名與內容一致 |
