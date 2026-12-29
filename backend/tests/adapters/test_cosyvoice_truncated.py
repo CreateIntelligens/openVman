@@ -93,6 +93,28 @@ def test_only_the_broken_segment_of_a_long_answer_is_read_again(monkeypatch):
     assert sent[1][1].read <= sent[0][1].read
 
 
+def test_an_empty_segment_is_not_dropped_from_the_answer(monkeypatch):
+    adapter, _ = _adapter(monkeypatch, [])
+    bodies = [b"<1>", b"", b"<2>"]
+    monkeypatch.setattr(adapter._client, "post", lambda *_, **__: httpx.Response(200, content=bodies.pop(0)))
+    result = adapter.synthesize(SynthesizeRequest(text="一" * 60 + "。" + "二" * 50 + "。"))
+    assert result.audio_bytes == b"<1><2>"
+
+
+def test_segments_after_the_time_budget_are_not_sent(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr("app.providers.cosyvoice_adapter.monotonic", lambda: clock[0])
+
+    def slow():
+        clock[0] += 6.0
+        return 30.0
+
+    adapter, sent = _adapter(monkeypatch, [slow] * 9)
+    with pytest.raises(CosyVoiceHTTPError):
+        adapter.synthesize(SynthesizeRequest(text=("字" * 70 + "。") * 5, timeout_seconds=10.0))
+    assert len(sent) == 2
+
+
 def test_an_engine_that_reports_no_duration_is_trusted(monkeypatch):
     adapter, sent = _adapter(monkeypatch, [None])
     assert adapter.synthesize(SynthesizeRequest(text=_SHORT)).audio_bytes == b"<1>"
@@ -104,6 +126,13 @@ def test_an_engine_that_reports_no_duration_is_trusted(monkeypatch):
     ("血壓 120，DPC 控制器", 9),
     ("𪜶欲食藥仔", 5),
     ("……！？", 0),
+    # 念成「十萬元」「一千」「兩千空二十六年」，比數字的個數少。
+    ("100,000元", 3),
+    ("1000", 2),
+    ("2026年", 5),
+    # 羅馬字的聲調有的是獨立的組合符號，不能把一個音節拆成兩個。
+    ("Tsi̍t ji̍t tsia̍h sann tǹg.", 5),
+    ("加入LINE", 3),
 ])
 def test_spoken_units_never_overcounts(text, units):
     assert spoken_units(text) == units
@@ -111,7 +140,7 @@ def test_spoken_units_never_overcounts(text, units):
 
 # 實測的正常最短秒數與念一半的秒數（字數、秒數）；換門檻時這些都要還分得開。
 _COMPLETE = [(8, 2.33), (10, 2.78), (11, 3.58), (13, 3.82), (24, 7.9), (31, 9.58)]
-_HALF_READ = [(8, 1.26), (38, 5.6), (31, 9.58 / 2)]
+_HALF_READ = [(8, 1.26), (38, 5.6), (36, 8.06), (31, 9.58 / 2)]
 
 
 def test_the_threshold_separates_measured_audio():
@@ -133,21 +162,39 @@ def test_split_keeps_every_character_and_the_engines_limit():
     assert split_segments("長" * 120) == ["長" * 120]
 
 
+def test_long_text_without_full_stops_is_still_split():
+    listing = "\n".join("第一項服務內容包含門診與住院" for _ in range(12))
+    clauses = "這一句很長一直沒有句號，" * 12
+    english = "This sentence is here. " * 8
+    for text in (listing, clauses, english):
+        parts = split_segments(text)
+        assert "".join(parts) == text
+        assert max(map(len, parts)) <= MAX_SEGMENT_CHARS
+    numbers = "最大流量 3.5 立方米，價格 100,000 元，" * 5
+    assert not any(part.startswith(("5", "000")) for part in split_segments(numbers))
+
+
 def test_punctuation_alone_is_never_sent_as_a_segment():
     parts = split_segments("一" * 80 + "。" + "！！！" + "二" * 30)
     assert all(spoken_units(part) for part in parts)
 
 
-def _mp3(seconds):
-    return subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"sine=440:sample_rate=24000:duration={seconds}",
-         "-ac", "1", "-b:a", "32k", "-f", "mp3", "pipe:1"], check=True, capture_output=True,
-    ).stdout
+def _mp3(folder, seconds):
+    # 要寫成檔案：輸出到管線時 ffmpeg 不會補上 Xing／Info 資訊，就測不到去掉它的程式。
+    path = folder / f"{seconds}.mp3"
+    subprocess.run(
+        ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi",
+         "-i", f"sine=440:sample_rate=24000:duration={seconds}",
+         "-ac", "1", "-b:a", "32k", str(path)], check=True,
+    )
+    data = path.read_bytes()
+    assert b"ID3" in data[:3] and (b"Xing" in data or b"Info" in data)
+    return data
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
-def test_joined_mp3_plays_to_the_end():
-    joined = join_mp3([_mp3(1), _mp3(2), _mp3(1)])
+def test_joined_mp3_plays_to_the_end(tmp_path):
+    joined = join_mp3([_mp3(tmp_path, 1), _mp3(tmp_path, 2), _mp3(tmp_path, 1)])
     assert joined.count(b"ID3") == 0
     assert b"Xing" not in joined and b"Info" not in joined
     pcm = subprocess.run(

@@ -159,15 +159,18 @@ class CosyVoiceAdapter:
         shortest = shortest_plausible_seconds(text)
         for attempt in range(MAX_TRUNCATED_RETRIES + 1):
             started = monotonic()
+            if started >= deadline:
+                # 外層已經換下一家了，後面的段落不要再佔用引擎。
+                raise CosyVoiceHTTPError(504, "time budget used up")
             response = self._post(payload, deadline - started)
             took = monotonic() - started
             seconds = _duration_seconds(response)
-            if seconds is None or seconds >= shortest:
+            if response.content and (seconds is None or seconds >= shortest):
                 return response, attempt
             # 不記文字內容；用真實流量校正門檻時只需要字數與秒數。
             logger.warning(
                 "cosyvoice_truncated units=%d seconds=%.2f shortest=%.2f attempt=%d seed=%s",
-                spoken_units(text), seconds, shortest, attempt + 1,
+                spoken_units(text), seconds or 0.0, shortest, attempt + 1,
                 response.headers.get("X-Seed", ""),
             )
             if monotonic() + took > deadline:

@@ -12,45 +12,68 @@ import unicodedata
 #: 服務端一段的上限（TTS_API_CHUNK_CHARS）；不超過它就不會再被切開。
 MAX_SEGMENT_CHARS = 80
 
-_SENTENCE = re.compile(r"[^。！？!?…]*[。！？!?…]+[”’」』）)》〉】\"]*|[^。！？!?…]+$")
-_LATIN_WORD = re.compile(r"[^\W\d_]+")
+_CLOSERS = "”’」』）)》〉】\""
+#: 句末：中文句號類、換行，以及後面有空白的英文句點（小數點不算）。
+_SENTENCE_END = re.compile(rf"(?:[。！？!?…\n]|\.(?=\s))+[{_CLOSERS}]*")
+#: 一句就超過上限時再用這些切，跟服務端的做法一樣；數字裡的逗號不切。
+_CLAUSE_END = re.compile(r"[；;，、：:]|,(?!\d)")
+_NUMBER = re.compile(r"\d+(?:,\d{3})*")
+_LATIN_SYLLABLES = re.compile(r"[A-Za-z\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f]+")
 
 #: 每個字至少該有幾秒，音檔含頭尾靜音。2026-12-29 實測：念完整的最短 0.278
-#: （短句 360 段加真實問答逐句合成），念一半的 0.158；正常語速約 0.4，所以念不到
+#: （短句 360 段加真實問答逐句合成），念一半的 0.158～0.224；正常語速約 0.4，所以念不到
 #: 一半的都抓得到，只少最後幾個字的抓不到。
-MIN_SECONDS_PER_UNIT = 0.22
+MIN_SECONDS_PER_UNIT = 0.24
 
 
 def split_segments(text: str, limit: int = MAX_SEGMENT_CHARS) -> list[str]:
     """Cut at sentence ends and merge neighbours up to ``limit``.
 
-    單句就超過上限時原樣保留，交給服務端用逗號切。
+    單句就超過上限時改在逗號切；連逗號都沒有才原樣保留，交給服務端處理。
     """
     if len(text) <= limit:
         return [text]
+    pieces: list[str] = []
+    for sentence in _cut_after(_SENTENCE_END, text):
+        pieces.extend([sentence] if len(sentence) <= limit else _cut_after(_CLAUSE_END, sentence))
     merged: list[str] = []
-    for sentence in _SENTENCE.findall(text):
-        if not spoken_units(sentence):
+    lead = ""
+    for piece in pieces:
+        if not spoken_units(piece):
             # 只有標點或空白的片段不能單獨送去合成。
             if merged:
-                merged[-1] += sentence
-            continue
-        if merged and len(merged[-1]) + len(sentence) <= limit:
-            merged[-1] += sentence
+                merged[-1] += piece
+            else:
+                lead += piece
+        elif merged and len(merged[-1]) + len(piece) <= limit:
+            merged[-1] += piece
         else:
-            merged.append(sentence)
+            merged.append(lead + piece)
+            lead = ""
     return merged or [text]
 
 
+def _cut_after(pattern: re.Pattern[str], text: str) -> list[str]:
+    cuts = [0, *(match.end() for match in pattern.finditer(text)), len(text)]
+    return [text[start:end] for start, end in zip(cuts, cuts[1:]) if start < end]
+
+
 def spoken_units(text: str) -> int:
-    """A deliberately low count of syllables: one per ideograph, digit or Latin word."""
+    """A deliberately low count of the syllables needed to read ``text``.
+
+    漢字一個算一個，外文以一個單字（羅馬字以連字號隔開的一個音節）算一個。
+    """
     ideographs = sum(
         1 for char in text
         if ord(char) >= 0x2E80 and unicodedata.category(char)[0] == "L"
     )
-    digits = sum(1 for char in text if char.isdecimal())
-    words = sum(1 for word in _LATIN_WORD.findall(text) if ord(word[0]) < 0x2E80)
-    return ideographs + digits + words
+    # 結尾的零不會一個一個念：100,000 是「十萬」，1000 是「一千」。
+    numbers = 0
+    for match in _NUMBER.findall(text):
+        digits = match.replace(",", "")
+        significant = digits.rstrip("0")
+        numbers += len(significant) + (len(significant) < len(digits))
+    return ideographs + numbers + len(_LATIN_SYLLABLES.findall(text))
 
 
 def shortest_plausible_seconds(text: str) -> float:
