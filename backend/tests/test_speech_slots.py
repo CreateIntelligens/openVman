@@ -32,7 +32,10 @@ async def redis(monkeypatch):
     import redis.asyncio as aioredis
 
     client = aioredis.from_url(REDIS_URL)
-    await client.flushdb()
+    # 結束時會清空整個資料庫；裡面有東西就不是測試專用的，不能碰。
+    if await client.dbsize():
+        await client.aclose()
+        pytest.fail("TEST_REDIS_URL is not empty; use a throwaway Redis")
 
     async def get():
         return client
@@ -182,6 +185,18 @@ async def test_batch_waits_for_the_conversation_to_finish(redis):
     async with speech_slot(limit=2, wait_seconds=5) as waited:
         assert live.done()
         assert waited >= 0.4
+    await live
+
+
+@needs_redis
+@pytest.mark.asyncio
+async def test_long_conversation_keeps_its_priority(redis, monkeypatch):
+    monkeypatch.setattr(speech_slots, "LIVE_TTL_MS", 300)
+    monkeypatch.setattr(speech_slots, "RENEW_SECONDS", 0.1)
+    live = asyncio.create_task(_live_app(1.0)())
+    await asyncio.sleep(0.1)
+    async with speech_slot(limit=2, wait_seconds=5):
+        assert live.done()
     await live
 
 

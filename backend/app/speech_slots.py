@@ -13,10 +13,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager, suppress
 from time import monotonic
-from typing import Any
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -93,16 +92,18 @@ LIVE_PATHS = frozenset({
 })
 
 
-async def _mark_live(member: str) -> None:
-    with suppress(Exception):
-        redis = await get_redis()
-        if redis is not None:
-            await redis.eval(_MARK_LIVE, 1, _LIVE, member, LIVE_TTL_MS)
+async def _hold_live(member: str, finished: asyncio.Event) -> None:
+    """Keep the mark fresh until the request ends, then remove it.
 
-
-async def _unmark_live(marked: asyncio.Task[None], member: str) -> None:
-    # 等標記寫完才刪，不然先刪後寫會留下一個擋批次 30 秒的幽靈。
-    await marked
+    寫、續約、刪都在同一個 task 裡依序做，才不會先刪後寫，留下一個擋批次 30 秒的幽靈。
+    """
+    while not finished.is_set():
+        with suppress(Exception):
+            redis = await get_redis()
+            if redis is not None:
+                await redis.eval(_MARK_LIVE, 1, _LIVE, member, LIVE_TTL_MS)
+        with suppress(TimeoutError):
+            await asyncio.wait_for(finished.wait(), RENEW_SECONDS)
     with suppress(Exception):
         redis = await get_redis()
         if redis is not None:
@@ -120,12 +121,6 @@ class LiveSpeechMiddleware:
         # 事件迴圈只對 task 留弱參考，不存著會跑到一半被回收。
         self._tasks: set[asyncio.Task[None]] = set()
 
-    def _background(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
-        task = asyncio.create_task(work)
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        return task
-
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if (
             scope["type"] != "http" or scope["method"] != "POST"
@@ -133,12 +128,14 @@ class LiveSpeechMiddleware:
         ):
             await self.app(scope, receive, send)
             return
-        member = uuid.uuid4().hex
-        marked = self._background(_mark_live(member))
+        finished = asyncio.Event()
+        task = asyncio.create_task(_hold_live(uuid.uuid4().hex, finished))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
         try:
             await self.app(scope, receive, send)
         finally:
-            self._background(_unmark_live(marked, member))
+            finished.set()
 
 
 class SlotError(Exception):
