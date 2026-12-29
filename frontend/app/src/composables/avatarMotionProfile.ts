@@ -18,6 +18,38 @@ export const HCIOT_MOTION_SEGMENTS: Record<AvatarMotionState, MotionSegment> = {
   bye: { start: 24, end: 32, loop: false, next: 'idle' },
 }
 
+/** 內部過渡段：思考片裡手從下巴放下來的那一段，不是可以指定的動作狀態。 */
+export const HAND_RELEASE = 'hand-release'
+const FPS = 25
+const THINKING_START = HCIOT_MOTION_SEGMENTS.thinking.start
+// 思考片內的影格編號，由逐格量測雙手、雙肩、鼻尖與說話起點的距離得出；換素材要重量。
+const CHIN_FIRST_FRAME = 49
+const RELEASE_FIRST_FRAME = 112
+const RELEASE_LAST_FRAME = 132
+/** 開始準備說話片的時刻：比手放到定位早兩格，背景解碼完剛好接上。 */
+export const HAND_RELEASE_DONE = THINKING_START + (RELEASE_LAST_FRAME - 2) / FPS
+export const HAND_RELEASE_RATE = 2
+/** 換畫面與淡化期間的速度；暫停會讓對嘴引擎停止繪製，所以只放慢。 */
+export const HAND_RELEASE_HOLD_RATE = 0.25
+export const MOTION_SEGMENTS: Record<AvatarMotionState | typeof HAND_RELEASE, MotionSegment> = {
+  ...HCIOT_MOTION_SEGMENTS,
+  [HAND_RELEASE]: {
+    start: THINKING_START + RELEASE_FIRST_FRAME / FPS,
+    end: HCIOT_MOTION_SEGMENTS.thinking.end, loop: false, next: 'speaking',
+  },
+}
+
+/**
+ * 思考片播到這個時刻要開口時，手該怎麼放：
+ * chin＝停在下巴，跳到放手段；lowering＝正在放下，原片播完就好；
+ * null＝已在腰前可直接接，或正在抬手、沒有合適的接點。
+ */
+export function handReleaseStep(time: number): 'chin' | 'lowering' | null {
+  const frame = Math.floor((time - THINKING_START) * FPS + 1e-6)
+  if (frame >= CHIN_FIRST_FRAME && frame < RELEASE_FIRST_FRAME) return 'chin'
+  return frame >= RELEASE_FIRST_FRAME && frame < RELEASE_LAST_FRAME ? 'lowering' : null
+}
+
 export function hasAvatarMotionProfile(characterId: string, projectId?: string): boolean {
   return characterId === HCIOT_MOTION_CHARACTER_ID
     && Boolean(projectId && HCIOT_MOTION_PROJECT_IDS.includes(projectId))
