@@ -787,13 +787,24 @@ def test_taiwanese_voxcpm_outage_switches_to_cosyvoice(env, tts_client, monkeypa
     assert response.headers["X-TTS-Provider"] == "cosyvoice"
 
 
-def test_mandarin_turns_do_not_get_a_taiwanese_partner(env, tts_client, monkeypatch):
+def test_a_typed_question_also_tries_the_other_taiwanese_engine(env, tts_client):
     tts_client.service.cosyvoice_adapter.enabled = True
     tts_client.service.voxcpm_adapter.enabled = True
+    tts_client.service.failing = {"cosyvoice"}
     response = _stream(tts_client, provider="cosyvoice", voice="cosy-a")
     assert response.status_code == 200
-    # 華語指定 CosyVoice 失敗照舊退 Edge，不換成照字唸的 VoxCPM。
-    assert [call[0] for call in tts_client.service.calls] == ["cosyvoice"]
+    # 兩家都只講台語（2026-10-28 起一律先查詞表）。沒帶語言也要先換另一家：
+    # 2026-12-29 CosyVoice 逾時就直接退 Edge，選了台語卻聽到華語。
+    assert [call[0] for call in tts_client.service.calls] == ["cosyvoice", "voxcpm"]
+    assert response.headers["X-TTS-Provider"] == "voxcpm"
+
+
+def test_an_engine_that_speaks_mandarin_gets_no_taiwanese_partner(env, tts_client):
+    tts_client.service.cosyvoice_adapter.enabled = True
+    tts_client.service.voxcpm_adapter.enabled = True
+    response = _stream(tts_client, provider="indextts", voice="index-a")
+    assert response.status_code == 200
+    assert not {"cosyvoice", "voxcpm"} & {call[0] for call in tts_client.service.calls}
 
 
 def test_project_tts_order_reaches_the_auto_chain(env, tts_client):

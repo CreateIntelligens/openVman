@@ -27,6 +27,7 @@ let idleLipSyncBypass: IdleLipSyncBypass | null = null
 let frameSyncMarkerRepair: FrameSyncMarkerRepair | null = null
 // OpenVmanAvatarRuntime.js 載入時用 const 抓住當下的 #canvas_video，之後不再重查。
 let vendorCanvas: HTMLElement | null = null
+let vendorScriptLoaded = false
 // runtime 是模組層級的單例，可能同時被多個元件使用。用引用計數決定何時真正
 // 拆掉 canvas patch：最後一個使用者卸載才還原，否則會扯掉還在用的人的嘴型。
 let activeConsumers = 0
@@ -96,6 +97,7 @@ function settleRuntimeScriptLoad(
 ): void {
   if (typeof window.createQtAppInstance === 'function') {
     vendorCanvas = document.getElementById('canvas_video')
+    vendorScriptLoaded = true
     resolve()
     return
   }
@@ -117,9 +119,17 @@ function settleRuntimeScriptLoad(
  * 同一分頁登出再登入（或權限不足頁返回）會卸載整個 App 再建一顆新的
  * canvas，但 vendor script 與 WASM instance 每頁只載一次，仍畫在舊
  * canvas 上：舞台只剩背景、重試也沒用。只能整頁重新載入。
+ *
+ * script 載完時頁面剛好已經換成權限不足頁，就連 canvas 都沒抓到，WebGL 也建不起來
+ * （createVertexArray of undefined）：一樣救不回來，要一起算。
+ *
+ * 頁面上要有新的 canvas 才算：舞台已經拆掉時開場還會自動重試，那時重新載入只會在
+ * 權限不足頁一直重整。
  */
 function vendorCanvasDetached(): boolean {
-  return vendorCanvas !== null && !vendorCanvas.isConnected
+  return vendorScriptLoaded
+    && !vendorCanvas?.isConnected
+    && document.getElementById('canvas_video') !== null
 }
 
 async function ensureAvatarRuntimeScript(): Promise<void> {

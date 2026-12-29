@@ -614,13 +614,10 @@ async def plan_tts_voice(
             if picked:
                 provider = INDEXTTS_PROVIDER
                 voice = character = picked[1] or cfg.tts_indextts_default_character
-    # 台語這一輪才互備：華語指定 CosyVoice 失敗，換成 VoxCPM 照字唸不是使用者要的。
-    partners = (
-        _taiwanese_partners(
-            runtime, policy, provider, voice, is_root=is_root,
-            order=_project_engine_order(policy),
-        )
-        if language == language_routes_mod.TAIWANESE else ()
+    # 這兩家只會講台語，選了它們就是要聽台語：打字問的也先換另一家，不直接掉到 Edge 的華語。
+    partners = _taiwanese_partners(
+        runtime, policy, provider, voice, is_root=is_root,
+        order=_project_engine_order(policy),
     )
     return VoicePlan(provider=provider, voice=voice, character=character, partners=partners)
 

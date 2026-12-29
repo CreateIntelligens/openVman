@@ -141,6 +141,29 @@ test("a consumer reusing the connected canvas reinstalls and restores display re
   assert.equal(context.getImageData, originalReader);
 });
 
+test("an engine that loaded after its canvas was gone reloads the page once the stage is back", async (t) => {
+  // 廠商帳號進來先被換成權限不足頁，script 這時才載完，抓不到 canvas；同一頁改用有權限的
+  // 帳號登入後，沿用這個引擎只會一直報 createVertexArray of undefined（2026-12-29）。
+  const { document, scripts } = createFakeDom();
+  const globals = installGlobals(t, { document, runtime: createFakeRuntime(), video: fakeVideo() });
+  let reloads = 0;
+  globalThis.window.location = { reload: () => { reloads += 1; } };
+  const { useOpenVmanAvatarRuntime } = await loadRuntimeModule();
+  const denied = useOpenVmanAvatarRuntime().initWasm();
+  await new Promise((done) => setTimeout(done, 0));
+  globals.makeFactoryAvailable();
+  scripts[0].fire("load");
+  await denied;
+  // 舞台已經拆掉、開場自動重試：這時重整只會在權限不足頁一直重來。
+  await useOpenVmanAvatarRuntime().initWasm();
+  assert.equal(reloads, 0);
+
+  document.getElementById = () => ({ isConnected: true });
+  void useOpenVmanAvatarRuntime().initWasm();
+  await new Promise((done) => setTimeout(done, 0));
+  assert.equal(reloads, 1);
+});
+
 function deferred() {
   let resolvePromise;
   const promise = new Promise((resolve) => {

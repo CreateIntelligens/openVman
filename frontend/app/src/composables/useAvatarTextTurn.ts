@@ -102,6 +102,7 @@ export function useAvatarTextTurn(context: TextTurnContext) {
               const requestProjectId = context.projectId()
               const requestPersonaId = context.personaId()
               const requestLanguage = options.language?.() ?? ''
+              const preferredLanguage = options.preferredLanguage?.() ?? ''
 
               const replaceMessageIndex = mergedTurn?.messageIndex
               const replaced = replaceMessageIndex === undefined ? undefined : messages.value[replaceMessageIndex]
@@ -136,6 +137,7 @@ export function useAvatarTextTurn(context: TextTurnContext) {
                                    turn_revision: revision,
                                    mode: options.replyMode?.() ?? '',
                                    ...(requestLanguage ? { language: requestLanguage } : {}),
+                                   ...(preferredLanguage ? { preferred_language: preferredLanguage } : {}),
                                    ...(speechLanguage ? { metadata: { speech_language: speechLanguage } } : {}),
                             }),
                             signal: abort.signal,
