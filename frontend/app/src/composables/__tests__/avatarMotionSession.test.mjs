@@ -529,3 +529,21 @@ test('a hidden page skips the hand release so audio is not held for nothing', as
   assert.equal(thinking.playbackRate ?? 1, 1)
   assert.equal(await speaking, true)
 })
+
+test('a refill redirected by the next motion is not reported as an error', async (t) => {
+  const { session, active, standbys } = fixture(t)
+  await session.start()
+  const videos = [active, ...standbys]
+  await until(() => session.snapshot().cache.pending === 0)
+  const outgoing = window.characterVideo
+  outgoing.autoSeek = false
+  await session.setState('thinking')
+  await until(() => outgoing.seeking && session.snapshot().cache.pending === 1)
+  await session.setState('idle')
+  for (const video of videos) {
+    video.autoSeek = true
+    if (video.seeking) { video.seeking = false; video.dispatchEvent(new Event('seeked')) }
+  }
+  await until(() => session.snapshot().cache.pending === 0)
+  assert.deepEqual(session.snapshot().errors, [])
+})
