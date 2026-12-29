@@ -280,7 +280,7 @@ VAD 模型與 worklet 由 `/admin/vad/` 提供，ONNX Runtime WASM 由 `vad-reco
 | `auto`，且 provider 清單有 IndexTTS 或 VoxCPM | `POST /api/v1/tts/stream` | 同上；由 Backend 挑鏈上第一個能串流的 provider |
 | 其他（Edge、GCP、AWS、CosyVoice 等）及沒有可串流 provider 的 `auto` | `POST /v1/audio/speech` | 整檔音訊；編碼格式以 `decodeAudioData` 解成 16 kHz PCM |
 
-串流請求的 body：`gemini-tts`、`voxcpm`、`indextts-nurse` 帶 `provider` 與 `voice`；`auto` 且沒有 IndexTTS 時只帶 `voice`；其餘以 IndexTTS 角色名 `character` 送出。兩種端點都併入 `project_id`、`language_routes`、`speech_language`：使用者實際講台語且有台語分流時，`useLanguageRoutes.ttsProviderFor()` 改用台語 provider，Backend 會再核對一次。
+串流請求的 body：`gemini-tts`、`voxcpm`、`indextts-nurse` 帶 `provider` 與 `voice`；`auto` 且沒有 IndexTTS 時只帶 `voice`；其餘以 IndexTTS 角色名 `character` 送出。兩種端點都併入 `project_id`、`language_routes`、`speech_language`：使用者實際講台語，或設定的「回答語言」選了台語，而且有台語分流時，`useLanguageRoutes.ttsProviderFor()` 改用台語 provider，Backend 會再核對一次。「回答語言」選台語不鎖定文字語言（不送 `language`），對話改帶 `preferred_language: "nan"`，先查台語文件、文字仍是中文。設定存到帳號時，同時改的欄位併成一筆，一次只送一筆，後改的才不會被先送的蓋掉。
 
 #### 7.2 逾時與備援
 

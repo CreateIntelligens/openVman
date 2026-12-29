@@ -8,7 +8,9 @@ those lookups; the app lifespan closes it.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from time import monotonic
 from typing import Any
 
 from app.engine_availability import is_engine_available
@@ -268,6 +270,56 @@ async def fetch_cosyvoice_voices(
         excluded,
         headers=headers,
     )
+
+
+_LIVE_VOICES_SECONDS = 60.0
+_live_voices: dict[str, tuple[float, frozenset[str]]] = {}
+
+
+async def _live_voice_ids(provider: str, cfg: Any) -> frozenset[str]:
+    """Voices the engine offers right now; empty when it cannot say."""
+    cached = _live_voices.get(provider)
+    if cached is not None and monotonic() - cached[0] < _LIVE_VOICES_SECONDS:
+        return cached[1]
+    if provider == VOXCPM_PROVIDER_NAME and cfg.tts_voxcpm_url:
+        voices = await fetch_voxcpm_voices(cfg.tts_voxcpm_url, frozenset())
+    elif provider == COSYVOICE_PROVIDER_NAME and cfg.tts_cosyvoice_url:
+        voices = await fetch_cosyvoice_voices(
+            cfg.tts_cosyvoice_url, cfg.tts_cosyvoice_api_key, frozenset(),
+        )
+    else:
+        return frozenset()
+    # 查不到也記著：引擎掛掉時，不要每次開選單都等一次逾時。
+    live = frozenset(voice_id for voice_id, _ in voices)
+    _live_voices[provider] = (monotonic(), live)
+    return live
+
+
+async def hide_missing_voices(
+    providers: list[dict[str, Any]], cfg: Any,
+) -> list[dict[str, Any]]:
+    """Leave out registered voices the engine no longer has.
+
+    登錄只增不減：上游拿掉的聲音還留在選單，選了會合成失敗，默默換成 Edge 的華語。
+    這裡只是不列出來，不刪登錄與授權，上游把聲音加回來就會再出現。
+    """
+    live = await asyncio.gather(*(_live_voice_ids(p["id"], cfg) for p in providers))
+    shown = []
+    for provider, available in zip(providers, live, strict=True):
+        voices = [voice for voice in provider["voices"] if voice in available]
+        # 查不到清單，或一個都對不上（多半是上游換了編號）：照原樣列，不要整個引擎消失。
+        if voices and len(voices) < len(provider["voices"]):
+            provider = {
+                **provider,
+                "voices": voices,
+                "voice_items": [i for i in provider["voice_items"] if i["id"] in available],
+                "default_voice": (
+                    provider["default_voice"]
+                    if provider["default_voice"] in available else voices[0]
+                ),
+            }
+        shown.append(provider)
+    return shown
 
 
 def extract_voice_names(payload: object) -> list[str]:

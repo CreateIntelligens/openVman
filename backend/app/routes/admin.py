@@ -29,7 +29,11 @@ from app.health_payloads import build_backend_health_payload
 from app.http_client import SharedAsyncClient
 from app.observability import build_prometheus_response, get_metrics_snapshot
 from app.project_ids import canonical_project_id
-from app.providers.voice_catalog import build_tts_provider_catalog, fetch_voxcpm_models
+from app.providers.voice_catalog import (
+    build_tts_provider_catalog,
+    fetch_voxcpm_models,
+    hide_missing_voices,
+)
 
 logger = logging.getLogger("backend")
 router = APIRouter()
@@ -298,7 +302,9 @@ async def get_tts_providers(
     """帶 project_id 時只列這個專案允許的聲音（Embed key 一律用金鑰綁定的專案）。"""
     _project, policy = voice_policy.request_policy(runtime, current, project_id)
     if current.embed_key is not None:
-        return JSONResponse(content=embed_tts_providers(current, runtime, policy))
+        return JSONResponse(content=await hide_missing_voices(
+            embed_tts_providers(current, runtime, policy), get_tts_config(),
+        ))
     has_project_override = False
     if _project:
         if (
@@ -320,11 +326,10 @@ async def get_tts_providers(
         # 專案有限制或有專案/指派聲音時改列已註冊且允許的聲音。
         (policy is not None and policy.restricts_tts) or has_project_override
     ):
-        return JSONResponse(
-            content=scoped_tts_providers(
-                current, runtime, policy, project_id=_project
-            )
-        )
+        return JSONResponse(content=await hide_missing_voices(
+            scoped_tts_providers(current, runtime, policy, project_id=_project),
+            get_tts_config(),
+        ))
 
     providers = await build_tts_provider_catalog(get_tts_config())
     return JSONResponse(content=providers)

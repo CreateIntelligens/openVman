@@ -121,7 +121,7 @@ test("a remounted stage reloads instead of reusing a runtime bound to the old ca
   assert.match(settle, /vendorCanvas = document\.getElementById\('canvas_video'\)/);
   assert.match(
     functionBody(runtimeSource, "vendorCanvasDetached"),
-    /!vendorCanvas\.isConnected/,
+    /!vendorCanvas\?\.isConnected/,
   );
   const init = functionBody(runtimeSource, "initWasm");
   const reloadAt = init.indexOf("window.location.reload()");

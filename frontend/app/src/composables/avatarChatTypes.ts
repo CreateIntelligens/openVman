@@ -103,6 +103,8 @@ export interface ChatOptions {
        replyMode?: () => string
        /** 每次送出時讀取的鎖定回答語言（zh/en/es/ja/ko），空字串表示不鎖定。 */
        language?: () => string
+       /** 只當參考、不鎖定的語言；台語用這個，後端會先查台語文件。 */
+       preferredLanguage?: () => string
        /** Override live-mode WebSocket URL creation. */
        wsUrlBuilder?: (clientId: string) => string
        /** Surface name sent in client_init capabilities. */

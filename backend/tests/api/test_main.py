@@ -1358,6 +1358,8 @@ def test_tts_stream_cosyvoice_uses_buffered_synthesis(monkeypatch):
     class FakeService:
         def __init__(self):
             self.edge_adapter = types.SimpleNamespace(enabled=True)
+            self.cosyvoice_adapter = types.SimpleNamespace(enabled=True)
+            self.voxcpm_adapter = types.SimpleNamespace(enabled=False)
 
         def synthesize(self, request, provider="", edge_fallback_voice="", partners=(), order=()):
             captured["provider"] = provider
@@ -1873,6 +1875,9 @@ def test_tts_stream_voxcpm_failure_falls_back_to_edge(monkeypatch):
         "get_tts_config",
         lambda: _make_test_config(document_max_upload_bytes=1024),
     )
+
+    # 另一家台語引擎與 IndexTTS 都沒在跑，才輪到 Edge。
+    monkeypatch.setattr(module.tts_routes, "_stream_engine_running", lambda *_: False)
 
     client, _ = _authenticated_client(module)
     response = client.post("/api/v1/tts/stream", json={"text": "你好", "provider": "voxcpm"})

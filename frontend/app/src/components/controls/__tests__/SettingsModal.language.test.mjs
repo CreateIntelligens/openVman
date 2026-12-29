@@ -24,9 +24,9 @@ test("changing only the language still applies and reconnects, and a URL languag
 
 test("lockedLanguage is a persisted preference with its own key", () => {
   const store = read("../../../stores/useSettingsStore.ts");
-  assert.match(store, /lockedLanguage: normalizeLockedLanguage\(readPref\(STORAGE_KEYS\.LOCKED_LANGUAGE, ""\)\)/);
+  assert.match(store, /lockedLanguage: normalizeReplyLanguage\(readPref\(STORAGE_KEYS\.LOCKED_LANGUAGE, ""\)\)/);
   assert.match(store, /lockedLanguage: STORAGE_KEYS\.LOCKED_LANGUAGE/);
-  assert.match(read("../../../composables/useAvatarSettings.ts"), /saveSettings\(\{ lockedLanguage: normalizeLockedLanguage\(language\) \}\)/);
+  assert.match(read("../../../composables/useAvatarSettings.ts"), /saveSettings\(\{ lockedLanguage: normalizeReplyLanguage\(language\) \}\)/);
 });
 
 test("chat requests and the greeting read the language with URL priority", () => {

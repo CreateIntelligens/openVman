@@ -13,10 +13,10 @@ import {
   parseOpenVmanCharacterValue,
   toOpenVmanCharacterValue,
 } from '../../utils/settingsOptions'
-import { LANGUAGE_ROUTE_LABELS } from "../../composables/useLanguageRoutes";
+import { LANGUAGE_ROUTE_LABELS, TAIWANESE_ROUTE } from "../../composables/useLanguageRoutes";
 import type { AvatarState } from "../../composables/useAvatarChat";
 import type { TtsProvider } from "../../composables/useTtsStreamer";
-import { LOCKED_LANGUAGES } from "../../types/lockedLanguage";
+import { LOCKED_LANGUAGES, TAIWANESE_REPLY } from "../../types/lockedLanguage";
 import { REPLY_MODES, type ReplyMode } from "../../types/replyMode";
 import { LIVE_VOICE_MODE_AVAILABLE } from "../../types/voiceMode";
 import {
@@ -235,10 +235,22 @@ const projectOptions = computed(() =>
   props.projects.map((p) => ({ value: p.project_id, label: p.label || p.project_id }))
 )
 
-const lockedLanguageOptions = [
+const taiwaneseAllowed = computed(() => props.languageRoutesActive?.includes(TAIWANESE_ROUTE) ?? false)
+const lockedLanguageOptions = computed(() => [
   { value: '', label: '不指定' },
   ...LOCKED_LANGUAGES,
-]
+  // 專案沒開台語就不列；已經選著的留著，畫面才不會變空白。
+  ...(taiwaneseAllowed.value || draftLockedLanguage.value === TAIWANESE_REPLY
+    ? [{ value: TAIWANESE_REPLY, label: '台語' }]
+    : []),
+])
+const lockedLanguageHint = computed(() => {
+  if (props.urlLockedLanguage) return `網址已指定語言（${props.urlLockedLanguage}），優先於這個設定。`
+  if (draftLockedLanguage.value !== TAIWANESE_REPLY) return '指定後，虛擬人只用這個語言回答，也只查這個語言的知識。'
+  return taiwaneseAllowed.value
+    ? '每一句都用台語念，畫面上的文字仍是中文。'
+    : '這個專案沒有開台語，或上面的「可以使用的語言」把它關掉了，目前不會用台語回答。'
+})
 
 const personaOptions = computed(() =>
   props.personas.map((p) => ({
@@ -625,9 +637,7 @@ function handleDialogClick(event: MouseEvent): void {
                 :disabled="disabled || Boolean(urlLockedLanguage)"
               />
               <small class="field-card__hint">
-                {{ urlLockedLanguage
-                  ? `網址已指定語言（${urlLockedLanguage}），優先於這個設定。`
-                  : '指定後，虛擬人只用這個語言回答，也只查這個語言的知識。' }}
+                {{ lockedLanguageHint }}
               </small>
             </div>
 
