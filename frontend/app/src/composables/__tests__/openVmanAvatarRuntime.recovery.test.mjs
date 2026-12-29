@@ -154,6 +154,8 @@ test("an engine that loaded after its canvas was gone reloads the page once the 
   globals.makeFactoryAvailable();
   scripts[0].fire("load");
   await denied;
+  // 舞台已經拆掉、開場自動重試：這時重整只會在權限不足頁一直重來。
+  await useOpenVmanAvatarRuntime().initWasm();
   assert.equal(reloads, 0);
 
   document.getElementById = () => ({ isConnected: true });
