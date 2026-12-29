@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/speech-transcription-response",
+  "x-contract-version": "1.0.0",
+  "title": "SpeechTranscriptionResponse",
+  "type": "object",
+  "description": "json 只有 text；其餘欄位只在 verbose_json 出現，引擎沒提供時是 null。",
+  "properties": {
+    "text": {
+      "type": "string",
+      "description": "引擎輸出的文字，可疑的段落也照回。"
+    },
+    "model": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "實際辨識的引擎。"
+    },
+    "duration": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "音檔秒數。"
+    },
+    "suspect": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "description": "引擎認為這段不可信。"
+    },
+    "reasons": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "不可信的原因。",
+      "items": {
+        "type": "string",
+        "description": "原因代碼。"
+      }
+    },
+    "avg_logprob": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "平均對數機率。"
+    },
+    "compression_ratio": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "description": "壓縮比，太高代表重複。"
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "additionalProperties": true
+}

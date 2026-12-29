@@ -593,6 +593,19 @@ class TTSRouterConfig(BaseSettings):
         default=300, ge=0, validation_alias="API_KEY_RATE_LIMIT_PER_MINUTE",
     )
 
+    # 內網語音 API（/api/speech/v1）：批次辨識與合成加起來同時最多幾個、沒名額時排隊多久。
+    # 計數放 Redis，全部 worker 共用；正式站對話不經過這裡。
+    speech_api_max_concurrent: int = Field(
+        default=2, ge=1, le=16, validation_alias="SPEECH_API_MAX_CONCURRENT",
+    )
+    speech_api_queue_seconds: float = Field(
+        default=60.0, ge=0, le=120, validation_alias="SPEECH_API_QUEUE_SECONDS",
+    )
+    # 主機 nginx 替內網免金鑰請求補上的服務帳號。這個名字的帳號只能打 /api/speech/v1。
+    speech_api_service_username: str = Field(
+        default="intranet-speech", validation_alias="SPEECH_API_SERVICE_USERNAME",
+    )
+
     # 正式帳號另計跨 IP 的失敗次數，其他兩層按來源 IP 計數。0 停用對應上限。
     # 只豁免跨來源帳號層，其餘兩層仍依來源計數。
     login_account_limit_exempt_cidrs: str = Field(

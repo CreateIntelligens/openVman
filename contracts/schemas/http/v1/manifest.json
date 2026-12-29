@@ -40,6 +40,19 @@
       "response": "asr-transcribe-response.schema.json",
       "error_response": "http-error.schema.json"
     },
+    "speech_transcriptions": {
+      "method": "POST",
+      "path": "/api/speech/v1/audio/transcriptions",
+      "request": "speech-transcription-request.schema.json",
+      "response": "speech-transcription-response.schema.json",
+      "error_response": "http-error.schema.json"
+    },
+    "speech_synthesis": {
+      "method": "POST",
+      "path": "/api/speech/v1/audio/speech",
+      "request": "speech-synthesis-request.schema.json",
+      "error_response": "http-error.schema.json"
+    },
     "trial_create": {
       "method": "POST",
       "path": "/api/v1/trials",

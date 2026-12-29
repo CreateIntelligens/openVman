@@ -89,6 +89,41 @@ because the edge limits by source address; sharing `127.0.0.1` would use up the
 quota of callers that do send a token. To turn this off, delete the two
 installed files and reload nginx.
 
+## Speech API without a key on the LAN
+
+`https://<PUBLIC_DOMAIN>/api/speech/v1` works the same way as the embedding
+setup above, with the same precondition about source addresses. The key belongs
+to a dedicated account that the backend confines to these two endpoints, so
+holding it gives access to nothing else. Usage is described in
+[the caller guide](../../../docs/guides/intranet-speech-api.md).
+
+| File in this directory | Install as |
+| --- | --- |
+| `speech-lan.conf` | `/etc/nginx/conf.d/01-speech-lan.conf` |
+| `speech-lan-location.conf` | `/etc/nginx/openvman-extra/speech.conf` |
+
+1. In the admin UI create a user account named `intranet-speech` (or set
+   `SPEECH_API_SERVICE_USERNAME` to another name), grant it the `breeze` engine
+   and the voices callers may use, then issue an API key for it. Create the
+   account only after the backend version with this API is running: older
+   versions treat it as an ordinary account.
+2. Replace the example LAN range in `speech-lan.conf`.
+3. Write the key to a root-only file as one line, `"1:" "Bearer <key>";`.
+
+   ```sh
+   sudo install -d -m 0700 /etc/nginx/speech-secrets
+   sudo install -m 0600 /dev/null /etc/nginx/speech-secrets/lan-key.map
+   sudoedit /etc/nginx/speech-secrets/lan-key.map
+   ```
+
+4. Run `sudo nginx -t && sudo systemctl reload nginx`.
+5. Without a key, expect 400 (missing `X-Client`) from the LAN and 401 from
+   outside it.
+
+There is no request rate limit here because the backend already limits how many
+run at once (`SPEECH_API_MAX_CONCURRENT`) and queues the rest. To turn the
+key-less access off, delete the two installed files and reload nginx.
+
 ## Clef-Flash API domain
 
 In this example, `decision-primary.example.com` points to `203.0.113.10`. The host nginx serves the

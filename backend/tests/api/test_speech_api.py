@@ -1,0 +1,458 @@
+"""The intranet speech API: engine verdicts untouched, nothing kept, no fallback."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import json
+import logging
+import tempfile
+import threading
+import wave
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import httpx
+import pytest
+from fastapi import HTTPException, WebSocket
+from fastapi.testclient import TestClient
+
+from app import speech_slots, tts_text
+from app.auth.dependencies import authenticate_websocket
+from app.auth.models import AccountRole, ResourceType
+from app.auth.runtime import get_auth_runtime
+from app.gateway import ingestion_audio
+from app.providers.base import NormalizedTTSResult
+from app.routes import speech_api
+from app.routes import tts as tts_routes
+from app.upstream_guard import (
+    ASR_BREAKER,
+    TTS_BREAKER,
+    as_batch_client,
+    recent_attempts,
+)
+from tests.api.test_main import _load_main
+
+ASR = "/api/speech/v1/audio/transcriptions"
+TTS = "/api/speech/v1/audio/speech"
+CLIENT = {"X-Client": "meeting-worker"}
+SECRET_TEXT = "董事會決議內容"
+SECRET_PROMPT = "機密專案代號"
+
+SUSPECT = {
+    "text": f"{SECRET_TEXT} {SECRET_TEXT}", "duration": 1.5, "suspect": True,
+    "reasons": ["low_logprob"], "avg_logprob": -1.4, "compression_ratio": 1.1,
+}
+
+
+def _wav(seconds: float = 1.0) -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(b"\x00\x00" * int(16000 * seconds))
+    return buffer.getvalue()
+
+
+@pytest.fixture
+def scratch(monkeypatch, tmp_path):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    return tmp_path
+
+
+@pytest.fixture
+def api(monkeypatch, scratch):
+    """The real app (middleware included) with the service account's key."""
+    for name, value in {
+        "ASR_BREEZE_URL": "http://breeze.test",
+        "TTS_INDEXTTS_URL": "http://indextts.test",
+        "TTS_COSYVOICE_URL": "http://cosy.test/v1",
+        "TTS_INDEXTTS_DEFAULT_CHARACTER": "hayley",
+        "NORMALIZE_API_URL": "http://normalize.test",
+        "API_KEY_RATE_LIMIT_PER_MINUTE": "3",
+    }.items():
+        monkeypatch.setenv(name, value)
+    module, _ = _load_main(monkeypatch)
+    get_auth_runtime.cache_clear()
+    runtime = get_auth_runtime()
+    root = runtime.users.create_root(username="ai360", password_hash="unused")
+    grants = [
+        (ResourceType.PROJECT, "p1"),
+        (ResourceType.AVATAR_CHARACTER, "a1"),
+        (ResourceType.CUSTOM_VOICE, "hayley"),
+        (ResourceType.ASR_ENGINE, "breeze"),
+    ]
+    for resource_type, resource_id in grants:
+        runtime.resources.upsert_system_resource(
+            resource_type=resource_type, resource_id=resource_id,
+            metadata={"provider": "indextts"},
+        )
+
+    def key_for(username: str) -> str:
+        user = runtime.users.create(
+            username=username, password_hash="unused", role=AccountRole.USER,
+            created_by=root.id, grants=grants,
+            defaults=("p1", "a1", "indextts", "hayley"),
+        )
+        _, token = runtime.api_keys.create(
+            actor_id=root.id, user_id=user.id, label=username,
+        )
+        return token
+
+    @asynccontextmanager
+    async def free_slot(**_):
+        yield 0.0
+
+    monkeypatch.setattr(speech_api, "speech_slot", free_slot)
+    ASR_BREAKER.reset()
+    TTS_BREAKER.reset()
+    client = TestClient(module.app)
+    client.headers.update({"Authorization": f"Bearer {key_for('intranet-speech')}"})
+    client.key_for = key_for
+    yield client
+    ASR_BREAKER.reset()
+    TTS_BREAKER.reset()
+
+
+@pytest.fixture
+def breeze(monkeypatch):
+    """Fake Breeze over the real HTTP client; ``replies`` are payloads or exceptions."""
+    calls: list[httpx.Request] = []
+    state = {"reply": SUSPECT, "calls": calls}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await request.aread()
+        calls.append(request)
+        reply = state["reply"]
+        if isinstance(reply, Exception):
+            raise reply
+        if isinstance(reply, int):
+            return httpx.Response(reply, text=f"error near {SECRET_TEXT}")
+        return httpx.Response(200, json=reply)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(ingestion_audio._http, "get", lambda: client)
+    return state
+
+
+def _transcribe(api, headers=CLIENT, audio=None, **data):
+    return api.post(
+        ASR, headers=headers, data=data,
+        files={"file": ("a.wav", audio or _wav(), "audio/wav")},
+    )
+
+
+def test_suspect_text_and_the_engine_verdict_come_back_untouched(api, breeze):
+    response = _transcribe(api, response_format="verbose_json", prompt=SECRET_PROMPT)
+    assert response.status_code == 200, response.text
+    # 重複句也不收掉：直接打引擎拿到什麼，這裡就是什麼。
+    assert response.json() == {**SUSPECT, "model": "breeze"}
+    assert SECRET_PROMPT.encode() in breeze["calls"][0].content
+
+
+def test_json_format_is_text_only(api, breeze):
+    assert _transcribe(api).json() == {"text": SUSPECT["text"]}
+
+
+@pytest.mark.parametrize("headers", [{}, {"X-Client": "  "}, {"X-Client": "a b"}])
+def test_missing_client_name_says_how_to_send_it(api, breeze, headers):
+    for response in (
+        _transcribe(api, headers=headers),
+        api.post(TTS, headers=headers, json={"input": "你好"}),
+    ):
+        assert response.status_code == 400
+        assert "X-Client: meeting-worker" in response.json()["detail"]
+    assert breeze["calls"] == []
+
+
+@pytest.mark.parametrize("data", [
+    {"model": "whisper-1"}, {"response_format": "srt"},
+])
+def test_unsupported_options_are_refused_not_ignored(api, breeze, data):
+    assert _transcribe(api, **data).status_code == 400
+    assert breeze["calls"] == []
+
+
+def test_google_needs_a_grant(api, breeze):
+    assert _transcribe(api, model="gemini-live-batch").status_code == 403
+
+
+def test_not_audio_is_refused(api, breeze):
+    assert _transcribe(api, audio=b"not audio").status_code == 415
+
+
+@pytest.mark.parametrize("failure", [
+    503, httpx.ReadTimeout("slow"), httpx.ConnectError("down"),
+])
+def test_failures_are_502_and_never_pause_the_engine_for_live_traffic(
+    api, breeze, scratch, failure,
+):
+    breeze["reply"] = failure
+    for _ in range(4):
+        assert _transcribe(api).status_code == 502
+    assert len(breeze["calls"]) == 4
+    assert not ingestion_audio._cooling_down("breeze")
+    assert ASR_BREAKER.snapshot() == {}
+    assert list(scratch.iterdir()) == []
+
+
+def test_breaker_still_counts_live_traffic():
+    """對照組：沒有批次標記的同一種失敗要照樣讓引擎暫停。"""
+    TTS_BREAKER.reset()
+    with as_batch_client("x"):
+        assert TTS_BREAKER.record_failure("n", httpx.ConnectError("down")) is False
+    assert TTS_BREAKER.cooling("n") == 0
+    assert TTS_BREAKER.record_failure("n", httpx.ConnectError("down")) is True
+    with as_batch_client("x"):
+        TTS_BREAKER.record_success("n")
+    assert TTS_BREAKER.cooling("n") > 0
+    TTS_BREAKER.reset()
+
+
+def test_timeout_leaves_no_temp_file_even_while_converting(api, breeze, scratch, monkeypatch):
+    import subprocess
+
+    def stuck(*args, **kwargs):
+        raise subprocess.TimeoutExpired("ffmpeg", 1)
+
+    monkeypatch.setattr(ingestion_audio.subprocess, "run", stuck)
+    monkeypatch.setattr(
+        speech_api.asr_routes, "_check_asr_clip", lambda path, limit: 1.0,
+    )
+    response = api.post(
+        ASR, headers=CLIENT, files={"file": ("a.webm", b"x" * 100, "audio/webm")},
+    )
+    assert response.status_code == 502
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.fixture
+def log_lines():
+    lines: list[str] = []
+
+    class Collect(logging.Handler):
+        def emit(self, record):
+            lines.append(record.getMessage())
+
+    handler = Collect(level=logging.DEBUG)
+    # upstream_attempt 不往上傳，另外掛；其他 logger 從 root 收，DEBUG 也看。
+    loggers = [logging.getLogger(), logging.getLogger("upstream_attempt")]
+    levels = [logger.level for logger in loggers]
+    for logger in loggers:
+        logger.addHandler(handler)
+        logger.setLevel(logging.DEBUG)
+    yield lines
+    for logger, level in zip(loggers, levels):
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+
+
+@pytest.mark.parametrize("reply", [SUSPECT, 500])
+def test_logs_say_who_and_how_long_but_never_what(api, breeze, log_lines, reply):
+    breeze["reply"] = reply
+    _transcribe(api, prompt=SECRET_PROMPT)
+    entry = next(json.loads(x) for x in log_lines if '"speech_api"' in x)
+    assert entry["client"] == "meeting-worker"
+    assert entry["endpoint"] == "transcriptions"
+    assert entry["audio_seconds"] == 1.0
+    assert entry["status"] == (502 if reply == 500 else 200)
+    everything = "\n".join(log_lines) + json.dumps(recent_attempts(), ensure_ascii=False)
+    assert SECRET_TEXT not in everything
+    assert SECRET_PROMPT not in everything
+
+
+@pytest.fixture
+def tts(monkeypatch):
+    """Real router service with fake adapters; records what each engine was sent."""
+    sent: list[tuple[str, str, str]] = []
+    failing: set[str] = set()
+    service = tts_routes._get_service()
+
+    def fake(name: str):
+        def synthesize(request):
+            sent.append((name, request.text, request.voice_hint))
+            if name in failing:
+                raise RuntimeError(f"cannot read {request.text}")
+            return NormalizedTTSResult(
+                audio_bytes=b"RIFF" + b"\x01" * 100, content_type="audio/wav",
+                sample_rate=16000, provider=name, route_kind="provider",
+                route_target=name, latency_ms=1.0, raw_metadata={},
+            )
+        return synthesize
+
+    for name, adapter, _ in service._provider_routes():
+        monkeypatch.setattr(adapter, "synthesize", fake(name))
+
+    # 正規化失敗會自己退回本機規則，丟例外測不出來；用記錄的。
+    normalized: list[str] = []
+
+    async def normalize(text, url=None, **kwargs):
+        if url != "":
+            normalized.append(text)
+
+    monkeypatch.setattr(tts_text, "_normalize_via_api_async", normalize)
+
+    async def no_cache(*args, **kwargs):
+        raise AssertionError("audio was cached")
+
+    monkeypatch.setattr(tts_routes, "cache_put", no_cache)
+    monkeypatch.setattr(tts_routes, "cache_get", no_cache)
+    return {"sent": sent, "failing": failing, "normalized": normalized}
+
+
+def test_speech_uses_the_named_engine(api, tts, log_lines):
+    response = api.post(TTS, headers=CLIENT, json={
+        "model": "indextts", "input": SECRET_TEXT, "voice": "hayley",
+    })
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.headers["X-TTS-Provider"] == "indextts"
+    [(engine, _, voice)] = tts["sent"]
+    assert (engine, voice) == ("indextts", "hayley")
+    # 那支 API 會把每一句記下來排審核。
+    assert tts["normalized"] == []
+    entry = next(json.loads(x) for x in log_lines if '"speech_api"' in x)
+    assert entry["chars"] == len(SECRET_TEXT)
+    assert SECRET_TEXT not in "\n".join(log_lines)
+
+
+def test_speech_failure_does_not_move_to_another_engine(api, tts, log_lines):
+    tts["failing"].add("indextts")
+    for _ in range(3):
+        response = api.post(TTS, headers=CLIENT, json={"input": "你好"})
+        assert response.status_code == 502
+    assert {engine for engine, _, _ in tts["sent"]} == {"indextts"}
+    assert TTS_BREAKER.cooling("indextts") == 0
+    assert "你好" not in "\n".join(log_lines)
+
+
+@pytest.mark.parametrize("model", ["edge-tts", "gemini-tts", "gcp-tts", "auto", ""])
+def test_only_self_hosted_engines(api, tts, model):
+    response = api.post(TTS, headers=CLIENT, json={"model": model, "input": "你好"})
+    assert response.status_code == 400
+    assert tts["sent"] == []
+
+
+def test_voice_must_be_granted(api, tts):
+    response = api.post(TTS, headers=CLIENT, json={"input": "你好", "voice": "someone"})
+    assert response.status_code == 403
+    assert tts["sent"] == []
+
+
+@pytest.mark.parametrize("extra", [{"response_format": "mp3"}, {"speed": 1.5}])
+def test_speech_options_it_cannot_honour_are_refused(api, tts, extra):
+    response = api.post(TTS, headers=CLIENT, json={"input": "你好", **extra})
+    assert response.status_code in (400, 422)
+    assert tts["sent"] == []
+
+
+@pytest.mark.parametrize(("error", "status"), [
+    (speech_slots.QueueFull, 429), (speech_slots.LimiterUnavailable, 503),
+])
+def test_no_slot(api, breeze, tts, scratch, monkeypatch, error, status):
+    @asynccontextmanager
+    async def none_left(**_):
+        raise error
+        yield
+
+    monkeypatch.setattr(speech_api, "speech_slot", none_left)
+    for response in (
+        _transcribe(api), api.post(TTS, headers=CLIENT, json={"input": "你好"}),
+    ):
+        assert response.status_code == status
+        assert int(response.headers["Retry-After"]) > 0
+    assert breeze["calls"] == [] and tts["sent"] == []
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("GET", "/api/v1/auth/me"), ("GET", "/api/v1/projects"),
+    ("POST", "/api/v1/chat"), ("POST", "/v1/audio/speech"),
+    ("POST", "/api/v1/asr/transcribe"), ("GET", "/api/speech/v1/other"),
+])
+def test_service_account_reaches_nothing_else(api, method, path):
+    assert api.request(method, path).status_code == 403
+
+
+def test_service_account_cannot_authenticate_a_websocket(api):
+    """WebSocket 不經 HTTP middleware，所以限制要在驗證身分那一步。"""
+    socket = WebSocket(
+        {
+            "type": "websocket", "path": "/api/v1/ws/abc", "query_string": b"",
+            "headers": [(b"authorization", api.headers["Authorization"].encode())],
+        },
+        receive=None, send=None,
+    )
+    with pytest.raises(HTTPException) as caught:
+        authenticate_websocket(socket, get_auth_runtime())
+    assert caught.value.status_code == 403
+
+
+def test_shared_key_is_not_rate_limited_but_ordinary_keys_are(api, breeze):
+    assert {_transcribe(api).status_code for _ in range(6)} == {200}
+    own = {**CLIENT, "Authorization": f"Bearer {api.key_for('someone')}"}
+    statuses = [_transcribe(api, headers=own).status_code for _ in range(5)]
+    assert statuses == [200, 200, 200, 429, 429]
+
+
+def test_no_key_is_401(api, breeze):
+    response = _transcribe(api, headers={**CLIENT, "Authorization": ""})
+    assert response.status_code == 401
+    assert breeze["calls"] == []
+
+
+def test_uploads_are_deleted(api, breeze, scratch):
+    seen: list[int] = []
+    original = speech_api.ingestion_audio.transcribe_with
+
+    async def spy(engine, path, **kwargs):
+        seen.append(len(list(Path(path).parent.iterdir())))
+        return await original(engine, path, **kwargs)
+
+    speech_api.ingestion_audio.transcribe_with = spy
+    try:
+        assert _transcribe(api).status_code == 200
+    finally:
+        speech_api.ingestion_audio.transcribe_with = original
+    assert seen == [1]
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize("reply", [
+    {}, ["x"], {"text": None}, {"text": "ok", "duration": "bad"},
+])
+def test_malformed_engine_answer_is_a_502_not_a_success(api, breeze, log_lines, reply):
+    breeze["reply"] = reply
+    assert _transcribe(api, response_format="verbose_json").status_code == 502
+    entry = next(json.loads(x) for x in log_lines if '"speech_api"' in x)
+    assert entry["status"] == 502
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call", [
+    lambda path: ingestion_audio.transcribe_with("breeze", path, audio_seconds=1),
+    # 對話用的那條同樣會在逾時時取消。
+    lambda path: ingestion_audio._transcribe_breeze(path, "t"),
+])
+async def test_cancelled_conversion_leaves_no_recording(monkeypatch, scratch, call):
+    started, finish = threading.Event(), threading.Event()
+
+    def slow(path):
+        handle = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        handle.close()
+        started.set()
+        finish.wait(5)
+        return handle.name, handle.name
+
+    monkeypatch.setattr(ingestion_audio, "_as_wav", slow)
+    task = asyncio.create_task(call("a.webm"))
+    await asyncio.to_thread(started.wait, 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(list(scratch.iterdir())) == 1
+    finish.set()
+    async with asyncio.timeout(3):
+        while list(scratch.iterdir()):
+            await asyncio.sleep(0.01)
