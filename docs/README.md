@@ -52,6 +52,7 @@
 - [語音對話不再一問一答：插話與連續追問](plans/full-duplex-voice.md)：思考中補一句合併回答已上線；講話中插話待現場回音實測。
 - [產品規格篩選工具](plans/product-spec-filter.md)：Brain `filter_products` 依專案規格表回答選型問題。
 - [壓測：暫時開放官方前台給同事測](plans/loadtest.md)：同事掃固定 QR 免登入進官方前台，主持人可控制開放及清除已結束場次的對話。規劃中的多視窗、即時加入名單與 loadgen 也記在同一份文件。
+- [內網語音 API](plans/intranet-speech-api.md)：給同事的程式用的語音轉文字與文字轉語音，內網免金鑰，批次限量不拖慢正式站。
 - [每輪回應延遲](plans/turn-latency.md)：講完到聽到聲音的拆解與剩餘待做。
 - [OpenSpec 變更提案（選用）](../openspec/changes/)
 
