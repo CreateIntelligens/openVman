@@ -25,7 +25,7 @@ const { outputFiles } = await build({
   stdin: {
     contents: `export { useAvatarStage } from "../useAvatarStage";
       export { AvatarLoadError } from "../avatarLoadFailure";
-      export { reactive, ref } from "vue";`,
+      export { createRenderer, reactive, ref } from "vue";`,
     resolveDir: __dirname,
     loader: "ts",
   },
@@ -34,7 +34,7 @@ const { outputFiles } = await build({
   external: ["@ricky0123/vad-web"],
   plugins: [fakeModules],
 });
-const { useAvatarStage, AvatarLoadError, reactive, ref } = await import(
+const { useAvatarStage, AvatarLoadError, createRenderer, reactive, ref } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`
 );
 
@@ -256,4 +256,108 @@ test("the same character is reloaded when its project motion scope changes", asy
   stage.syncCharacter();
   assert.deepEqual(wasm.loads, [character, character]);
   assert.equal(wasm.currentProjectId.value, "hospital-b");
+});
+
+function fakePage(t) {
+  const storage = new Map();
+  const page = { reloads: 0, storage };
+  const previousWindow = globalThis.window;
+  globalThis.window = {
+    location: { reload: () => { page.reloads += 1; } },
+    sessionStorage: {
+      getItem: (key) => storage.get(key) ?? null,
+      setItem: (key, value) => storage.set(key, value),
+      removeItem: (key) => storage.delete(key),
+    },
+  };
+  t.after(() => { globalThis.window = previousWindow; });
+  return page;
+}
+
+test("an engine without WebGL reloads the page at once instead of retrying or stopping", async (t) => {
+  // 登入過期後在同一頁重新登入：引擎啟動了卻沒有畫布，之後每次載入都失敗，
+  // 畫面停在英文錯誤等人重新整理（2026-12-29）。
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = fakePage(t);
+  const wasm = createFakeWasm({ loadFailures: ["engine"] });
+  await createStage(wasm).stage.bootstrapRenderer();
+  assert.equal(wasm.loads.length, 1);
+  assert.equal(page.reloads, 1);
+});
+
+test("an engine still broken after the reload explains itself and tries again later", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = fakePage(t);
+  await createStage(createFakeWasm({ loadFailures: ["engine"] })).stage.bootstrapRenderer();
+  const { stage } = createStage(createFakeWasm({ loadFailures: ["engine"] }));
+  await stage.bootstrapRenderer();
+  assert.equal(page.reloads, 1, "不能無限重新整理");
+  assert.match(stage.fatalError.value.message, /稍後會自動再試/);
+  t.mock.timers.tick(5 * 60 * 1000 - 1);
+  assert.equal(page.reloads, 1);
+  t.mock.timers.tick(1);
+  assert.equal(page.reloads, 2);
+});
+
+test("pressing retry on a broken engine reloads the page right away", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = fakePage(t);
+  await createStage(createFakeWasm({ loadFailures: ["engine"] })).stage.bootstrapRenderer();
+  const { stage } = createStage(createFakeWasm({ loadFailures: ["engine"] }));
+  await stage.bootstrapRenderer();
+  await stage.bootstrapRenderer(undefined, true);
+  assert.equal(page.reloads, 2);
+  t.mock.timers.tick(5 * 60 * 1000);
+  assert.equal(page.reloads, 2, "舊的計時器要取消");
+});
+
+test("the error screen clears itself once a later automatic attempt succeeds", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = fakePage(t);
+  const wasm = createFakeWasm({ loadFailures: ["character_data", "character_data", "character_data", "character_data"] });
+  const { stage } = createStage(wasm);
+  const booting = stage.bootstrapRenderer();
+  for (const delay of [2000, 4000, 8000]) {
+    await flush();
+    t.mock.timers.tick(delay);
+  }
+  await booting;
+  assert.equal(stage.fatalError.value.code, "AVATAR_RENDERER");
+  t.mock.timers.tick(60 * 1000);
+  await flush();
+  assert.equal(stage.fatalError.value, null);
+  assert.equal(stage.rendererBootstrapState.value, "ready");
+  assert.equal(page.reloads, 0);
+});
+
+test("a stage that already left the page does not start the engine", async () => {
+  // 登入過期時舊舞台先卸載，它還在等專案資料的開場流程晚一步才輪到。
+  const wasm = createFakeWasm();
+  let stage;
+  const app = createRenderer({
+    createElement: () => ({}), createText: () => ({}), createComment: () => ({}), insert() {}, remove() {},
+    patchProp() {}, setText() {}, setElementText() {}, parentNode: () => null, nextSibling: () => null,
+  }).createApp({
+    setup() {
+      stage = createStage(wasm).stage;
+      return () => null;
+    },
+  });
+  app.mount({});
+  app.unmount();
+  await stage.bootstrapRenderer(Promise.resolve());
+  assert.equal(wasm.initCalls, 0);
+});
+
+test("a stage replaced while the engine starts does not load a character over the new one", async () => {
+  const wasm = createFakeWasm();
+  const engine = deferred();
+  const init = wasm.initWasm;
+  wasm.initWasm = async () => { await engine.promise; await init(); };
+  const { stage } = createStage(wasm);
+  const stale = stage.bootstrapRenderer(Promise.resolve());
+  const current = stage.bootstrapRenderer(Promise.resolve());
+  engine.resolve();
+  await Promise.all([stale, current]);
+  assert.deepEqual(wasm.loads, ["0713"]);
 });
