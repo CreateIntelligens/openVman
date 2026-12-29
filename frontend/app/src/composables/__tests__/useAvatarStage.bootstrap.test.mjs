@@ -152,6 +152,7 @@ test("a transient startup failure retries by itself instead of needing a reload"
 
 test("when the engine never starts the page reloads once, then shows the error", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: 200 }));
   const storage = new Map();
   let reloads = 0;
   const previousWindow = globalThis.window;
@@ -260,7 +261,11 @@ test("the same character is reloaded when its project motion scope changes", asy
 
 function fakePage(t) {
   const storage = new Map();
-  const page = { reloads: 0, storage };
+  const page = { reloads: 0, storage, online: true };
+  t.mock.method(globalThis, "fetch", async () => {
+    if (!page.online) throw new TypeError("Failed to fetch");
+    return new Response(null, { status: 200 });
+  });
   const previousWindow = globalThis.window;
   globalThis.window = {
     location: { reload: () => { page.reloads += 1; } },
@@ -296,6 +301,7 @@ test("an engine still broken after the reload explains itself and tries again la
   t.mock.timers.tick(5 * 60 * 1000 - 1);
   assert.equal(page.reloads, 1);
   t.mock.timers.tick(1);
+  await flush();
   assert.equal(page.reloads, 2);
 });
 
@@ -360,4 +366,43 @@ test("a stage replaced while the engine starts does not load a character over th
   engine.resolve();
   await Promise.all([stale, current]);
   assert.deepEqual(wasm.loads, ["0713"]);
+});
+
+test("a broken engine waits for the network before it reloads the page", async (t) => {
+  // 展示機台斷網時重新載入，頁面會變成瀏覽器的錯誤畫面，網路恢復也不會自己回來。
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = fakePage(t);
+  page.online = false;
+  const { stage } = createStage(createFakeWasm({ loadFailures: ["engine"] }));
+  await stage.bootstrapRenderer();
+  assert.equal(page.reloads, 0);
+  assert.equal(stage.fatalError.value.code, "AVATAR_RENDERER");
+  t.mock.timers.tick(5 * 60 * 1000);
+  await flush();
+  assert.equal(page.reloads, 0, "還是斷線就繼續等");
+  page.online = true;
+  t.mock.timers.tick(60 * 1000);
+  await flush();
+  assert.equal(page.reloads, 1);
+});
+
+test("an engine script that failed to download is retried on the same page", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = fakePage(t);
+  page.online = false;
+  const wasm = createFakeWasm({ initFailures: 4 });
+  const { stage } = createStage(wasm);
+  const booting = stage.bootstrapRenderer();
+  for (const delay of [2000, 4000, 8000]) {
+    await flush();
+    t.mock.timers.tick(delay);
+  }
+  await booting;
+  assert.equal(page.reloads, 0);
+  page.online = true;
+  t.mock.timers.tick(60 * 1000);
+  await flush();
+  assert.equal(stage.rendererBootstrapState.value, "ready");
+  assert.equal(stage.fatalError.value, null);
+  assert.equal(page.reloads, 0);
 });
