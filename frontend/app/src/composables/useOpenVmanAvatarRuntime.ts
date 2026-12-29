@@ -122,9 +122,14 @@ function settleRuntimeScriptLoad(
  *
  * script 載完時頁面剛好已經換成權限不足頁，就連 canvas 都沒抓到，WebGL 也建不起來
  * （createVertexArray of undefined）：一樣救不回來，要一起算。
+ *
+ * 頁面上要有新的 canvas 才算：舞台已經拆掉時開場還會自動重試，那時重新載入只會在
+ * 權限不足頁一直重整。
  */
 function vendorCanvasDetached(): boolean {
-  return vendorScriptLoaded && !vendorCanvas?.isConnected
+  return vendorScriptLoaded
+    && !vendorCanvas?.isConnected
+    && document.getElementById('canvas_video') !== null
 }
 
 async function ensureAvatarRuntimeScript(): Promise<void> {
