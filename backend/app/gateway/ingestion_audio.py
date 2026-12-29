@@ -8,7 +8,8 @@ import re
 import subprocess
 import tempfile
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -121,21 +122,45 @@ def _as_wav(file_path: str) -> tuple[str, str | None]:
 
     handle = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     handle.close()
-    result = subprocess.run(
-        [
-            "ffmpeg", "-y", "-loglevel", "error",
-            "-i", file_path,
-            "-ac", "1", "-ar", "16000",
-            handle.name,
-        ],
-        capture_output=True,
-        text=True,
-        timeout=ffmpeg_seconds(get_tts_config(), clip_seconds()),
-    )
+    try:
+        result = subprocess.run(
+            [
+                "ffmpeg", "-y", "-loglevel", "error",
+                "-i", file_path,
+                "-ac", "1", "-ar", "16000",
+                handle.name,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=ffmpeg_seconds(get_tts_config(), clip_seconds()),
+        )
+    except BaseException:
+        Path(handle.name).unlink(missing_ok=True)
+        raise
     if result.returncode != 0:
         Path(handle.name).unlink(missing_ok=True)
         raise RuntimeError(f"audio conversion failed: {result.stderr[:200]}")
     return handle.name, handle.name
+
+
+@asynccontextmanager
+async def _wav_source(file_path: str) -> AsyncIterator[str]:
+    """``_as_wav`` whose temp file goes away even when the caller is cancelled.
+
+    執行緒停不下來：等待中被取消（逾時、關機）時 ffmpeg 照樣跑完，路徑卻沒有人拿到，
+    錄音就一直留在 /tmp。所以取消時改由轉檔完成的那一刻刪掉。
+    """
+    conversion = asyncio.ensure_future(asyncio.to_thread(_as_wav, file_path))
+
+    def discard(done: asyncio.Future) -> None:
+        if not done.cancelled() and done.exception() is None and done.result()[1]:
+            Path(done.result()[1]).unlink(missing_ok=True)
+
+    try:
+        source, _ = await asyncio.shield(conversion)
+        yield source
+    finally:
+        conversion.add_done_callback(discard)
 
 
 async def _transcribe_breeze(file_path: str, trace_id: str, prompt: str = "") -> str:
@@ -144,24 +169,8 @@ async def _transcribe_breeze(file_path: str, trace_id: str, prompt: str = "") ->
     整個音檔一次送出——這個服務沒有串流端點，所以使用者講完才開始算延遲。
     臺語語音會轉寫成華語文字：語意保留、用字不保留。
     """
-    cfg = get_tts_config()
-    url = cfg.asr_breeze_url.rstrip("/")
-    if not url:
-        raise RuntimeError("ASR_BREEZE_URL is not configured")
-
-    source, scratch = await asyncio.to_thread(_as_wav, file_path)
-    try:
-        response = await _http.get().post(
-            f"{url}/transcribe",
-            files={"file": (Path(source).name, Path(source).read_bytes())},
-            # 專案詞表當 Whisper 前文（Breeze 1.4 起）：「污泥泵」不再聽成「烏尼本」。
-            data={"prompt": prompt} if prompt else None,
-        )
-    finally:
-        if scratch:
-            Path(scratch).unlink(missing_ok=True)
-    response.raise_for_status()
-    payload = response.json()
+    async with _wav_source(file_path) as source:
+        payload = await _breeze_request(source, prompt)
     text = str(payload.get("text", "")).strip()
     reasons = breeze_discard_reasons(payload)
     if reasons:
@@ -174,6 +183,20 @@ async def _transcribe_breeze(file_path: str, trace_id: str, prompt: str = "") ->
         )
         return ""
     return collapse_repeated_transcript(text)
+
+
+async def _breeze_request(source: str, prompt: str) -> dict:
+    url = get_tts_config().asr_breeze_url.rstrip("/")
+    if not url:
+        raise RuntimeError("ASR_BREEZE_URL is not configured")
+    response = await _http.get().post(
+        f"{url}/transcribe",
+        files={"file": (Path(source).name, Path(source).read_bytes())},
+        # 專案詞表當 Whisper 前文（Breeze 1.4 起）：「污泥泵」不再聽成「烏尼本」。
+        data={"prompt": prompt} if prompt else None,
+    )
+    response.raise_for_status()
+    return response.json()
 
 
 def breeze_discard_reasons(payload: dict) -> list[str]:
@@ -248,15 +271,11 @@ async def _transcribe_r2t2_dev(
 async def _r2t2_file(
     url: str, file_path: str, prompt: str, language: str, timeout: float | None,
 ) -> str:
-    source, scratch = await asyncio.to_thread(_as_wav, file_path)
-    try:
+    async with _wav_source(file_path) as source:
         return await _r2t2_request(
             url.rstrip("/"), Path(source).read_bytes(), Path(source).name,
             prompt, language, timeout,
         )
-    finally:
-        if scratch:
-            Path(scratch).unlink(missing_ok=True)
 
 
 async def _r2t2_request(
@@ -457,6 +476,63 @@ def _provider_ready(cfg, name: str, project_id: str = "") -> bool:
     if name == "r2t2-dev":
         return bool(cfg.asr_r2t2_dev_url)
     return bool(cfg.whisper_api_key)
+
+
+# 內網語音 API 可以指定的引擎。
+SINGLE_ENGINES = ("breeze", GEMINI_LIVE_BATCH)
+_VOCABULARY_SEPARATORS = re.compile(r"[,，、;；\n]+")
+
+
+async def transcribe_with(
+    engine: str, file_path: str, *, prompt: str = "", audio_seconds: float,
+) -> dict:
+    """One named engine, no fallback, and its own verdict passed through untouched.
+
+    對話用的 transcribe() 會清空可疑段落、收掉重複句、失敗換下一家；批次呼叫端要的是
+    引擎原本的結果，自己決定用不用。Breeze 的回應原樣交回（text、suspect、reasons、
+    avg_logprob、compression_ratio、duration）；Gemini 只有 text。失敗直接丟例外。
+    """
+    cfg = get_tts_config()
+    seconds = asr_node_seconds(cfg, audio_seconds)
+    host = _provider_host(cfg, engine)
+
+    async def breeze() -> dict:
+        async with _wav_source(file_path) as source:
+            payload = await _breeze_request(source, prompt)
+        if not isinstance(payload, dict) or not isinstance(payload.get("text"), str):
+            raise RuntimeError("Breeze answered without a transcript")
+        return payload
+
+    async def gemini_live() -> dict:
+        terms = [term.strip() for term in _VOCABULARY_SEPARATORS.split(prompt) if term.strip()]
+
+        async def vocabulary() -> list[str]:
+            return terms
+
+        return {"text": await _transcribe_gemini_live_batch(
+            file_path, "speech-api", vocabulary_loader=vocabulary,
+        )}
+
+    started = time.monotonic()
+    try:
+        try:
+            result = await asyncio.wait_for(
+                breeze() if engine == "breeze" else gemini_live(), seconds,
+            )
+        except TimeoutError:
+            raise HopTimeout("total", seconds, engine) from None
+    except Exception as exc:
+        outcome, error = classify_outcome(exc)
+        emit_attempt(
+            "asr", engine, outcome, (time.monotonic() - started) * 1000, host=host,
+            error=error, budget_ms=round(seconds * 1000), audio_seconds=audio_seconds,
+        )
+        raise
+    emit_attempt(
+        "asr", engine, OK, (time.monotonic() - started) * 1000, host=host,
+        budget_ms=round(seconds * 1000), audio_seconds=audio_seconds,
+    )
+    return result
 
 
 async def transcribe(

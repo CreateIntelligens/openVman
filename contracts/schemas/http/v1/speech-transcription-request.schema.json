@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/speech-transcription-request",
+  "x-contract-version": "1.0.0",
+  "title": "SpeechTranscriptionRequest",
+  "type": "object",
+  "description": "內網語音 API 的辨識請求，multipart 欄位照 OpenAI 命名。",
+  "properties": {
+    "file": {
+      "type": "string",
+      "description": "音檔（wav、mp3、flac、m4a、ogg、webm）。",
+      "format": "binary"
+    },
+    "model": {
+      "type": "string",
+      "description": "breeze，或 gemini-live-batch（會把錄音送到 Google）。",
+      "default": "breeze"
+    },
+    "prompt": {
+      "type": "string",
+      "description": "這次請求的詞彙表，用頓號或逗號分隔。",
+      "maxLength": 4096,
+      "default": ""
+    },
+    "response_format": {
+      "type": "string",
+      "description": "json 或 verbose_json。",
+      "default": "json"
+    }
+  },
+  "required": [
+    "file"
+  ],
+  "additionalProperties": true,
+  "x-encoding": "multipart/form-data"
+}

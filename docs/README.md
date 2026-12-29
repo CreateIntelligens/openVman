@@ -34,6 +34,7 @@
 - [能力探索與語音串接快速開始](guides/integration-quickstart.md)：帳號能力清單、單次 ASR／TTS 選擇、Python 標準庫範例及音訊格式。
 - [串接方交付說明（模板）](guides/integration-handover-template.md)：交付帳號給串接方時複製填寫的一頁說明，登入入口、key、專案、三個端點範例、台語、錯誤碼。
 - [把 Vman App 裝到 iPhone 測試](guides/iphone-test-install.md)：用免費 Apple ID 簽名安裝的步驟與測試項目。
+- [內網語音 API](guides/intranet-speech-api.md)：公司內部程式呼叫語音轉文字與文字轉語音，OpenAI 格式，內網免金鑰。
 - [Avatar JavaScript SDK](guides/avatar-embed/README.md)
 - [官網虛擬人試用](guides/website-trial.md)：訪客填表後自動建專案、對話、上傳文件切換回答；官網串接方式、錯誤代碼、設定與後台清理。
 - [2D 人物素材：格式要求、上架與驗收](guides/avatar-character-assets.md)：DHLiveMini2 依賴的影格數、幀同步標記與姿態矩陣，專案專屬人物的上傳方式。
@@ -52,6 +53,7 @@
 - [語音對話不再一問一答：插話與連續追問](plans/full-duplex-voice.md)：思考中補一句合併回答已上線；講話中插話待現場回音實測。
 - [產品規格篩選工具](plans/product-spec-filter.md)：Brain `filter_products` 依專案規格表回答選型問題。
 - [壓測：暫時開放官方前台給同事測](plans/loadtest.md)：同事掃固定 QR 免登入進官方前台，主持人可控制開放及清除已結束場次的對話。規劃中的多視窗、即時加入名單與 loadgen 也記在同一份文件。
+- [內網語音 API](plans/intranet-speech-api.md)：給同事的程式用的語音轉文字與文字轉語音，內網免金鑰，批次限量不拖慢正式站。
 - [每輪回應延遲](plans/turn-latency.md)：講完到聽到聲音的拆解與剩餘待做。
 - [OpenSpec 變更提案（選用）](../openspec/changes/)
 

@@ -1,6 +1,7 @@
 """Contract checks against the registered FastAPI speech and transcription routes."""
 
 import json
+from contextlib import asynccontextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
@@ -18,7 +19,7 @@ from app.auth.dependencies import (
 from app.auth.models import ROOT_USERNAME
 from app.auth.runtime import get_auth_runtime
 from app.gateway import ingestion_audio
-from app.routes import asr, tts
+from app.routes import asr, speech_api, tts
 
 pytestmark = pytest.mark.requires_repo_root
 
@@ -59,6 +60,7 @@ def app():
     app = FastAPI()
     app.include_router(asr.router)
     app.include_router(tts.router)
+    app.include_router(speech_api.router)
     return app
 
 
@@ -68,6 +70,8 @@ def app():
         ("asr_transcribe", "multipart/form-data"),
         ("tts_stream", "application/json"),
         ("audio_speech", "application/json"),
+        ("speech_transcriptions", "multipart/form-data"),
+        ("speech_synthesis", "application/json"),
     ],
 )
 def test_request_schema_matches_registered_route(app, endpoints, name, content_type):
@@ -84,7 +88,7 @@ def test_request_schema_matches_registered_route(app, endpoints, name, content_t
     assert set(contract["properties"]) == set(model["properties"])
     assert set(contract.get("required", [])) == set(model.get("required", []))
     assert contract["additionalProperties"] == model.get("additionalProperties", True)
-    if name == "asr_transcribe":
+    if content_type == "multipart/form-data":
         assert contract["x-encoding"] == content_type
     for field_name, field in model["properties"].items():
         declared = contract["properties"][field_name]
@@ -182,3 +186,37 @@ async def test_asr_error_detail(asr_client, endpoints, validate, include_file):
         assert body["detail"] == "Invalid batch ASR provider"
     else:
         assert body["detail"][0]["loc"] == ["body", "file"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("response_format", ["json", "verbose_json"])
+async def test_speech_transcription_response(
+    asr_client, endpoints, validate, monkeypatch, response_format,
+):
+    @asynccontextmanager
+    async def free_slot(**_):
+        yield 0.0
+
+    async def transcribe_with(*_args, **_kwargs):
+        return {
+            "text": "辨識結果", "duration": 0.25, "suspect": True,
+            "reasons": ["low_logprob"], "avg_logprob": -1.2, "compression_ratio": 1.0,
+        }
+
+    async def no_usage(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(speech_api, "speech_slot", free_slot)
+    monkeypatch.setattr(speech_api, "_require_asr_engine", lambda *_: None)
+    monkeypatch.setattr(ingestion_audio, "transcribe_with", transcribe_with)
+    monkeypatch.setattr(asr, "_check_asr_clip", lambda *_args: 0.25)
+    monkeypatch.setattr(asr, "_record_transcription_usage", no_usage)
+    endpoint = endpoints["speech_transcriptions"]
+    response = await asr_client.post(
+        endpoint["path"], headers={"X-Client": "contract"},
+        data={"response_format": response_format},
+        files={"file": ("a.wav", b"stub", "audio/wav")},
+    )
+    assert response.status_code == 200, response.text
+    validate(response.json(), _read_schema(endpoint["response"]))
+    assert (set(response.json()) == {"text"}) == (response_format == "json")

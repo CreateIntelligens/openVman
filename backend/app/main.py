@@ -37,11 +37,13 @@ from app.routes import capabilities as capabilities_routes
 from app.routes import documents as document_routes
 from app.routes import interrupt as interrupt_routes
 from app.routes import public_characters as public_characters_routes
+from app.routes import speech_api as speech_api_routes
 from app.routes import static_assets as static_assets_routes
 from app.routes import tts as tts_routes
 from app.trial.routes import admin_router as trial_admin_router
 from app.trial.routes import public_router as trial_router
 from app.server_logging import _UVICORN_LOG_CONFIG, configure_server_logging
+from app.speech_slots import LiveSpeechMiddleware
 from app.upstream_guard import RequestIdMiddleware
 
 configure_server_logging()
@@ -50,6 +52,8 @@ app.add_middleware(ProjectBodyLimitMiddleware)
 app.add_middleware(FailClosedAuthMiddleware)
 app.middleware("http")(http_metrics_middleware)
 app.middleware("http")(record_request_origin)
+# 對話請求進行中，內網語音 API 的批次先不開始。
+app.add_middleware(LiveSpeechMiddleware)
 # 每個請求一個 X-Request-ID，上游嘗試紀錄（upstream_attempt）都帶它。
 app.add_middleware(RequestIdMiddleware)
 # 最後加的在最外層：要在 BaseHTTPMiddleware 吞掉斷線訊息之前先看到它。
@@ -85,6 +89,7 @@ app.include_router(interrupt_routes.router)
 app.include_router(tts_routes.router)
 app.include_router(document_routes.router)
 app.include_router(asr_routes.router)
+app.include_router(speech_api_routes.router)
 app.include_router(capabilities_routes.router)
 
 # The Brain proxy owns the `/api/v1/{path:path}` catch-all, so it must be the

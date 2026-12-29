@@ -25,11 +25,13 @@ async def spoken_text(
     *,
     taiwanese: bool,
     spoken_entries: tuple[tuple[str, str], ...] = (),
+    local_only: bool = False,
 ) -> str:
     """Text the chosen engine will read; only engines that need it get normalized.
 
     沒指定引擎（auto）時可能落到自架引擎，照舊正規化。若有設定 ``TTS_SPOKEN.md``，
     命中的詞改寫後不進外部 normalize API，免得空格被吃掉或英文型號的數字被改寫。
+    ``local_only`` 只用本機規則：那支 API 會把每一句記下來排審核，不能存內容的呼叫端用。
     """
     raw = getattr(
         get_tts_config(), "tts_normalize_providers",
@@ -40,6 +42,10 @@ async def spoken_text(
     if not spoken_entries:
         if not needs_normalize:
             return clean_for_tts(text) or ""
+        if local_only:
+            return (await prepare_tts_text_async(
+                text, simplified=not taiwanese, normalize_url="",
+            )) or ""
         return (await prepare_tts_text_async(text, simplified=not taiwanese)) or ""
 
     cleaned = clean_for_tts(text) or ""

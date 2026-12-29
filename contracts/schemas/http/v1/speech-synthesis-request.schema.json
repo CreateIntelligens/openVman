@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "openvman://http/v1/speech-synthesis-request",
+  "x-contract-version": "1.0.0",
+  "title": "SpeechSynthesisRequest",
+  "type": "object",
+  "description": "內網語音 API 的合成請求。成功回應是整段音檔，格式看 Content-Type。",
+  "properties": {
+    "input": {
+      "type": "string",
+      "description": "要念的文字。",
+      "maxLength": 4096
+    },
+    "model": {
+      "type": "string",
+      "description": "indextts、cosyvoice 或 voxcpm。",
+      "default": "indextts"
+    },
+    "voice": {
+      "type": "string",
+      "description": "聲音 ID，省略時用該引擎的預設聲音。",
+      "default": ""
+    },
+    "response_format": {
+      "type": "string",
+      "description": "省略，或填該引擎原生的格式：indextts 是 wav，cosyvoice、voxcpm 是 mp3。",
+      "default": ""
+    },
+    "speed": {
+      "type": "number",
+      "description": "相容欄位，只接受 1。",
+      "minimum": 1,
+      "maximum": 1,
+      "default": 1.0
+    }
+  },
+  "required": [
+    "input"
+  ],
+  "additionalProperties": true
+}

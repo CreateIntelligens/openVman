@@ -148,6 +148,34 @@ export type AsrTranscribeResponse = {
   [key: string]: unknown;
 };
 
+export type SpeechTranscriptionRequest = {
+  "file": Blob;
+  "model"?: string;
+  "prompt"?: string;
+  "response_format"?: string;
+  [key: string]: unknown;
+};
+
+export type SpeechTranscriptionResponse = {
+  "text": string;
+  "model"?: string | null;
+  "duration"?: number | null;
+  "suspect"?: boolean | null;
+  "reasons"?: Array<string> | null;
+  "avg_logprob"?: number | null;
+  "compression_ratio"?: number | null;
+  [key: string]: unknown;
+};
+
+export type SpeechSynthesisRequest = {
+  "input": string;
+  "model"?: string;
+  "voice"?: string;
+  "response_format"?: string;
+  "speed"?: number;
+  [key: string]: unknown;
+};
+
 export type TrialCreateRequest = {
   "company": string;
   "email": string;

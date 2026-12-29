@@ -17,6 +17,7 @@ from typing import Any
 import httpx
 
 from app.config import get_tts_config
+from app.upstream_guard import batch_client
 
 logger = logging.getLogger("usage.ledger_client")
 
@@ -108,6 +109,9 @@ def record_usage_event(
         payload["input_tokens"] = input_tokens
         payload["output_tokens"] = output_tokens
         payload["total_tokens"] = input_tokens + output_tokens
+    client = batch_client()
+    if client:
+        raw = {**(raw or {}), "client": client}
     if raw:
         payload["raw"] = raw
 
