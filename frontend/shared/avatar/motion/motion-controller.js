@@ -93,7 +93,7 @@ export class MotionSegmentPlayer {
         if (revision !== this.revision) return false;
         this.video = cached.video;
         cacheHit = cached.cacheHit;
-        this.hooks.activateVideo(this.video, next);
+        this.hooks.activateVideo(this.video, next, cached.lease);
       } else {
         this.video.pause();
         await seekVideo(this.video, segment.start, abort.signal);
