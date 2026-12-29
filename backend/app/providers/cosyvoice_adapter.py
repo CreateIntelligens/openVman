@@ -6,6 +6,9 @@ directly under ``/v1`` instead of ``/api/v1/tts``.
 
 輸入華語中文即可，繁簡字形轉換由服務端完成；串流端點的自訂 JSON-line 格式
 與本服務的 PCM 串流不相容，故只走同步合成。
+
+引擎偶爾念到一半就停、照樣回 200，所以長文先切段逐段送，太短的那段換種子重念，
+仍然太短就當作這一站失敗，由備援念完整句。
 """
 
 from __future__ import annotations
@@ -18,6 +21,12 @@ import httpx
 
 from app.config import TTSRouterConfig
 from app.providers.base import NormalizedTTSResult, SynthesizeRequest
+from app.providers.cosyvoice_segments import (
+    join_mp3,
+    shortest_plausible_seconds,
+    split_segments,
+    spoken_units,
+)
 from app.tts_hanji import HanjiConverter
 from app.upstream_guard import (
     knob,
@@ -25,7 +34,7 @@ from app.upstream_guard import (
     exempt,
     host_of,
     tts_http_timeout,
-    tts_request_timeout,
+    tts_node_seconds,
 )
 
 logger = logging.getLogger("provider.cosyvoice")
@@ -37,7 +46,9 @@ COSYVOICE_DEFAULT_VOICE = "young-female-02"
 # 服務端以 ffmpeg 轉 mp3 後回傳；此值只作為 cache metadata。
 COSYVOICE_SAMPLE_RATE = 24000
 COSYVOICE_CONTENT_TYPE = "audio/mpeg"
-# 長文會在服務端自動分段合成再串接；逾時依文字長度計算（upstream_guard.tts_node_seconds）。
+# 逾時依整段文字的長度計算（upstream_guard.tts_node_seconds），各段與重念共用。
+#: 一段念一半時最多再念幾次；每次都是新的亂數種子，同一個種子會念出一樣的結果。
+MAX_TRUNCATED_RETRIES = 2
 
 
 class CosyVoiceAdapter:
@@ -105,54 +116,96 @@ class CosyVoiceAdapter:
             raise RuntimeError("CosyVoice URL is not configured")
 
         payload = self._build_payload(request)
-
+        budget = request.timeout_seconds or tts_node_seconds(
+            self._config, len(request.text),
+        )
         t0 = monotonic()
+        deadline = t0 + budget
+        retries = 0
+        responses: list[httpx.Response] = []
+        for segment in split_segments(str(payload["text"])):
+            response, attempts = self._read_segment({**payload, "text": segment}, deadline)
+            retries += attempts
+            responses.append(response)
+        latency_ms = (monotonic() - t0) * 1000
+
+        first = responses[0]
+        return NormalizedTTSResult(
+            audio_bytes=join_mp3([response.content for response in responses]),
+            content_type=first.headers.get("content-type", COSYVOICE_CONTENT_TYPE),
+            sample_rate=COSYVOICE_SAMPLE_RATE,
+            provider=COSYVOICE_PROVIDER_NAME,
+            route_kind="provider",
+            route_target=COSYVOICE_PROVIDER_NAME,
+            latency_ms=round(latency_ms, 2),
+            raw_metadata={
+                "voice_id": payload["voice_id"],
+                "status_code": first.status_code,
+                # 服務端回報實際使用的模型版本、轉出的台文，以及仍會念錯
+                # 的字；發音有問題時用來分辨是漢字轉換錯還是模型念錯。
+                # 非 ASCII 的標頭值由服務端 percent-encode。
+                "model_version": first.headers.get("X-Model-Version", ""),
+                "spoken_text": _joined_header(responses, "X-Spoken-Text"),
+                "unfixable": _joined_header(responses, "X-Unfixable"),
+                "truncated_retries": retries,
+            },
+        )
+
+    def _read_segment(
+        self, payload: dict[str, object], deadline: float,
+    ) -> tuple[httpx.Response, int]:
+        """Synthesize one segment, again when the engine stopped halfway."""
+        text = str(payload["text"])
+        shortest = shortest_plausible_seconds(text)
+        for attempt in range(MAX_TRUNCATED_RETRIES + 1):
+            started = monotonic()
+            response = self._post(payload, deadline - started)
+            took = monotonic() - started
+            seconds = _duration_seconds(response)
+            if seconds is None or seconds >= shortest:
+                return response, attempt
+            # 不記文字內容；用真實流量校正門檻時只需要字數與秒數。
+            logger.warning(
+                "cosyvoice_truncated units=%d seconds=%.2f shortest=%.2f attempt=%d seed=%s",
+                spoken_units(text), seconds, shortest, attempt + 1,
+                response.headers.get("X-Seed", ""),
+            )
+            if monotonic() + took > deadline:
+                break
+        # 引擎本身沒壞，不要因此讓它進入冷卻；這一句換別的引擎念。
+        raise exempt(CosyVoiceHTTPError(502, "audio stopped before the end of the text"))
+
+    def _post(self, payload: dict[str, object], seconds: float) -> httpx.Response:
         try:
             response = self._client.post(
                 self._url,
                 json=payload,
                 headers=self._headers,
-                timeout=tts_request_timeout(self._config, request),
-            )
-            latency_ms = (monotonic() - t0) * 1000
-
-            if response.status_code >= 400:
-                raise CosyVoiceHTTPError(
-                    status_code=response.status_code,
-                    detail=response.text[:500],
-                )
-
-            return NormalizedTTSResult(
-                audio_bytes=response.content,
-                content_type=response.headers.get(
-                    "content-type",
-                    COSYVOICE_CONTENT_TYPE,
-                ),
-                sample_rate=COSYVOICE_SAMPLE_RATE,
-                provider=COSYVOICE_PROVIDER_NAME,
-                route_kind="provider",
-                route_target=COSYVOICE_PROVIDER_NAME,
-                latency_ms=round(latency_ms, 2),
-                raw_metadata={
-                    "voice_id": payload["voice_id"],
-                    "status_code": response.status_code,
-                    # 服務端回報實際使用的模型版本、轉出的台文，以及仍會念錯
-                    # 的字；發音有問題時用來分辨是漢字轉換錯還是模型念錯。
-                    # 非 ASCII 的標頭值由服務端 percent-encode。
-                    "model_version": response.headers.get("X-Model-Version", ""),
-                    "spoken_text": unquote(
-                        response.headers.get("X-Spoken-Text", ""),
-                    ),
-                    "unfixable": unquote(
-                        response.headers.get("X-Unfixable", ""),
-                    ),
-                },
+                timeout=tts_http_timeout(self._config, max(seconds, 0.05)),
             )
         except httpx.RequestError as exc:
             raise CosyVoiceHTTPError(
                 status_code=503,
                 detail=f"Request failed: {describe_error(exc)}",
             ) from exc
+        if response.status_code >= 400:
+            raise CosyVoiceHTTPError(
+                status_code=response.status_code,
+                detail=response.text[:500],
+            )
+        return response
+
+
+def _duration_seconds(response: httpx.Response) -> float | None:
+    """The engine's own measurement; ``None`` when it does not report one."""
+    try:
+        return float(response.headers["X-Duration-Sec"])
+    except (KeyError, ValueError):
+        return None
+
+
+def _joined_header(responses: list[httpx.Response], name: str) -> str:
+    return "".join(unquote(response.headers.get(name, "")) for response in responses)
 
 
 def _auth_headers(api_key: str) -> dict[str, str]:
