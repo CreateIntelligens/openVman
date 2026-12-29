@@ -226,6 +226,13 @@ export function useOpenVmanAvatarRuntime() {
     try {
       await ensureAvatarRuntimeScript()
       failureType = 'wasm'
+      // 登入過期後馬上重新登入時，舊舞台和新舞台會一起等同一份腳本；引擎每頁只能建一次，
+      // 各建一次就兩個都壞（createVertexArray of undefined、memory access out of bounds）。
+      if (runtimeInitPromise) {
+        const shared = await runtimeInitPromise
+        isReady.value = true
+        return shared
+      }
       idleLipSyncBypass ??= installIdleLipSyncBypass()
       frameSyncMarkerRepair ??= installFrameSyncMarkerRepair()
       if (typeof window.createQtAppInstance !== 'function') {

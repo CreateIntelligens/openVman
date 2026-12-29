@@ -348,3 +348,16 @@ test("a stage that already left the page does not start the engine", async () =>
   await stage.bootstrapRenderer(Promise.resolve());
   assert.equal(wasm.initCalls, 0);
 });
+
+test("a stage replaced while the engine starts does not load a character over the new one", async () => {
+  const wasm = createFakeWasm();
+  const engine = deferred();
+  const init = wasm.initWasm;
+  wasm.initWasm = async () => { await engine.promise; await init(); };
+  const { stage } = createStage(wasm);
+  const stale = stage.bootstrapRenderer(Promise.resolve());
+  const current = stage.bootstrapRenderer(Promise.resolve());
+  engine.resolve();
+  await Promise.all([stale, current]);
+  assert.deepEqual(wasm.loads, ["0713"]);
+});

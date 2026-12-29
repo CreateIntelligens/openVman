@@ -143,7 +143,7 @@ export function useAvatarStage(
     clearTimeout(recoveryTimer);
   });
 
-  async function bootstrapOnce(projectReady: Promise<unknown> | undefined, bypassCache: boolean): Promise<void> {
+  async function bootstrapOnce(run: number, projectReady: Promise<unknown> | undefined, bypassCache: boolean): Promise<void> {
     // 等專案決定再挑人物：專案還沒回來時拿不分專案的清單挑，會載到帳號預設，
     // 之後專案偏好與專案預設改了設定值卻沒人重新載入，舞台跟選單對不上。
     await Promise.all([
@@ -151,7 +151,10 @@ export function useAvatarStage(
       // 專案資料失敗時照舊用不分專案的清單，不要每次重試都卡在同一個失敗上。
       (projectReady ?? Promise.resolve()).catch(() => undefined),
     ]);
+    // 等引擎時舞台可能已經換掉：舊的這一輪不能再去載人物，會蓋掉新舞台正在載的。
+    if (run !== bootstrapRun) return;
     await avatarCatalog.load(settings.projectId || undefined);
+    if (run !== bootstrapRun) return;
     if (avatarCatalog.error.value) {
       // 清單暫時載不到：不拿空清單去挑人物（會把選擇當成失效），看錯誤畫面按重試。
       throw new Error(avatarCatalog.error.value);
@@ -209,7 +212,7 @@ export function useAvatarStage(
         reportClientEvent("load_retry", { ...clientContext(), failure_type: lastFailure ?? "", attempt });
       }
       try {
-        await bootstrapOnce(projectReady, attempt > 0 && lastFailure === "character_data");
+        await bootstrapOnce(run, projectReady, attempt > 0 && lastFailure === "character_data");
         if (run !== bootstrapRun) return;
         lastFailure = null;
         clearLoadFailures();
