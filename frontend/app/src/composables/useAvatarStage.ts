@@ -174,11 +174,21 @@ export function useAvatarStage(
     window.location.reload();
   }
 
-  function reloadOnceForRuntime(attempt: number): boolean {
+  /** 斷網或伺服器沒回應時重新載入，頁面會變成瀏覽器的錯誤畫面，之後就沒有人能再重試。 */
+  async function pageReachable(): Promise<boolean> {
+    try {
+      return (await fetch(window.location.href, { method: "HEAD", cache: "no-store" })).ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function reloadOnceForRuntime(run: number, attempt: number): Promise<boolean> {
     if (typeof window === "undefined") return false;
     try {
       const last = Number(window.sessionStorage.getItem(RUNTIME_RELOAD_KEY) ?? 0);
       if (Date.now() - last < RUNTIME_RELOAD_COOLDOWN_MS) return false;
+      if (!await pageReachable() || run !== bootstrapRun) return false;
       // 先確認寫得進去：記不住重新載入過就不冒險，免得無限重新整理。
       window.sessionStorage.setItem(RUNTIME_RELOAD_KEY, String(Date.now()));
     } catch {
@@ -189,11 +199,19 @@ export function useAvatarStage(
   }
 
   /** 停在錯誤畫面時自己再試：引擎壞了要整頁重來，其他失敗（後端重啟、斷網）重跑開場就好。 */
-  function scheduleRecovery(engineBroken: boolean, attempt: number): void {
-    recoveryTimer = setTimeout(() => {
-      if (engineBroken) reloadForRuntime(attempt);
-      else void bootstrapRenderer(undefined, true);
-    }, engineBroken ? RUNTIME_RELOAD_COOLDOWN_MS : AUTO_RETRY_MS);
+  function scheduleRecovery(engineBroken: boolean, attempt: number, delay = engineBroken
+    ? RUNTIME_RELOAD_COOLDOWN_MS : AUTO_RETRY_MS): void {
+    const run = bootstrapRun;
+    recoveryTimer = setTimeout(async () => {
+      if (!engineBroken) {
+        void bootstrapRenderer(undefined, true);
+        return;
+      }
+      const reachable = await pageReachable();
+      if (run !== bootstrapRun) return;
+      if (reachable) reloadForRuntime(attempt);
+      else scheduleRecovery(engineBroken, attempt, AUTO_RETRY_MS);
+    }, delay);
   }
 
   async function bootstrapRenderer(projectReady?: Promise<unknown>, manualRetry = false): Promise<void> {
@@ -236,7 +254,8 @@ export function useAvatarStage(
           if (run !== bootstrapRun) return;
           continue;
         }
-        if ((engineBroken || !wasm.isReady.value) && reloadOnceForRuntime(attempt)) return;
+        if ((engineBroken || !wasm.isReady.value) && await reloadOnceForRuntime(run, attempt)) return;
+        if (run !== bootstrapRun) return;
         rendererBootstrapState.value = "error";
         console.error("[App] avatar renderer bootstrap failed:", error);
         const advice = loadFailureAdvice(browserFamily(), failures);
@@ -248,7 +267,7 @@ export function useAvatarStage(
             : message,
         };
         // 帳號沒有人物可用，再試也不會有。
-        if (!(error instanceof NoCharacterError)) scheduleRecovery(engineBroken || !wasm.isReady.value, attempt);
+        if (!(error instanceof NoCharacterError)) scheduleRecovery(engineBroken, attempt);
         return;
       }
     }
