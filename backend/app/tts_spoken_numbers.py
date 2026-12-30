@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 5
+RULES_VERSION = 6
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -134,17 +134,20 @@ _TIDY = (
     # 只認全形數字之間的：半形的「血糖100，120是飯後」是兩個數。
     (re.compile(r"(?<=[０-９])，(?=[０-９]{3}(?![０-９]))"), ","),
 )
+_SLASHES = (
+    (re.compile(r"(?<!\d)(\d{4}|1\d\d|(?<=民國)\d\d)[ \u3000]?[/／][ \u3000]?(\d{1,2})[ \u3000]?[/／][ \u3000]?(?=\d)"), r"\1/\2/"),
+    (re.compile(r"(?<=\d)[ \u3000]?/[ \u3000]?(?=\d)"), "/"),
+    # 「1/2／1/5」的全形斜線是隔開兩個日期。
+    (re.compile(r"(?<![\d/])(\d+)[ \u3000]?／[ \u3000]?(\d+)(?!\d)"), r"\1/\2"),
+)
 _TIDY_DIGITS = (
     (re.compile(r"[－‐‑–−─](?=\d)"), "-"),
     (re.compile(r"(?<=[0-9A-Za-z])－(?=[A-Za-z])"), "-"),
-    (re.compile(r"(?<=\d)[ \u3000]?/[ \u3000]?(?=\d)"), "/"),
-    (re.compile(r"(?<!\d)(\d{4}|1\d\d|(?<=民國)\d\d)[ \u3000]?[/／][ \u3000]?(\d{1,2})[ \u3000]?[/／][ \u3000]?(?=\d)"), r"\1/\2/"),
-    # 「1/2／1/5」的全形斜線是隔開兩個日期。
-    (re.compile(r"(?<![\d/])(\d+)[ \u3000]?／[ \u3000]?(\d+)(?!\d)"), r"\1/\2"),
+    *_SLASHES,
     (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％毫公微克倍度]|{_UNITS}))"), "0."),
     (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
 )
-_MMHG = re.compile(r"(?<=\d)[ \u3000]?mmHg(?![A-Za-z/])")
+_MMHG = re.compile(r"(?<=\d)[ \u3000]?(?i:mmhg)(?![A-Za-z/])")
 
 
 # 引擎不念比較符號，「血糖<70」會少掉「小於」。箭頭（->5、=>5）不算。
@@ -274,7 +277,7 @@ _WEEKDAY = (
 # 「1/2」只有旁邊看得出是日期時才當日期，其餘是分數（半顆、三分之二的病人）。
 _DATE_BEFORE = r"(?:(?:日期|門診|看診|預約|掛號|回診|休診|停診|開診|開放|報到|截止|活動|今年|明年|(?<![每一隔半])日|於)[ ：:為是]{0,2}|(?:時間|期間)[：:][ \u3000]?)"
 _DATE_AFTER = (
-    rf"(?:{_WEEKDAY}|{_GAP}(?:休診|停診|開診|看診|門診|回診|報到|截止|開始|結束|除外|公休|放假|補班|止|前(?:完成|報到|繳|寄|回|掛號|預約)|起|早起|早上|早診|午診|晚診|夜診|夜間|上午|中晝|中午|下晡|下午|暗時|晚上"
+    rf"(?:{_WEEKDAY}|{_GAP}(?:休診|停診|開診|看診|門診|回診|報到|截止|開始|結束|除外|公休|放假|補班|照常|停止|暫停|改到|改至|不看診|沒有看診|有看診|無看診|止|前(?:完成|報到|繳|寄|回|掛號|預約)|起|早起|早上|早診|午診|晚診|夜診|夜間|上午|中晝|中午|下晡|下午|暗時|晚上"
     rf"|{_CLOCK})|的(?:上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時))"
 )
 _MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
@@ -373,6 +376,10 @@ def _date_weekday(words: _Words, match: _Match) -> str:
             return match[0]
     comma = "" if match["stop"] is not None else "，"
     return f"{match['date']}，{_weekdays(words, match['days'])}{comma}"
+
+
+def _to(match: _Match) -> str:
+    return "到"
 
 
 def _date_note(words: _Words, match: _Match) -> str:
@@ -508,6 +515,15 @@ def _hotline(match: _Match) -> str:
 
 # ── 分數、範圍、數量 ───────────────────────────────────────────────────
 
+def _is_blood_pressure(match: _Match, top: int, bottom: int) -> bool:
+    if not (60 <= top <= 260 and 30 <= bottom <= 160 and top > bottom):
+        return False
+    # 「ACM 100-200/55T」是型號。
+    before = match.string[max(0, match.start() - 8):match.start()]
+    model = re.search(r"[0-9A-Za-z]-$", before) and not re.search(r"(?<!\d)\d{2,3}/\d{2,3}-$", before)
+    return not model and not re.match(r"(?!mmhg)[a-z]", match.string[match.end():match.end() + 4], re.IGNORECASE)
+
+
 _PILLS = "[顆粒錠片包匙杯碗]"
 _HALF_OF = re.compile(rf"{_GAP}{_PILLS}")
 
@@ -549,8 +565,8 @@ def _fraction(match: _Match) -> str:
         return "半"
     if 0 < top < bottom <= 10:
         return f"{_cardinal(bottom)}分之{_cardinal(top)}"
-    if 60 <= top <= 260 and 30 <= bottom <= 160 and top > bottom:
-        return f"{_cardinal(top)}，{_cardinal(bottom)}"  # 血壓
+    if _is_blood_pressure(match, top, bottom):
+        return f"{_cardinal(top)}，{_cardinal(bottom)}"
     return match[0]
 
 
@@ -642,7 +658,9 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"{_START}(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?"
          # 「1/2、1/3休診」每個都是日期。
          rf"(?=(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}}{_DATE_AFTER})", _dates),
-        (rf"(?P<lead>月{_DAY_NUMBER}日(?:{_GAPS}{_DAYS})?{_GAP}(?:或是|抑是|[、，,及和與佮跟或／至到]|{_DASH}){_GAP})"
+        # 「1/5-1/9」兩邊都是合理的月日、後面不是數量，就是日期；「1/4-1/2顆」才是分數。
+        (rf"{_START}(?P<start>{_MONTH_DAY}){_UNTIL}(?P<end>{_MONTH_DAY})(?!{_MEASURE}|{_GAP}(?:的|{_PILLS}|劑|吋|英|成|圈|湯|茶|小匙|大匙|小時|點鐘))", _dates),
+        (rf"(?P<lead>月(?:{_DAY_NUMBER}|\d{{1,2}})日(?:{_GAPS}{_DAYS})?{_GAP}(?:或是|抑是|[、，,及和與佮跟或／至到]|{_DASH}){_GAP})"
          rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_MEASURE}|{_GAP}的)",
          _more_dates),
         # 時間。
@@ -691,11 +709,12 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         # 兩邊都帶同一個單位的範圍：5mg-10mg、1粒-2粒、8點-12點。不列單位：詞表會換字（顆→粒、天→工），列了會漏。
         (rf"(?<=\d)({_GAP}(?:{_UNITS}|[%％]|[\u4e00-\u9fff]{{1,2}})){_DASH}(?=第?(?:{_NUMBER})\1)", lambda m: f"{m[1]}到"),
         # 日期與時刻的兩邊單位不一定相同：1月1日-1月3日、8點30分-12點。
-        (rf"(?<=\d)([日號點分]){_DASH}(?=\d{{1,2}}[月日號點])", lambda m: f"{m[1]}到"),
+        (rf"(?<=\d)([日號點分]){_DASH}(?=(?:[\d零一二三四五六七八九十百]{{2,8}}年)?\d{{1,2}}[月日號點])", lambda m: f"{m[1]}到"),
         # 負數只認溫度與百分比；「體溫-38.5度」的橫線是隔開，不是負號。
         # 「0.5 -1%」是表格複製來的範圍，也不是負號。
         (rf"(?<!\d )(?<![0-9A-Za-z{re.escape('-–−)）')}])-(\d{{1,3}}(?:\.\d+)?)(?={_GAP}(度|[%％]|公[斤分]|kg|cm)|{_GAP}[~～〜至到]{_GAP}[-−]?\d+(?:\.\d+)?{_GAP}度)",
          lambda m: m[0] if m[2] == "度" and 30 <= float(m[1]) <= 45 else f"負{m[1]}"),
+        (rf"(?<=\d/\d){_DASH}(?=\d/\d{{1,2}}{_GAP}{_PILLS})", lambda m: "到"),
         # 分數與血壓、範圍、百分比，最後才是一般數量。
         (rf"{_START}(\d{{2,3}})-(\d{{2,3}})/(\d{{2,3}})-(\d{{2,3}})(?![0-9/-])",
          lambda m: "{}到{}，{}到{}".format(*(_quantity(m[i]) for i in range(1, 5)))),
@@ -712,6 +731,8 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
          # 「（一、二期工程）」不是星期一加一段說明。
          rf"(?P<rest>(?![零一二兩三四五六七八九十]{{1,3}}(?![點零一二兩三四五六七八九十]))[^()（）\[\]［］【】〔〕\n]{{1,30}}){_CLOSE}"
          rf"(?:{_GAP}{_LINE_GOES_ON}|{_GAP})", partial(_date_note, words)),
+        # 「一月五日，星期一，-一月九日」：去掉括號後，中間的橫線要念「到」。
+        (rf"(?<=[一二三四五六日])，{_DASH}(?={_DAY_NUMBER}月)", _to),
         # 「牙周（一）洗牙」「休養數週（一）」不是星期：要有「每、本」這類字，或自己獨立成詞。
         (rf"(?:(?P<every>[每隔][兩二三四五六七八九十]{{1,2}}個?{_WEEK})|(?:(?P<lead>[每逐]個?|(?<![0-9零一二兩三四五六七八九十])[本這上下]個?)"
          rf"|(?<![^\s，。、；：:;,！？!?日號])){_WEEK}){_GAPS}(?P<days>{_DAY_GROUPS})",
@@ -745,6 +766,57 @@ _TAIWANESE_RULES = (*_rules(_TAIWANESE), (_LINKED_DATES, _say_hao), (_WEEKDAY_DA
 _MANDARIN_RULES = _rules(_MANDARIN)
 
 
+def _blood_pressure(match: _Match) -> str:
+    top, bottom = int(match[1]), int(match[2])
+    return f"{top}，{bottom}" if _is_blood_pressure(match, top, bottom) else match[0]
+
+
+# Edge 的金額、時間、電話、單位自己念得對，「5.5kW」還會念千瓦；念錯的只有這幾種
+# （12/30→十二斜線三十、（三）→三、119→一百一十九、130/80→斜線，2026-12-30 Breeze 聽寫）。
+_SPOKEN_FOR_EDGE = frozenset({
+    _dates, _more_dates, _date_weekday, _date_note, _to, _every_week, _next_session, _hotline, _ordinal_pair,
+})
+_EDGE_RULES = (
+    # 後面的星期規則認國字日期。
+    (re.compile(r"(?<!\d)(\d{1,2})月(\d{1,2})(?=[日號])"), lambda m: f"{_cardinal(int(m[1]))}月{_cardinal(int(m[2]))}"),
+    *(rule for rule in _MANDARIN_RULES if getattr(rule[1], "func", rule[1]) in _SPOKEN_FOR_EDGE),
+    (re.compile(rf"{_START}(\d{{2,3}})/(\d{{2,3}})(?![0-9/])"), _blood_pressure),
+)
+
+
+def speak_edge_numbers(text: str) -> str:
+    """Rewrite only what Edge misreads; everything else keeps its digits."""
+    text = text.translate(_FULLWIDTH)
+    for pattern, plain in _SLASHES:
+        text = pattern.sub(plain, text)
+    return _speak_outside_kept(text, _MANDARIN, _EDGE_RULES, tidy=False)
+
+
+def _dates_keep_digits(speak: Callable[[_Match], str], match: _Match) -> str:
+    """「1/5」→「1月5日」：認得出是日期才改，數字留著給詞表。"""
+    if speak(match) == match[0]:
+        return match[0]
+    text = re.sub(r"(?<!\d)(\d{2,4})([-/.])(\d{1,2})\2(\d{1,2})(?!\d)", r"\1年\3月\4日", match[0])
+    return re.sub(r"(?<!\d)(\d{1,2})/(\d{1,2})(?!\d)", r"\1月\2日", text)
+
+
+_SLASH_DATE_RULES = tuple(
+    (pattern, partial(_dates_keep_digits, speak)) for pattern, speak in _MANDARIN_RULES if speak in (_dates, _more_dates)
+)
+
+
+def write_out_dates(text: str) -> str:
+    """Turn slash dates into 「1月5日」 before the Taiwanese word table sees the text.
+
+    是不是日期要看旁邊的字（休診、回診），而詞表會換掉那些字：2026-12-30「休診」改成「無看診」，
+    「1/5休診」就念成「五分之一無看診」。先在原文認好，詞表怎麼改都不影響。
+    """
+    text = text.translate(_FULLWIDTH)
+    for pattern, plain in _SLASHES:
+        text = pattern.sub(plain, text)
+    return _speak_outside_kept(text, _MANDARIN, _SLASH_DATE_RULES, tidy=False)
+
+
 def speak_taiwanese_numbers(text: str) -> str:
     """Rewrite the digits in converted Taiwanese ``text`` the way they are said."""
     return _speak_outside_kept(text, _TAIWANESE, _TAIWANESE_RULES)
@@ -755,18 +827,18 @@ def speak_mandarin_numbers(text: str) -> str:
     return _speak_outside_kept(text, _MANDARIN, _MANDARIN_RULES)
 
 
-def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
+def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...], *, tidy: bool = True) -> str:
     if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAPS}{_OPEN}|月{_GAP}[一二三四五六七八九十]|[一二三四五六七八九十][日號]{_GAPS}{_OPEN}", text):
         return text
     out, position = [], 0
     for kept in _KEEP.finditer(text):
-        out += [_speak(text[position:kept.start()], words, rules), kept[0]]
+        out += [_speak(text[position:kept.start()], words, rules, tidy), kept[0]]
         position = kept.end()
-    return "".join([*out, _speak(text[position:], words, rules)])
+    return "".join([*out, _speak(text[position:], words, rules, tidy)])
 
 
-def _speak(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
-    text = _tidy(text, words)
+def _speak(text: str, words: _Words, rules: tuple[_Rule, ...], tidy: bool) -> str:
+    text = _tidy(text, words) if tidy else text
     for pattern, speak in rules:
         text = pattern.sub(partial(_apart, speak), text)
     return text
