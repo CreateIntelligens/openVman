@@ -137,7 +137,9 @@ _TIDY = (
 _TIDY_DIGITS = (
     (re.compile(r"[－‐‑–−─](?=\d)"), "-"),
     (re.compile(r"(?<=[0-9A-Za-z])－(?=[A-Za-z])"), "-"),
-    (re.compile(r"(?<=\d)[ \u3000]?[/／][ \u3000]?(?=\d)"), "/"),
+    (re.compile(r"(?<=\d)[ \u3000]?/[ \u3000]?(?=\d)"), "/"),
+    # 「1/2／1/5」的全形斜線是隔開兩個日期。
+    (re.compile(r"(?<=\d)(?<!/\d)(?<!/\d\d)[ \u3000]?／[ \u3000]?(?=\d)"), "/"),
     (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％毫公微克倍度]|{_UNITS}))"), "0."),
     (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
 )
@@ -187,7 +189,7 @@ _CLOCK = r"(?:(?:[01]?\d|2[0-3])[:：][0-5]\d|24[:：]00)"
 # 「門診時間：08:30」的冒號不算時間的一部分。
 _CLOCK_START = r"(?<![0-9A-Za-z])(?<![0-9][:：])"
 # 「步驟1：30秒」「條件2：18歲以上」是標號加數量，不是時刻。
-_CLOCK_END = rf"(?![0-9:：])(?!{_GAP}(?:秒|元|塊|歲|次|顆|粒|錠|包|公[斤分克里]|毫|度|週|個月|小時|[%％]|{_UNITS}))"
+_CLOCK_END = rf"(?![0-9:：])(?!{_GAP}(?:秒|元|塊|歲|次|顆|粒|錠|包|公[斤分克里]|毫|度|週|禮拜|個月|小時|點鐘|[%％]|{_UNITS}))"
 # 前面已經講了哪個時段就不再加；「下午」有時會原樣留著，「下午時段」則被換成「下中晝段」。
 _PERIODS = {
     "下晡": "afternoon", "下午": "afternoon", "下中晝": "afternoon", "午後": "afternoon",
@@ -259,18 +261,20 @@ _DAY = rf"{_WEEK}?[一二三四五六日天]"
 _GAPS = r"[ \t\u00a0\u3000]{0,3}"
 _OPEN, _CLOSE = r"[(（\[［【〔]", r"[)）\]］】〕]"
 # （三）、（三、五）、（一至五）、【三】；只有接在日期或「每週」後面才算星期，「（三）復健項目」是編號。
-_DAY_JOIN = r"[、／/和及與佮跟或至到\-－—–~～]"
-_DAYS = rf"{_OPEN}{_GAP}{_DAY}(?:{_GAP}(?:{_DAY_JOIN}|[，,]){_GAP}{_DAY}){{0,6}}{_GAP}{_CLOSE}"
+_DAY_JOIN = r"(?:或是|抑是|[、／/和及與佮跟或至到\-‐−－—–~～〜])"
+_DAYS = rf"{_OPEN}{_GAP}{_DAY}(?:{_GAP}(?:{_DAY_JOIN}|[，,]){_GAP}{_DAY}){{0,8}}{_GAP}{_CLOSE}"
 # 括號與括號之間不收逗號：「1/7（三），（二）抽血」的（二）是下一項。
 _DAY_GROUPS = rf"{_DAYS}(?:{_GAP}{_DAY_JOIN}?{_GAP}{_DAYS}){{0,6}}"
-# 「（三 08:30）」星期跟時間寫在同一個括號裡。
-_DAY_WITH_TIME = rf"{_OPEN}{_GAP}{_DAY}{_GAP}[，,]?{_GAP}(?=\d|早|上|中|下|晚|暗)"
-_WEEKDAY = rf"{_GAPS}(?:{_WEEK}[一二三四五六日天]|{_DAYS}|{_DAY_WITH_TIME})"
+# 日期後面括號裡第一個字是星期就認得出是日期；「1/2（一次）」是數量。
+_WEEKDAY = (
+    rf"{_GAPS}(?:{_WEEK}(?:[一二三四五六日天]|{_GAPS}{_DAYS})"
+    rf"|{_OPEN}{_GAP}(?:{_WEEK}[一二三四五六日天]|[一二三四五六日](?![次個顆粒錠天週年月位人半片包倍項期])))"
+)
 # 「1/2」只有旁邊看得出是日期時才當日期，其餘是分數（半顆、三分之二的病人）。
-_DATE_BEFORE = r"(?:日期|門診|看診|預約|掛號|回診|休診|停診|開診|開放|報到|截止|活動|今年|明年|(?<![每一隔半])日|於)[ ：:為是]{0,2}"
+_DATE_BEFORE = r"(?:(?:日期|門診|看診|預約|掛號|回診|休診|停診|開診|開放|報到|截止|活動|今年|明年|(?<![每一隔半])日|於)[ ：:為是]{0,2}|(?:時間|期間)[：:][ \u3000]?)"
 _DATE_AFTER = (
-    rf"(?:{_WEEKDAY}|{_GAP}(?:休診|停診|開診|看診|門診|回診|報到|截止|開始|結束|除外|公休|放假|補班|起|早起|上午|中晝|中午|下晡|下午|暗時|晚上"
-    rf"|{_CLOCK})|的(?:上午|早上|中午|下午|下晡|晚上|暗時))"
+    rf"(?:{_WEEKDAY}|{_GAP}(?:休診|停診|開診|看診|門診|回診|報到|截止|開始|結束|除外|公休|放假|補班|止|前(?:完成|報到|繳|寄|回|掛號|預約)|起|早起|早上|早診|午診|晚診|夜診|夜間|上午|中晝|中午|下晡|下午|暗時|晚上"
+    rf"|{_CLOCK})|的(?:上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時))"
 )
 _MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _MONTH_DAY = r"\d{1,2}/\d{1,2}(?![0-9/])"
@@ -281,23 +285,97 @@ def _weekdays(words: _Words, text: str) -> str:
     spoken = ""
     for between, day in re.findall(rf"(.*?){_WEEK}?([一二三四五六日天])", text):
         if spoken:
-            spoken += "到" if re.search(r"[至到\-－—–~～]", between) else "或" if "或" in between else "、"
+            chosen = re.search(r"抑是|或", between)
+            spoken += "到" if re.search(r"[至到\-‐−－—–~～〜]", between) else chosen[0] if chosen else "、"
         spoken += words.sunday if day in "日天" else words.weekday + day
     return spoken
 
 
+def _rank(day: str) -> int:
+    return "一二三四五六日天".index(day)
+
+
+def _day_of(text: str, which: int) -> str:
+    return re.findall(r"[一二三四五六日天](?![期])", text)[which]
+
+
+def _is_list_item(match: _Match, start: int, day: str) -> bool:
+    """同一行前面出現過（一），後面的（二）就是編號，不是星期二。"""
+    if day not in "二三四五六":
+        return False
+    line = match.string[match.string.rfind("\n", 0, start) + 1:start]
+    before = "一二三四五六"[_rank(day) - 1]
+    return bool(re.search(rf"(?<![週周拜期日號]){_OPEN}{before}{_CLOSE}", line))
+
+
+# 「拜五八點半」會聽成五十八點半、「拜三萬步」會聽成三萬步，後面是數字就停一下。
+_DIGIT_NEXT = re.compile(rf"{_GAPS}[零一二兩三四五六七八九十百千萬億半]")
+
+
+def _pause(match: _Match) -> str:
+    return "，" if _DIGIT_NEXT.match(match.string, match.end()) else ""
+
+
 def _every_week(words: _Words, match: _Match) -> str:
-    # 「拜五八點半」會聽成五十八點半、「拜三萬步」會聽成三萬步，後面緊接數字就停一下。
-    pause = "，" if re.match(r"[零一二兩三四五六七八九十百千萬億半]", match.string[match.end():match.end() + 1]) else ""
-    return f"{match[1]}{_weekdays(words, match[2])}{pause}"
+    days = match["days"]
+    end = re.match(_DAYS, days).end()
+    # 沒有連接詞的下一個括號，要由小到大才是同一串：「每週（日） （二）門診」的（二）是編號。
+    for group in re.finditer(rf"({_GAP}{_DAY_JOIN}?{_GAP})({_DAYS})", days[end:]):
+        day = _day_of(group[2], 0)
+        if not group[1].strip() and (
+            _rank(day) <= _rank(_day_of(days[:end], -1))
+            or _is_list_item(match, match.start(), day)
+        ):
+            break
+        end += len(group[0])
+    rest = days[end:]
+    # 「每兩週（三）」要留著「每兩週」；「每週（三）」直接念每星期三。
+    lead = f"{match['every']}，" if match["every"] else match["lead"] or ""
+    return f"{lead}{_weekdays(words, days[:end])}{rest or _pause(match)}"
 
 
 def _next_session(words: _Words, match: _Match) -> str:
-    """「拜三，八點、（五）十點」的（五）：同一行前面講過星期才算。"""
+    """「拜三，八點、（五）十點」的（五）：同一行前面講過更早的星期才算。"""
     line = match.string[match.string.rfind("\n", 0, match.start()) + 1:match.start()]
-    if not re.search(rf"{_WEEK}[一二三四五六日]", line[-60:]):
+    said = re.findall(rf"{_WEEK}([一二三四五六日天])", line)
+    day = _day_of(match["days"], 0)
+    if not said or _rank(day) <= _rank(said[-1]) or _is_list_item(match, match.start(), day):
         return match[0]
-    return f"{match[1]}{_weekdays(words, match[2])}，"
+    return f"{match['join']}{_weekdays(words, match['days'])}{_pause(match)}"
+
+
+# 「住院三日（二）復健」的三日是天數，後面的（二）是下一項。
+_DURATION = re.compile(r"(?:住院|[服用吃食]藥?|假|休養|觀察|術後|隔離|療程|連續|[共滿約第每達需要後前])[ \u3000]?$")
+_DAY_NUMBER = r"[一二三四五六七八九十]{1,3}"
+_LINE_GOES_ON = r"(?P<stop>$|(?=[，。、；！？,;!?\n)）]))"
+
+
+def _date_weekday(words: _Words, match: _Match) -> str:
+    if not match["month"]:
+        line = match.string[match.string.rfind("\n", 0, match.start()) + 1:match.start()]
+        if (
+            _DURATION.search(line)
+            or (match["unit"] == "號" and "月" not in line)
+            or _is_list_item(match, match.start(), _day_of(match["days"], 0))
+        ):
+            return match[0]
+    comma = "" if match["stop"] is not None else "，"
+    return f"{match['date']}，{_weekdays(words, match['days'])}{comma}"
+
+
+def _date_note(words: _Words, match: _Match) -> str:
+    """「一月七日（三 八點半）」、「（星期三休診）」：括號裡還有別的字。"""
+    comma = "" if match["stop"] is not None else "，"
+    return f"{match['date']}，{_weekdays(words, match['days'])}，{match['rest']}{comma}"
+
+
+def _more_dates(match: _Match) -> str:
+    """「一月二日、1/3」：前一個是日期，後面並列的也是。"""
+    dates = [_month_day(date) for date in re.findall(r"\d+/\d+", match["dates"])]
+    if None in dates:
+        return match[0]
+    spoken = iter(dates)
+    return match["lead"] + re.sub(r"\d+/\d+", lambda _: next(spoken), match["dates"])
 
 
 def _month_day(text: str) -> str | None:
@@ -495,11 +573,14 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}})(?![0-9/-])", _dates),
         (rf"(?P<lead>民國{_GAP})(?P<start>\d{{2,3}}([-/.])\d{{1,2}}\3\d{{1,2}})(?![0-9/-])", _dates),
         (rf"{_START}(?P<start>1[0-4]\d(?:/\d{{1,2}}/\d{{1,2}}|-(?:0\d|1[0-2])-\d\d))(?![0-9/-])", _dates),
-        (rf"(?P<lead>{_DATE_BEFORE})(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?!{_MEASURE}|{_GAP}的(?!上午|早上|中午|下午|下晡|晚上|暗時)|{_UNTIL}\d)",
+        (rf"(?P<lead>{_DATE_BEFORE})(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?!{_MEASURE}|{_GAP}的(?!上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時)|{_UNTIL}\d)",
          _dates),
         (rf"{_START}(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?"
          # 「1/2、1/3休診」每個都是日期。
-         rf"(?=(?:{_GAP}[、，,及和與佮跟]{_GAP}{_MONTH_DAY}){{0,8}}{_DATE_AFTER})", _dates),
+         rf"(?=(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}}{_DATE_AFTER})", _dates),
+        (rf"(?P<lead>月{_DAY_NUMBER}日(?:{_GAPS}{_DAYS})?{_GAP}(?:或是|抑是|[、及和與佮跟或／至到]|{_DASH}){_GAP})"
+         rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_MEASURE}|{_GAP}的)",
+         _more_dates),
         # 時間。
         (rf"{_CLOCK_START}(?P<start>{_CLOCK}){_UNTIL}(?P<end>{_CLOCK}){_CLOCK_END}", partial(_clock_range, words)),
         (rf"{_CLOCK_START}({_CLOCK}){_CLOCK_END}", lambda m: _clock(words, m[1], _said_before(m))[0]),
@@ -537,6 +618,7 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"{_START}(\d{{7,12}})(?<!000)(?![0-9A-Za-z,.:/-])(?!{_MEASURE})", lambda m: _digits(m[1])),
         # 補零的月日時分：05月03日、08點05分。
         (rf"(?<![0-9])0(\d)(?={_GAP}[月日點時])", lambda m: _DIGITS[int(m[1])]),
+        (r"(?<=月)0(\d)(?=號)", lambda m: _DIGITS[int(m[1])]),
         (rf"(?<=點){_GAP}0([1-9])(?={_GAP}分)", lambda m: f"零{_DIGITS[int(m[1])]}"),
         # 折數逐字念：85折是八五折。
         (rf"{_START}(\d\d)(?={_GAP}折)", lambda m: _digits(m[1]) if m[1][1] != "0" else _DIGITS[int(m[1][0])]),
@@ -559,15 +641,19 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         # 「腰椎5-1」不是範圍，兩邊都留著，不要只改一半。
         (rf"{_START}(?<![0-9][-–])({_NUMBER}){_END}", lambda m: _amount(m[1], m)),
         # 括號裡的星期不會被念出來，日期都轉完才處理：十二月三十日，拜三，下晡兩點。
-        # 沒講月份又隔著空白的「住院三日 （二）復健」是下一項，不是星期。
-        (rf"((?:月[一二三四五六七八九十]{{1,3}}[日號]){_GAPS}|(?<=[一二三四五六七八九十])日)({_DAYS})(?:{_GAP}(?P<more>$|(?=[，。、；！？\n]))|{_GAP})",
-         lambda m: f"{m[1].rstrip()}，{_weekdays(words, m[2])}{'' if m['more'] is not None else '，'}"),
-        (rf"(月[一二三四五六七八九十]{{1,3}}[日號]){_GAPS}{_OPEN}{_GAP}({_DAY}){_GAP}[，,]?{_GAP}((?:早|上|中|下|晚|暗)?[^()（）\[\]【】〔〕\n]{{0,20}}點[^()（）\[\]【】〔〕\n]{{0,20}}){_CLOSE}",
-         lambda m: f"{m[1]}，{_weekdays(words, m[2])}，{m[3]}"),
-        (rf"(?<![0-9零一二三四五六七八九十兩個禮])(?<![0-9零一二三四五六七八九十兩個][ \u3000])((?:每|逐)?個?){_WEEK}{_GAPS}({_DAY_GROUPS})",
+        (rf"(?P<date>(?P<month>月)?{_DAY_NUMBER}(?P<unit>[日號])){_GAPS}(?P<days>{_DAYS})(?:{_GAP}{_LINE_GOES_ON}|{_GAP})",
+         partial(_date_weekday, words)),
+        (rf"(?P<date>月{_DAY_NUMBER}[日號]){_GAPS}{_OPEN}{_GAP}(?P<days>{_DAY}(?:{_GAP}{_DAY_JOIN}{_GAP}{_DAY}){{0,6}})"
+         rf"(?:{_GAP}[，,、：:]{_GAP}|[ \u3000]|(?=[休停公補早上中下午晚暗夜門看]))"
+         # 「（一、二期工程）」不是星期一加一段說明。
+         rf"(?P<rest>(?![零一二兩三四五六七八九十]{{1,3}}(?![點零一二兩三四五六七八九十]))[^()（）\[\]［］【】〔〕\n]{{1,30}}){_CLOSE}"
+         rf"(?:{_GAP}{_LINE_GOES_ON}|{_GAP})", partial(_date_note, words)),
+        # 「牙周（一）洗牙」「休養數週（一）」不是星期：要有「每、本」這類字，或自己獨立成詞。
+        (rf"(?:(?P<every>[每隔][兩二三四五六七八九十]{{1,2}}個?{_WEEK})|(?:(?P<lead>[每逐]個?|(?<![0-9零一二兩三四五六七八九十])[本這上下]個?)"
+         rf"|(?<![^\s，。、；：:;,！？!?日號])){_WEEK}){_GAPS}(?P<days>{_DAY_GROUPS})",
          partial(_every_week, words)),
-        (rf"([點半分]{_GAP}[、，,；;/]{_GAP})({_DAYS}){_GAP}(?=[^，。；\n]{{0,2}}[零一二兩三四五六七八九十]{{1,3}}點)",
-         partial(_next_session, words)),
+        (rf"(?P<join>[、，,與和及佮]{_GAP})(?P<days>{_DAYS}(?:{_GAP}{_DAYS}){{0,3}}){_GAP}"
+         rf"(?=[早上中下午晚暗夜休停公看門]|[零一二兩三四五六七八九十]{{1,3}}點)", partial(_next_session, words)),
     ))
 
 
@@ -586,7 +672,7 @@ def speak_mandarin_numbers(text: str) -> str:
 
 
 def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
-    if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAPS}{_OPEN}|月[一二三四五六七八九十]{{1,3}}[日號]{_GAPS}{_OPEN}", text):
+    if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAPS}{_OPEN}|[一二三四五六七八九十][日號]{_GAPS}{_OPEN}", text):
         return text
     out, position = [], 0
     for kept in _KEEP.finditer(text):
@@ -602,7 +688,7 @@ def _speak(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
     return text
 
 
-_WEEKDAY_BEFORE = re.compile(r"(?:拜|週|期)[一二三四五六]$")
+_WEEKDAY_BEFORE = re.compile(r"(?:拜|週|周|期)[一二三四五六]$")
 
 
 def _apart(speak: Callable[[_Match], str], match: _Match) -> str:
