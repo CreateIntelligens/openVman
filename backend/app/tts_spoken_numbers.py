@@ -441,9 +441,9 @@ _SHARE_BEFORE = re.compile(
 )
 # 「有1/3醫師停診」是比例，「只有1/5王醫師休診」是日期：看後面是不是一群人或單位。
 _SOME_BEFORE = re.compile(r"(?:有|僅|只|至少|最多)[ \u3000]?$")
-_GROUP_AFTER = re.compile(rf"{_GAP}(?:醫[師護]|護理|診所|醫院|門診|診間|科別|院所)")
+_GROUP_AFTER = re.compile(rf"{_GAP}(?:醫[師護]|護理|診所|醫院|門診|診間|科別|院所|[\u4e00-\u9fff]{1,3}者)")
 _SHARE_AFTER = re.compile(
-    rf"{_GAP}(?:的|以[上下]|左右|[病患民個]|人|受訪|員工|醫師(?:會|都|皆|已)|劑|藥|[份量成圈湯茶吋英]|小匙|大匙|小時|點鐘|{_PILLS})"
+    rf"{_GAP}(?:的|以[上下]|左右|[病患民個]|人|(?:候診|就診|受試|受訪)者|員工|醫師(?:會|都|皆|已)|劑|藥|[份量成圈湯茶吋英]|小匙|大匙|小時|點鐘|{_PILLS})"
 )
 # 同一個子句講到比例的「1/2-2/3」是分數範圍。
 _SHARE_RANGE = re.compile(r"(?:比例|比率|機率|[占佔]|濃度|劑量|用量|藥量|份量|剩餘|剩下|縮短|減少|增加|減[為至到])[^，,。；;！!？?\n]*$")
@@ -455,7 +455,8 @@ def _loose_dates(match: _Match) -> str:
     if match.groupdict().get("end"):
         # 「1/4-1/2」當日期是倒著走的（一月四日到一月二日），一定是分數；跨年的 12/30-1/2 月份不同。
         (month, day), (last_month, last_day) = (map(int, match[name].split("/")) for name in ("start", "end"))
-        if (month == last_month and day >= last_day) or _SHARE_RANGE.search(before):
+        fractions = month < day <= 10 and last_month < last_day <= 10
+        if (month == last_month and day >= last_day) or (fractions and _SHARE_RANGE.search(before)):
             return match[0]
     elif (
         _SHARE_BEFORE.search(before) or _SHARE_AFTER.match(match.string, match.end())
