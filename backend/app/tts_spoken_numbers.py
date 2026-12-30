@@ -581,6 +581,30 @@ def _and_a_half(words: _Words, whole: int, unit: str) -> str:
     return f"{amount}{unit}閣半{unit}" if words is _TAIWANESE else f"{amount}{unit}半"
 
 
+_EACH_TIME = re.compile(r"[每逐一](?:次|擺|遍|回|日|天|工|餐|頓)")
+_DOSE = r"(?:\d{1,2}[ \u3000]1/2|1/2|\d{1,2}(?:\.[05]0?)?)(?![\d./])"
+
+
+def _dose_range(words: _Words, match: _Match) -> str:
+    """「1.5-2顆」「1/2-1顆」：有半顆的範圍，兩邊都帶單位念才清楚。"""
+    unit = match["unit"]
+    spoken, amounts = [], []
+    for dose in (match["low"], match["high"]):
+        whole, half = re.fullmatch(r"(?:(\d+)(?:\.0+)?(?=$|[ \u3000]|\.5))?[ \u3000]?(1/2|\.50?)?", dose).groups()
+        count = int(whole or 0)
+        amounts.append(count + (0.5 if half else 0))
+        spoken.append(_and_a_half(words, count, unit) if half else f"{'兩' if count == 2 else _cardinal(count)}{unit}")
+    if amounts[0] >= amounts[1] or all(amount % 1 == 0 for amount in amounts):
+        return match[0]
+    if words is not _TAIWANESE or amounts[0] < 1 or amounts[0] % 1 == 0:
+        return "到".join(spoken)
+    # 台語「一粒閣半粒到兩粒」的「到」常聽成「再」，藥量變多；「上濟」（最多）22 段全對，「抑是」21 段
+    # （2026-12-30 Breeze 聽寫）。「一粒到兩粒」「半粒到一粒」聽得清楚，不改。
+    # 前面沒講「每次、每日」時，「上濟兩粒」會像一天的上限，改用「抑是」。
+    sentence = re.split(r"[。；;！？!?]", _line_before(match))[-1]
+    return ("，上濟" if _EACH_TIME.search(sentence) else "，抑是").join(spoken)
+
+
 def _mixed_number(words: _Words, match: _Match) -> str:
     """「1 1/2粒」→「一粒閣半粒」（一二分之一、一粒半都聽不清楚）；「1 1/4吋」→「一又四分之一吋」。"""
     whole = "兩" if match[1] == "2" else _cardinal(int(match[1]))
@@ -684,6 +708,8 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
          rf"([01]\d|2[0-3])([0-5]\d)({_UNTIL})([01]\d|2[0-3])([0-5]\d)(?![0-9,.:：/-])(?!{_MEASURE})",
          lambda m: f"{m[1]}{m[2]}:{m[3]}{m[4]}{m[5]}:{m[6]}"),
         (rf"第{_GAP}(\d{{1,2}}){_GAP}/{_GAP}(\d{{1,2}})(?![0-9/]){_GAP}(階段|[劑頁次針期]?)", _ordinal_pair),
+        (rf"{_START}(?P<low>{_DOSE}){_GAP}(?:(?P<same>{_PILLS}))?{_UNTIL}(?P<high>{_DOSE}){_GAP}(?P<unit>{_PILLS})(?(same)(?<=(?P=same)))",
+         partial(_dose_range, words)),
         # 「1.5顆-2顆」先認出範圍，兩邊再各自念成一顆半、兩顆。
         (rf"(?<=\d){_GAP}({_PILLS}){_DASH}(?=\d[\d ./]{{0,5}}{_GAP}\1)", lambda m: f"{m[1]}到"),
         (rf"{_START}(\d{{1,2}})(?:[ \u3000]|{_GAP}又{_GAP})(\d)/(\d{{1,2}})(?![0-9/]){_GAP}({_PILLS}|吋|英[寸吋]|小時|點鐘)",
