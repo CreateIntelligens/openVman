@@ -99,14 +99,15 @@ const LIP_THICKNESS_KEPT = [0.85, 1.15];
 // one gained 6 to 20 and the mouth spread by 8 to 10. Shares at full stretch, and the opening
 // (mouth widths) at which that is.
 const STRETCH_FULL = 0.16;
-// Only a wide mouth thins them fully: [in ordinary speech, more when wide]. The lip field
-// already thins the upper lip there; with this on top of every a and i, it lost twice what it
-// loses in our videos.
-const UPPER_THINS = [0, 0.3];
-const LOWER_THINS = [0.06, 0.24];
-const STRETCH_WIDE = [0.18, 0.3];
-// Rounding gathers the lips: in our videos both are a tenth thicker on u than on b, p and m.
+const UPPER_THINS = 0.3;
+// The lower lip goes on thinning as the mouth opens wide: held at one share, a wide a looked as
+// thick as a small one. [more, from, to], the last two in mouth widths.
+const LOWER_THINS = 0.14;
+const LOWER_THINS_WIDE = [0.18, 0.1, 0.32];
+// Rounding gathers the lips: in our videos both are a tenth thicker on u than on b, p and m. Only
+// while the opening is small: carried into an open vowel, opening the mouth read as swelling.
 const ROUND_THICKENS = 0.18;
+const ROUND_OPEN = [0.03, 0.12];
 const THICKEST = 1.25;
 const SPREAD_HELD = 0.85;
 const CORNER_HOLD = 0.6;
@@ -566,7 +567,9 @@ export class CharacterBinding {
     // How far this opening stretches the lips: 0 shut, 1 wide open.
     const parted = (raw('lower', 0)[1] - raw('upper', 0)[1]) * scale;
     const stretch = smooth(parted / STRETCH_FULL);
-    const wide = smooth((parted - STRETCH_WIDE[0]) / (STRETCH_WIDE[1] - STRETCH_WIDE[0]));
+    const [more, from, to] = LOWER_THINS_WIDE;
+    const upperThins = UPPER_THINS * stretch, lowerThins = LOWER_THINS * stretch + more * smooth((parted - from) / (to - from));
+    const gathered = pucker * (1 - smooth((parted - ROUND_OPEN[0]) / (ROUND_OPEN[1] - ROUND_OPEN[0])));
     const field = (line, side) => {
       const [x, y] = raw(line, side), own = raw(line, 1), other = raw(PARTNER[line], 1);
       const s2 = side * side;
@@ -710,9 +713,8 @@ export class CharacterBinding {
         // and leave too little lip for the raised corner to come down without folding.
         const pull = stretch * (1 - cornerShare(side));
         const most = LIP_THICKNESS_KEPT[1] + (1 - LIP_THICKNESS_KEPT[1]) * pull;
-        const [some, more] = upper ? UPPER_THINS : LOWER_THINS;
         // A gathered lip is not a stretched one, however far it is open.
-        const thins = (some * stretch + more * wide) * (1 - pucker), thickens = ROUND_THICKENS * pucker * talking;
+        const thins = (upper ? upperThins : lowerThins) * (1 - gathered), thickens = ROUND_THICKENS * gathered * talking;
         const own = clamp(upper ? innerY - outerY : outerY - innerY, thickness * LIP_THICKNESS_KEPT[0], thickness * most);
         const kept = Math.min(own * (1 + (thickens - thins) * (1 - cornerShare(side))), thickness * THICKEST)
           * (1 + (tuning.lips - 1) * expression);
