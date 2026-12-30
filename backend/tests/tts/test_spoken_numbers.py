@@ -255,12 +255,15 @@ CASES = {
 
 
 FRACTIONS = {
-    "B肝疫苗第2/3劑": "B肝疫苗第2/3劑",
-    "第1/2頁": "第1/2頁",
+    "B肝疫苗第2/3劑": "B肝疫苗第二斜線三劑",
+    "第1/2頁": "第一頁，共兩頁",
+    "第 3/10 頁": "第三頁，共十頁",
+    "1 1/4吋": "一又四分之一吋",
+    "3 又 1/2 吋": "三又二分之一吋",
+    "第1項 1/2回診": "第一項 一月二日回診",
     "2/3的病人": "三分之二的病人",
     "每次1/2粒": "每次半粒",
     "睡前1/2 錠": "睡前半 錠",
-    "每次1 1/2粒": "每次一 二分之一粒",
     "1/2至1錠": "二分之一至一錠",
     "1/4粒": "四分之一粒",
 }
@@ -271,6 +274,11 @@ FRACTIONS = {
 def test_fractions(speak, text, spoken):
     assert speak(text) == spoken
     assert speak(spoken) == spoken
+
+
+def test_one_and_a_half_pills():
+    assert speak_taiwanese_numbers("每擺1 1/2粒、2 1/2粒") == "每擺一粒閣半粒、兩粒閣半粒"
+    assert speak_mandarin_numbers("每次1 1/2顆") == "每次一顆半"
 
 
 WEEKDAYS = {
