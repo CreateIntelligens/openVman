@@ -400,6 +400,15 @@ ws.send(JSON.stringify(payload));
 
 Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`、`hit_token_cap`、`low_logprob`、`high_compression`）、`repaired`、`avg_logprob`、`compression_ratio`、`gen_tokens`。`suspect` 為真時這句當作沒聽清楚，回空字串（前台請使用者重說，不送進對話），log 事件 `breeze_transcript_discarded` 記原因與分數；不換下一個引擎。`repaired`（跳針已被壓縮）不改變判斷：Breeze 校準裡修過又被標可疑的句子壓完只剩殘渣；偶發的小跳針不會被標，照常可用。舊版 Breeze 沒有這些欄位時行為不變。判斷在 `app/gateway/ingestion_audio.breeze_discard_reasons`。
 
+### 台語合成的數字讀法
+
+CosyVoice、VoxCPM 查完台語詞表（`/api/convert`）後，由 `app/tts_taiwanese_numbers.py` 把阿拉伯數字改成讀法再送引擎，畫面文字不變，華語引擎不經過這裡。
+
+- 順序不能反：國字數字過詞表會被換壞（一一零→數個仔空、十一點半→十點半），阿拉伯數字則原樣通過。
+- 時間補時段（14:00→下晡兩點），前面已經講過就不重複，跨時段才再講一次（17:30-21:00→下晡五點半到暗時九點）；金額的「元」念「箍」；電話、分機、診間號逐字念；110 這類專線要附近有打電話或求助的字才逐字念。
+- 認不出來的寫法、英文型號、網址與 `{字|讀音}` 標記原樣保留。
+- 改規則時把 `RULES_VERSION` 加一，它在 TTS 快取鍵裡；不加的話舊念法會再播 24 小時。
+
 ### 內網語音 API（`/api/speech/v1`）
 
 `POST /audio/transcriptions` 與 `POST /audio/speech`，格式照 OpenAI，用法見[內網語音 API](../guides/intranet-speech-api.md)。實作在 `app/routes/speech_api.py`，跟對話用的端點刻意不同：

@@ -7,6 +7,7 @@ import asyncio
 import httpx
 
 from app.config import TTSRouterConfig
+from app.tts_taiwanese_numbers import speak_numbers
 
 #: 詞表查詢實測中位數 25 ms、最慢 44 ms；查不到就讓這一站失敗換下一家，
 #: 不能讓一個查表把整句 TTS 卡住數秒。
@@ -14,7 +15,10 @@ DEFAULT_HANJI_TIMEOUT_SECONDS = 0.8
 
 
 class HanjiConverter:
-    """Convert independently for each engine so fallback keeps its source text."""
+    """Convert independently for each engine so fallback keeps its source text.
+
+    查完詞表才把阿拉伯數字改成讀法，順序不能反：國字數字過詞表會被換壞。
+    """
 
     def __init__(self, config: TTSRouterConfig) -> None:
         self.url = getattr(
@@ -52,7 +56,7 @@ class HanjiConverter:
                 self.url,
                 params={"text": text, "version": version, "log_unknown": "false"},
             )
-        return self._result(response, version)
+        return speak_numbers(self._result(response, version))
 
     async def convert_async(self, text: str, version: str) -> str:
         if not self.url:
@@ -68,4 +72,4 @@ class HanjiConverter:
             raise httpx.TimeoutException(
                 f"word table timed out after {self.timeout:.1f}s",
             ) from exc
-        return self._result(response, version)
+        return speak_numbers(self._result(response, version))
