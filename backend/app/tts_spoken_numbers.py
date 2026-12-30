@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -35,12 +35,13 @@ class _Words:
     midnight: str
     dollar: str
     weekday: str
+    sunday: str
     #: 台語引擎念不出 mmHg（聽成「元氣」「毫米H」），拿掉反而每次都聽對。
     mmhg: str
 
 
-_TAIWANESE = _Words("下晡", "暗時", "半暝", "箍", "拜", "")
-_MANDARIN = _Words("下午", "晚上", "半夜", "元", "星期", "毫米汞柱")
+_TAIWANESE = _Words("下晡", "暗時", "半暝", "箍", "拜", "禮拜日", "")
+_MANDARIN = _Words("下午", "晚上", "半夜", "元", "星期", "星期日", "毫米汞柱")
 
 # ── 共用的片段 ─────────────────────────────────────────────────────────
 
@@ -253,7 +254,14 @@ def _ratio(match: _Match) -> str:
 # ── 日期 ───────────────────────────────────────────────────────────────
 
 _YEAR = r"(?:19|20)\d\d"
-_WEEKDAY = r"[ \u3000]?[(（]?(?:(?:星期|禮拜|週|周|拜)[一二三四五六日天]|(?<=[(（])[一二三四五六日])"
+_WEEK = r"(?:星期|禮拜|週|周|拜)"
+_DAY = rf"{_WEEK}?[一二三四五六日天]"
+# （三）、（三、五）、（一至五）、（一）（三）（五）、【三】；只有接在日期或「每週」後面才算星期，
+# 「（三）復健項目」是編號。
+_DAY_JOIN = rf"{_GAP}[、，,／/和及與佮跟至到\-–~～]{_GAP}"
+_DAYS = rf"[(（\[［【〔]{_GAP}{_DAY}(?:{_DAY_JOIN}{_DAY}){{0,6}}{_GAP}[)）\]］】〕]"
+_DAY_GROUPS = rf"{_DAYS}(?:(?:{_DAY_JOIN}|{_GAP}){_DAYS}){{0,6}}"
+_WEEKDAY = rf"{_GAP}(?:{_WEEK}[一二三四五六日天]|{_DAYS})"
 # 「1/2」只有旁邊看得出是日期時才當日期，其餘是分數（半顆、三分之二的病人）。
 _DATE_BEFORE = r"(?:日期|門診|看診|預約|掛號|回診|休診|停診|開診|開放|報到|截止|活動|今年|明年|(?<![每一隔半])日|於)[ ：:為是]{0,2}"
 _DATE_AFTER = (
@@ -262,6 +270,22 @@ _DATE_AFTER = (
 )
 _MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _MONTH_DAY = r"\d{1,2}/\d{1,2}(?![0-9/])"
+
+
+def _weekdays(words: _Words, text: str) -> str:
+    """「（一）（三、五）」→「拜一、拜三、拜五」；「（一至五）」→「拜一到拜五」。"""
+    spoken = ""
+    for between, day in re.findall(rf"(.*?){_WEEK}?([一二三四五六日天])", text):
+        if spoken:
+            spoken += "到" if re.search(r"[至到\-–~～]", between) else "、"
+        spoken += words.sunday if day in "日天" else words.weekday + day
+    return spoken
+
+
+def _every_week(words: _Words, match: _Match) -> str:
+    # 「拜五八點半」會聽成五十八點半，後面緊接數字就停一下。
+    pause = "，" if match.string[match.end():match.end() + 1] in _NUMERALS else ""
+    return f"{match[1]}{_weekdays(words, match[2])}{pause}"
 
 
 def _month_day(text: str) -> str | None:
@@ -521,10 +545,9 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         # 「腰椎5-1」不是範圍，兩邊都留著，不要只改一半。
         (rf"{_START}(?<![0-9][-–])({_NUMBER}){_END}", lambda m: _amount(m[1], m)),
         # 括號裡的星期不會被念出來，日期都轉完才處理：十二月三十日，拜三，下晡兩點。
-        (r"(?<=[一二三四五六七八九十]日)\s?[(（](?:星期|禮拜|週|周|拜)?([一二三四五六日天])[)）](?:$|(?=[，。、；！？\n]))",
-         lambda m: f"，{words.weekday}{m[1].replace('天', '日')}"),
-        (r"(?<=[一二三四五六七八九十]日)\s?[(（](?:星期|禮拜|週|周|拜)?([一二三四五六日天])[)）]\s?",
-         lambda m: f"，{words.weekday}{m[1].replace('天', '日')}，"),
+        (rf"(?<=[一二三四五六七八九十]日){_GAP}({_DAY_GROUPS})(?:{_GAP}(?P<more>$|(?=[，。、；！？\n]))|{_GAP})",
+         lambda m: f"，{_weekdays(words, m[1])}{'' if m['more'] is not None else '，'}"),
+        (rf"(?<![0-9一二三四五六七八九十兩])((?:每|逐)?個?){_WEEK}{_GAP}({_DAY_GROUPS})", partial(_every_week, words)),
     ))
 
 
@@ -543,7 +566,7 @@ def speak_mandarin_numbers(text: str) -> str:
 
 
 def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
-    if not re.search(r"\d|[十百千萬億]元", text):
+    if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAP}[(（\[［【〔]|日{_GAP}[(（\[［【〔]", text):
         return text
     out, position = [], 0
     for kept in _KEEP.finditer(text):
