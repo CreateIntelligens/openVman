@@ -7,7 +7,12 @@ import httpx
 import pytest
 
 from app.tts_hanji import HanjiConverter
-from app.tts_spoken_numbers import speak_edge_numbers, speak_mandarin_numbers, speak_taiwanese_numbers
+from app.tts_spoken_numbers import (
+    speak_edge_numbers,
+    speak_mandarin_numbers,
+    speak_taiwanese_numbers,
+    write_out_dates,
+)
 
 CASES = {
     # 時間：原文沒講時段才補，同一個時段只講一次。
@@ -491,10 +496,14 @@ def test_mandarin_reading(text, spoken):
     "每週（一）（三）看診": "每星期一、星期三看診",
     "請撥119": "請撥一一九",
     "血壓130/80 mmHg": "血壓130，80 mmHg",
+    "血壓130/80mmhg": "血壓130，80mmhg",
+    "血壓130/80-140/90 mmHg": "血壓130，80-140，90 mmHg",
     "血壓130 / 80，１２０／７５": "血壓130，80，120，75",
     "12 / 30（三）": "十二月三十日，星期三",
     "第2/3劑": "第二斜線三劑",
     "ACM-100-200/55T 離心泵，200/55T": "ACM-100-200/55T 離心泵，200/55T",
+    "1/5-1/9休診": "一月五日到一月九日休診",
+    "1/5（一）-1/9（五）休診": "一月五日，星期一到一月九日，星期五，休診",
     # Edge 自己念得對的原樣送。
     "費用28,650元，08:30-12:00": "費用28,650元，08:30-12:00",
     "功率5.5kW，每次1/2顆，2/3的病人": "功率5.5kW，每次1/2顆，2/3的病人",
@@ -605,6 +614,44 @@ def test_ranges_of_dates_and_hours(text, spoken):
     assert speak_taiwanese_numbers(text) == spoken
 
 
+#: 正式站詞表實際會換掉的字；日期旁邊的提示字換掉後，還是要認得出日期。
+_TABLE_WORDS = {
+    "休診": "無看診", "停診": "無看診", "上午": "早起", "下午": "下晡", "晚上": "暗時", "星期": "禮拜",
+    "每次": "逐擺", "顆": "粒", "和": "佮", "結束": "煞", "開始": "起頭",
+}
+
+
+def _through_table(text: str) -> str:
+    text = write_out_dates(text)
+    for word, spoken in _TABLE_WORDS.items():
+        text = text.replace(word, spoken)
+    return speak_taiwanese_numbers(text)
+
+
+@pytest.mark.parametrize(("text", "spoken"), {
+    "1/5休診": "一月五號無看診",
+    "1/5停診": "一月五號無看診",
+    "1/5結束": "一月五號煞",
+    "1/5-1/9休診": "一月五號到一月九號無看診",
+    "1/5至1/9休診": "一月五號至一月九號無看診",
+    "12/30-1/2休診": "十二月三十號到一月二號無看診",
+    "1/5-1/9": "一月五號到一月九號",
+    "1/5（一）-1/9（五）休診": "一月五號，拜一到一月九號，拜五，無看診",
+    "休診日期：1/2、1/3": "無看診日期：一月二號、一月三號",
+    "12/30（三）14:00": "十二月三十號，拜三，下晡兩點",
+    "2026/12/30-2027/1/2休診": "二零二六年十二月三十號到二零二七年一月二號無看診",
+    "民國115/01/05休診": "民國一百一十五年一月五號無看診",
+    # 不是日期的分數照舊。
+    "每次1/4-1/2顆": "逐擺四分之一到半粒",
+    "每次1/2顆": "逐擺半粒",
+    "血壓130/80": "血壓一百三十，八十",
+    "1/3的病人": "三分之一的病人",
+}.items())
+def test_dates_survive_the_word_table(text, spoken):
+    """2026-12-30：詞表把「休診」換成「無看診」，「1/5休診」就念成五分之一。"""
+    assert _through_table(text) == spoken
+
+
 def test_word_table_sees_the_original_digits(monkeypatch):
     """國字數字過詞表會被換壞（一一零→數個仔空），所以查表時一定要還是阿拉伯數字。"""
     asked = []
@@ -621,6 +668,8 @@ def test_word_table_sees_the_original_digits(monkeypatch):
     config = type("Config", (), {"effective_tts_hanji_convert_url": "http://table.test"})()
     assert HanjiConverter(config).convert("請打110", "v1") == "請拍一一零"
     assert asked == ["請打110"]
+    HanjiConverter(config).convert("1/5休診", "v1")
+    assert asked[-1] == "1月5日休診"
 
 
 @pytest.mark.parametrize("text", [
