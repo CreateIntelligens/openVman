@@ -140,7 +140,7 @@ _TIDY_DIGITS = (
     (re.compile(r"(?<=\d)[ \u3000]?/[ \u3000]?(?=\d)"), "/"),
     (re.compile(r"(?<!\d)(\d{4})[ \u3000]?[/／][ \u3000]?(\d{1,2})[ \u3000]?[/／][ \u3000]?(?=\d)"), r"\1/\2/"),
     # 「1/2／1/5」的全形斜線是隔開兩個日期。
-    (re.compile(r"(?<=\d)(?<!/\d)(?<!/\d\d)[ \u3000]?／[ \u3000]?(?=\d)"), "/"),
+    (re.compile(r"(?<![\d/])(\d+)[ \u3000]?／[ \u3000]?(\d+)(?!\d)"), r"\1/\2"),
     (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％毫公微克倍度]|{_UNITS}))"), "0."),
     (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
 )
@@ -190,7 +190,7 @@ _CLOCK = r"(?:(?:[01]?\d|2[0-3])[:：][0-5]\d|24[:：]00)"
 # 「門診時間：08:30」的冒號不算時間的一部分。
 _CLOCK_START = r"(?<![0-9A-Za-z])(?<![0-9][:：])"
 # 「步驟1：30秒」「條件2：18歲以上」是標號加數量，不是時刻。
-_CLOCK_END = rf"(?![0-9:：])(?!{_GAP}(?:秒|元|塊|歲|次|顆|粒|錠|包|公[斤分克里]|毫|度|週|禮拜|個月|小時|點鐘|[%％]|{_UNITS}))"
+_CLOCK_END = rf"(?![0-9:：])(?!{_GAP}(?:秒|元|塊|歲|次|顆|粒|錠|包|公[斤分克里]|毫|度|(?:週|禮拜)(?![一二三四五六日天])|個月|小時|點鐘|[%％]|{_UNITS}))"
 # 前面已經講了哪個時段就不再加；「下午」有時會原樣留著，「下午時段」則被換成「下中晝段」。
 _PERIODS = {
     "下晡": "afternoon", "下午": "afternoon", "下中晝": "afternoon", "午後": "afternoon",
@@ -354,8 +354,8 @@ def _next_session(words: _Words, match: _Match) -> str:
 
 
 # 沒講月份的「三日（二）」多半是天數加編號（住院三日（二）復健），前文看得出是日期才算。
-_BARE_DATE = re.compile(r"(?:^|[\s，。、；：:;,！？於在至到～~\-）)]|月[^，。；]{0,20}[、至到和及與])$")
-_DURATION = re.compile(r"(?:院|藥|假|休養|觀察|術後|隔離|療程|連續|[服用吃食共滿約第每達需要後前])[ \u3000]?$")
+_BARE_DATE = re.compile(r"(?:^|預約|回診|複診|看診|門診|掛號|日期|改[到至為]|[\s，。、；：:;,！？於在至到～~\-）)]|月[^，。；]{0,20}[、至到和及與])$")
+_DURATION = re.compile(r"(?:院|藥|假|休養|觀察|術後|隔離|療程|連續|[服用吃食共滿第每達需要後前]|(?<!預)約)[ \u3000]?$")
 _DAY_NUMBER = r"[一二三四五六七八九十]{1,3}"
 _LINE_GOES_ON = r"(?P<stop>$|(?=[，。、；！？,;!?\n)）]))"
 
@@ -381,10 +381,15 @@ def _date_note(words: _Words, match: _Match) -> str:
     return f"{match['date']}，{_weekdays(words, match['days'])}，{match['rest']}{comma}"
 
 
+_DATE_HEADING = re.compile(r"日期|時間|期間|休診|停診|看診|門診|回診|活動")
+
+
 def _more_dates(match: _Match) -> str:
     """「一月二日、1/3」：前一個是日期，後面並列的也是。"""
     dates = [_month_day(date) for date in re.findall(r"\d+/\d+", match["dates"])]
-    if None in dates:
+    # 「一月五日，1/2的病人」：逗號後面要前面有日期標題才算。
+    comma = re.search(r"[，,]", match["lead"][-3:] + match["dates"])
+    if None in dates or (comma and not _DATE_HEADING.search(_line_before(match))):
         return match[0]
     spoken = iter(dates)
     return match["lead"] + re.sub(r"\d+/\d+", lambda _: next(spoken), match["dates"])
@@ -595,8 +600,8 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"{_START}(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?"
          # 「1/2、1/3休診」每個都是日期。
          rf"(?=(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}}{_DATE_AFTER})", _dates),
-        (rf"(?P<lead>月{_DAY_NUMBER}日(?:{_GAPS}{_DAYS})?{_GAP}(?:或是|抑是|[、及和與佮跟或／至到]|{_DASH}){_GAP})"
-         rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_MEASURE}|{_GAP}的)",
+        (rf"(?P<lead>月{_DAY_NUMBER}日(?:{_GAPS}{_DAYS})?{_GAP}(?:或是|抑是|[、，,及和與佮跟或／至到]|{_DASH}){_GAP})"
+         rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_MEASURE}|{_GAP}的)",
          _more_dates),
         # 時間。
         (rf"{_CLOCK_START}(?P<start>{_CLOCK}){_UNTIL}(?P<end>{_CLOCK}){_CLOCK_END}", partial(_clock_range, words)),
