@@ -20,7 +20,7 @@
 
 **對話網路搜尋權限（2026-11-20）**。Backend 的 HTTP proxy、`POST /api/v1/vision/describe` 的視覺主動回覆與 `app/gateway/brain_live_relay.py` 依已驗證的身分產生 `X-OpenVMan-Web-Search: 0` 或 `X-OpenVMan-Web-Search: 1`。登入 session 使用帳號的 `web_search_access`，帳號 API 金鑰使用所屬帳號的值，網站嵌入金鑰使用該把金鑰的值。admin 同樣受這個開關限制；ROOT 一律視為開啟。開啟權限只能往下委派：建立帳號（含 `preset` 套用的值）、`PUT /api/v1/users/{id}/access`、臨時帳號批次與網站嵌入金鑰的建立和修改，要求開啟而操作者自己沒有權限時回 403；只擋從關閉變開啟，送回原本就開著的值不擋。`PATCH /api/v1/users/{id}/vendor` 設定非空的所屬廠商時同時把 `web_search_access` 設為 false。對外收到的同名標頭不轉送。Brain 在一般對話、SSE 與 Gemini Live 依此控制 `search_web` 及 `read_web_page` 的提示、宣告、預取及執行，且仍遵守全站工具開關。A2A、排程等未傳此標頭的內部呼叫沿用全站開關。
 
-**chat 回應的 `tts_text`（2026-10-19）**：`proxy_to_brain` 轉發 `chat`、`chat/accept` 的 200 JSON 與 `chat/stream` 的 SSE 時，由 `app/chat_tts_text.py` 替 `reply`（`sentence` 事件為 `text`）加上 `tts_text`：`prepare_tts_text` 的本地路徑（不打 normalize API），去 markdown／emoji、電話與長數字轉逐字讀法、保留繁體；有漢字才套中文規則。SSE 逐事件改寫，收齊一個事件（空行）就轉出，不等整段。Brain 本身不產生這個欄位，OpenAPI 以 Backend 文件為準。
+**chat 回應的 `tts_text`（2026-10-19）**：`proxy_to_brain` 轉發 `chat`、`chat/accept` 的 200 JSON 與 `chat/stream` 的 SSE 時，由 `app/chat_tts_text.py` 替 `reply`（`sentence` 事件為 `text`）加上 `tts_text`：`prepare_tts_text` 去 markdown／emoji，數字照[合成前的數字讀法](#合成前的數字讀法)改寫，保留繁體；有漢字才套中文規則。SSE 逐事件改寫，收齊一個事件（空行）就轉出，不等整段。Brain 本身不產生這個欄位，OpenAPI 以 Backend 文件為準。
 
 ### Brain 對話與管理分流
 
@@ -258,7 +258,7 @@ async function synthesizeWithFallback(text, session) {
 >
 > `POST /api/v1/tts/stream` 的選填 `format`：省略或 `""` 時照引擎原樣回傳（Gemini `audio/l16;rate=24000;channels=1`、VoxCPM／IndexTTS WAV、Edge／CosyVoice MP3），前台虛擬人依賴此行為；`"pcm16k"` 時所有路徑（含台語分流、VoxCPM 失敗退回、IndexTTS 代理、Edge 串流與整段合成）都經 `app/tts_pcm.py` 轉成串流的 16 kHz mono s16le raw PCM，`Content-Type: audio/l16;rate=16000;channels=1`；其他值回 422。判斷順序為先看內容是否為 `RIFF`／`RF64` WAV（逐 chunk 解析，未知長度讀到串流結束），再看 `audio/l16`／`audio/pcm`（視為 16-bit LE），其餘交給 ffmpeg 子程序（`-i pipe:0 -f s16le -ac 1 -ar 16000 pipe:1`）邊收邊解碼。VoxCPM 串流在 `pcm16k` 時帶 `sample_rate=16000`，由節點直接輸出 16 kHz WAV（節點回 422 則不帶重送、改由我們轉換）。程序內重採樣為有狀態 polyphase FIR，以 numpy 向量化計算（1 秒 24 kHz 音訊約 2 ms CPU），在執行緒中計算不佔 event loop；不支援的 WAV 編碼（μ-law、ADPCM 等）改走 ffmpeg。
 >
-> 專案語音讀法表（`TTS_SPOKEN.md`）：`/v1/audio/speech` 與 `/api/v1/tts/stream` 在送往任何 TTS 引擎前，皆會以 `project_id` 向 Brain `GET /brain/internal/tts-spoken` 取得 `TTS_SPOKEN.md`（Backend 快取 60 秒），依長詞優先與 ASCII 詞界匹配替換念法，畫面與對話紀錄保留原文。對需經文字正規化的引擎（`indextts`、`indextts-nurse`），已替換片段不送外部 normalize API，未替換片段僅在含 ASCII 數字時才呼叫 normalize API（其餘改走本地繁簡／標點處理），避免破壞英文分隔空白與數字讀法。`/v1/audio/speech` 的快取鍵帶入讀法表 `version`；無專案或未設定 `GATEWAY_INTERNAL_TOKEN` 時略過替換，查詢失敗時沿用上次成功取到的表（10 秒後重試）；從未取到過（`version=None`）才照原文合成並略過讀音快取寫入。
+> 專案語音讀法表（`TTS_SPOKEN.md`）：`/v1/audio/speech` 與 `/api/v1/tts/stream` 在送往任何 TTS 引擎前，皆會以 `project_id` 向 Brain `GET /brain/internal/tts-spoken` 取得 `TTS_SPOKEN.md`（Backend 快取 60 秒），依長詞優先與 ASCII 詞界匹配替換念法，畫面與對話紀錄保留原文。對要改寫數字的引擎（`indextts`、`indextts-nurse`），已替換片段原樣保留，只有其餘片段改寫數字並轉簡體，型號讀法裡的空白與數字才不會被破壞。`/v1/audio/speech` 的快取鍵帶入讀法表 `version`；無專案或未設定 `GATEWAY_INTERNAL_TOKEN` 時略過替換，查詢失敗時沿用上次成功取到的表（10 秒後重試）；從未取到過（`version=None`）才照原文合成並略過讀音快取寫入。
 
 #### 6.1 VoxCPM360 外部節點
 
@@ -400,21 +400,24 @@ ws.send(JSON.stringify(payload));
 
 Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`、`hit_token_cap`、`low_logprob`、`high_compression`）、`repaired`、`avg_logprob`、`compression_ratio`、`gen_tokens`。`suspect` 為真時這句當作沒聽清楚，回空字串（前台請使用者重說，不送進對話），log 事件 `breeze_transcript_discarded` 記原因與分數；不換下一個引擎。`repaired`（跳針已被壓縮）不改變判斷：Breeze 校準裡修過又被標可疑的句子壓完只剩殘渣；偶發的小跳針不會被標，照常可用。舊版 Breeze 沒有這些欄位時行為不變。判斷在 `app/gateway/ingestion_audio.breeze_discard_reasons`。
 
-### 台語合成的數字讀法
+### 合成前的數字讀法
 
-CosyVoice、VoxCPM 查完台語詞表（`/api/convert`）後，由 `app/tts_taiwanese_numbers.py` 把阿拉伯數字改成讀法再送引擎，畫面文字不變，華語引擎不經過這裡。
+`app/tts_spoken_numbers.py` 把阿拉伯數字改成讀法再送引擎，畫面文字不變。華語與台語用同一套規則，只差「下午／下晡」「元／箍」這幾個詞。
 
-- 順序不能反：國字數字過詞表會被換壞（一一零→數個仔空、十一點半→十點半），阿拉伯數字則原樣通過。
-- 時間補時段（14:00→下晡兩點），前面已經講過就不重複，跨時段才再講一次（17:30-21:00→下晡五點半到暗時九點）；金額的「元」念「箍」；電話、分機、診間號逐字念；110 這類專線要附近有打電話或求助的字才逐字念。
+- 台語（CosyVoice、VoxCPM）：查完台語詞表（`/api/convert`）後才改。
+- 華語：只有 `TTS_NORMALIZE_PROVIDERS` 列的引擎（預設 IndexTTS）與沒指定引擎時才改，並轉成簡體；Edge、Gemini 自己會念數字。沒有漢字的句子原樣送出。
+
+- 台語的順序不能反：國字數字過詞表會被換壞（一一零→數個仔空、十一點半→十點半），阿拉伯數字則原樣通過。
+- 時間補時段（14:00→下晡兩點），前面已經講過就不重複，跨時段才再講一次（17:30-21:00→下晡五點半到暗時九點）；台語金額的「元」念「箍」；電話、分機、診間號逐字念；110 這類專線要附近有打電話或求助的字才逐字念。
 - 認不出來的寫法、英文型號、網址與 `{字|讀音}` 標記原樣保留。
-- 改規則時把 `RULES_VERSION` 加一，它在 TTS 快取鍵裡；不加的話舊念法會再播 24 小時。
+- 改規則時把 `RULES_VERSION` 加一，它在 TTS 快取鍵裡；不加的話台語舊念法會再播 24 小時（華語的快取鍵用改寫後的文字，不受影響）。
 
 ### 內網語音 API（`/api/speech/v1`）
 
 `POST /audio/transcriptions` 與 `POST /audio/speech`，格式照 OpenAI，用法見[內網語音 API](../guides/intranet-speech-api.md)。實作在 `app/routes/speech_api.py`，跟對話用的端點刻意不同：
 
 - **辨識**走 `ingestion_audio.transcribe_with()`：只跑指定的引擎，Breeze 的回應原樣交回（可疑段落不清空、重複句不收掉），不判斷語言。
-- **合成**只開 IndexTTS、VoxCPM、CosyVoice，不備援、不讀寫 TTS 快取，也不打 `NORMALIZE_API_URL`（那支服務會把每一句記下來排審核），數字改用本機規則念。要用 Edge 或 Gemini 請走 `/v1/audio/speech`。
+- **合成**只開 IndexTTS、VoxCPM、CosyVoice，不備援、不讀寫 TTS 快取，數字改用本機規則念。要用 Edge 或 Gemini 請走 `/v1/audio/speech`。
 - **同時數**：兩個端點合計最多 `SPEECH_API_MAX_CONCURRENT`（2），計數與排隊在 Redis（`app/speech_slots.py`），全部 worker 共用、先到先得；等超過 `SPEECH_API_QUEUE_SECONDS`（60）或已有 64 個在排就回 429。名額每 10 秒續約，worker 中途死掉 30 秒內自己釋出。Redis 不通時回 503，不放行。
 - **讓路給對話**：`LiveSpeechMiddleware` 在對話請求（`/api/v1/asr/transcribe`、`/api/v1/chat`、`/api/v1/chat/stream`、`/api/v1/tts/stream`、`/v1/audio/speech` 與試用語音）進行中時，在 Redis 留一個標記，這段期間不放新的批次，已經在跑的跑完為止。標記在背景寫，對話不等 Redis；worker 死掉沒清到時 30 秒後失效。對話一直不停時批次會排到 429。
 - **不動斷路器**：這些請求標成批次流量（`upstream_guard.as_batch_client`），成功與失敗都不動斷路器；`upstream_attempt` 與用量紀錄多一個 `client`，錯誤只留類型，因為上游的錯誤本文可能把送去的文字抄回來。

@@ -17,7 +17,7 @@ import pytest
 from fastapi import HTTPException, WebSocket
 from fastapi.testclient import TestClient
 
-from app import speech_slots, tts_text
+from app import speech_slots
 from app.auth.dependencies import authenticate_websocket
 from app.auth.models import AccountRole, ResourceType
 from app.auth.runtime import get_auth_runtime
@@ -69,7 +69,6 @@ def api(monkeypatch, scratch):
         "TTS_INDEXTTS_URL": "http://indextts.test",
         "TTS_COSYVOICE_URL": "http://cosy.test/v1",
         "TTS_INDEXTTS_DEFAULT_CHARACTER": "hayley",
-        "NORMALIZE_API_URL": "http://normalize.test",
         "API_KEY_RATE_LIMIT_PER_MINUTE": "3",
     }.items():
         monkeypatch.setenv(name, value)
@@ -284,21 +283,12 @@ def tts(monkeypatch):
     for name, adapter, _ in service._provider_routes():
         monkeypatch.setattr(adapter, "synthesize", fake(name))
 
-    # 正規化失敗會自己退回本機規則，丟例外測不出來；用記錄的。
-    normalized: list[str] = []
-
-    async def normalize(text, url=None, **kwargs):
-        if url != "":
-            normalized.append(text)
-
-    monkeypatch.setattr(tts_text, "_normalize_via_api_async", normalize)
-
     async def no_cache(*args, **kwargs):
         raise AssertionError("audio was cached")
 
     monkeypatch.setattr(tts_routes, "cache_put", no_cache)
     monkeypatch.setattr(tts_routes, "cache_get", no_cache)
-    return {"sent": sent, "failing": failing, "normalized": normalized}
+    return {"sent": sent, "failing": failing}
 
 
 def test_speech_uses_the_named_engine(api, tts, log_lines):
@@ -310,8 +300,6 @@ def test_speech_uses_the_named_engine(api, tts, log_lines):
     assert response.headers["X-TTS-Provider"] == "indextts"
     [(engine, _, voice)] = tts["sent"]
     assert (engine, voice) == ("indextts", "hayley")
-    # 那支 API 會把每一句記下來排審核。
-    assert tts["normalized"] == []
     entry = next(json.loads(x) for x in log_lines if '"speech_api"' in x)
     assert entry["chars"] == len(SECRET_TEXT)
     assert SECRET_TEXT not in "\n".join(log_lines)

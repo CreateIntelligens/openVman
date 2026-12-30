@@ -353,9 +353,7 @@ async def create_intranet_speech(
             raise HTTPException(status_code=503, detail=f"{engine} 尚未設定")
         voice = _speech_voice(current, runtime, engine, body.voice.strip())
         locale = tts_routes._tts_locale(engine, "")
-        text = await spoken_text(
-            body.input, engine, taiwanese=locale == "nan", local_only=True,
-        )
+        text = spoken_text(body.input, engine, taiwanese=locale == "nan")
         if not text:
             raise HTTPException(status_code=400, detail="input 沒有可以念的文字")
         call.amount["chars"] = len(text)
