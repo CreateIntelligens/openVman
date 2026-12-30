@@ -1,15 +1,13 @@
-"""Only IndexTTS gets the remote normalization call by default."""
+"""Only the engines that misread digits get them spelled out beforehand."""
 
 from __future__ import annotations
 
 import pytest
 
-from app import tts_spoken_text
-from app.routes import tts as tts_routes
+from app.tts_spoken_text import spoken_text
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(("provider", "normalized"), [
+@pytest.mark.parametrize(("provider", "spelled_out"), [
     ("gemini-tts", False),
     ("edge-tts", False),
     ("voxcpm", False),
@@ -18,15 +16,16 @@ from app.routes import tts as tts_routes
     ("indextts-nurse", True),
     ("", True),
 ])
-async def test_only_listed_engines_are_normalized(monkeypatch, provider, normalized):
-    calls = []
+def test_only_listed_engines_get_digits_spelled_out(provider, spelled_out):
+    result = spoken_text("**門診**08:30-12:00", provider, taiwanese=False)
+    assert result == ("门诊八点半到十二点" if spelled_out else "門診08:30-12:00")
 
-    async def fake_prepare(text, simplified=True):
-        calls.append(text)
-        return "第一號"
 
-    monkeypatch.setattr(tts_spoken_text, "prepare_tts_text_async", fake_prepare)
-    result = await tts_routes.spoken_text("**第1號**", provider, taiwanese=False)
+@pytest.mark.parametrize("provider", ["", "indextts", "cosyvoice"])
+def test_taiwanese_keeps_digits_for_the_word_table(provider):
+    """國字數字過台語詞表會被換壞，要等查完表才改。"""
+    assert spoken_text("**費用**28,650元", provider, taiwanese=True) == "費用28,650元"
 
-    assert bool(calls) is normalized
-    assert result == ("第一號" if normalized else "第1號")
+
+def test_english_is_left_alone():
+    assert spoken_text("Open 08:30 to 12:00", "indextts", taiwanese=False) == "Open 08:30 to 12:00"

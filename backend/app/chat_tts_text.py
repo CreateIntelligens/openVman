@@ -3,14 +3,12 @@
 整合方拿 ``reply`` 自己接 TTS 時，會把 markdown、emoji、「0800-123-456」
 照字面念出來。Backend 的 ``/tts/stream`` 內部本來就會先把文字整理成念的
 版本，這裡把同一份結果放進 ``/chat`` 的回應與 ``/chat/stream`` 的事件，
-呼叫端不必自己再做一次。只做本地正規化（不打 normalize API），逐句串流
-才不會每句多一次往返；保留繁體，數字與電話轉成讀法。
+呼叫端不必自己再做一次。保留繁體，數字與電話轉成讀法。
 """
 
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -21,13 +19,11 @@ TTS_TEXT_PATHS = frozenset({"chat", "chat/accept"})
 TTS_TEXT_STREAM_PATHS = frozenset({"chat/stream"})
 #: SSE events that carry text to speak: ``sentence`` has ``text``, ``done`` has ``reply``.
 _EVENT_TEXT_FIELD = {"sentence": "text", "done": "reply"}
-_CJK = re.compile(r"[㐀-鿿]")
 
 
 def spoken_form(text: str) -> str:
     """Markdown and emoji stripped; digits verbalized when the text is Chinese."""
-    language = "zh" if _CJK.search(text) else "en"
-    return prepare_tts_text(text, language=language, simplified=False, normalize_url="") or ""
+    return prepare_tts_text(text, simplified=False)
 
 
 def annotate_payload(payload: Any, field: str = "reply") -> Any:

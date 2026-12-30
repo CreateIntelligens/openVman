@@ -37,7 +37,7 @@
 
 另開端點，不直接沿用 `/v1/audio/speech`：前台自己在用那一支，同時數上限掛上去會限到正式站對話，而且它會把音檔存進快取。`model` 指定引擎，只開自架的 IndexTTS、VoxCPM、CosyVoice，有沒有帶金鑰都一樣；失敗就回 502，不換別家。要用 Edge 或 Gemini 的程式本來就能打 `/v1/audio/speech`，不占 GPU。
 
-- IndexTTS 平常會先把文字送到 `NORMALIZE_API_URL` 整理，那支服務會記下每一句，所以這裡改用本機規則，數字的念法可能略有不同。
+- IndexTTS 送合成前的數字改寫在本機做，文字不會送到別的服務（2026-12-30 起對話也一樣）。
 - 不轉檔：IndexTTS 出 wav，CosyVoice 與 VoxCPM 出 mp3。
 
 ### 誰在用

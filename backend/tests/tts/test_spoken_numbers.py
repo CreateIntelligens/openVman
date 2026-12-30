@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.tts_hanji import HanjiConverter
-from app.tts_taiwanese_numbers import speak_numbers
+from app.tts_spoken_numbers import speak_mandarin_numbers, speak_taiwanese_numbers
 
 CASES = {
     # 時間：原文沒講時段才補，同一個時段只講一次。
@@ -248,15 +248,52 @@ CASES = {
 }
 
 
+MANDARIN = {
+    "上午08:30-12:00，下午14:00-17:30。": "上午八點半到十二點，下午兩點到五點半。",
+    "14:00-21:00": "下午兩點到晚上九點",
+    "晚上19:00": "晚上七點",
+    "今晚19:30": "今晚七點半",
+    "凌晨0:30": "凌晨十二點半",
+    "營業到24:00": "營業到半夜十二點",
+    "12/30(三) 14:00": "十二月三十日，星期三，下午兩點",
+    "費用28,650元": "費用兩萬八千六百五十元",
+    "NT$500-1000": "五百到一千元",
+    "200塊錢": "兩百塊錢",
+    "2萬5000元": "兩萬五千元",
+    "打9折、85折，優惠20%": "打九折、八五折，優惠百分之二十",
+    "血壓130/80 mmHg": "血壓一百三十，八十毫米汞柱",
+    "電話02-1234-5678": "電話零二，一二三四，五六七八",
+    "請撥119": "請撥一一九",
+    "HIPPO-750 功率5.5kW，電壓380V": "HIPPO-750 功率五點五kW，電壓三百八十V",
+    "2~7.5HP": "兩到七點五HP",
+    "50Hz/60Hz": "五十Hz/六十Hz",
+    "+886-4-26233556": "加八八六，四，二六二三，三五五六",
+    "口徑DN80": "口徑DN80",
+    "材質為 AISI 304，通過 ISO 9001": "材質為 AISI 三零四，通過 ISO 九零零一",
+    "316 不鏽鋼與不鏽鋼 304": "三一六 不鏽鋼與不鏽鋼 三零四",
+    "不鏽鋼300元": "不鏽鋼三百元",
+    "ACM 65-160 系列有 20 HP": "ACM 65-160 系列有 二十 HP",
+    "工作溫度為 -10~65°C": "工作溫度為 負十到六十五度",
+    "LDL 100-130": "LDL 一百到一百三十",
+    "密度 1.2 × 10³": "密度 一點二 × 10³",
+}
+
+
+@pytest.mark.parametrize(("text", "spoken"), MANDARIN.items())
+def test_mandarin_reading(text, spoken):
+    assert speak_mandarin_numbers(text) == spoken
+    assert speak_mandarin_numbers(spoken) == spoken
+
+
 @pytest.mark.parametrize(("text", "spoken"), CASES.items())
 def test_reading(text, spoken):
-    assert speak_numbers(text) == spoken
+    assert speak_taiwanese_numbers(text) == spoken
 
 
 @pytest.mark.parametrize("text", CASES)
 def test_reading_twice_changes_nothing(text):
-    once = speak_numbers(text)
-    assert speak_numbers(once) == once
+    once = speak_taiwanese_numbers(text)
+    assert speak_taiwanese_numbers(once) == once
 
 
 def test_word_table_sees_the_original_digits(monkeypatch):
@@ -285,5 +322,8 @@ def test_word_table_sees_the_original_digits(monkeypatch):
 def test_long_input_stays_fast(text):
     """合成上限 4096 字；規則跑在 event loop 上，慢了整個 worker 都停。"""
     started = time.process_time()
-    speak_numbers(text)
+    speak_taiwanese_numbers(text)
+    assert time.process_time() - started < 0.2
+    started = time.process_time()
+    speak_mandarin_numbers(text)
     assert time.process_time() - started < 0.2

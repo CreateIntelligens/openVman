@@ -68,6 +68,7 @@ from app.tts_pronunciation import (
     project_pronunciation_async,
     project_spoken_async,
 )
+from app.tts_spoken_numbers import RULES_VERSION as TAIWANESE_NUMBERS_VERSION
 from app.tts_spoken_text import spoken_text
 from app.tts_stream_upstream import (
     _STREAM_FAILURE,
@@ -75,7 +76,6 @@ from app.tts_stream_upstream import (
     _proxy_indextts_stream,
     _stream_failed,
 )
-from app.tts_taiwanese_numbers import RULES_VERSION as TAIWANESE_NUMBERS_VERSION
 from app.upstream_guard import (
     SKIPPED_BREAKER,
     TTS_BREAKER,
@@ -245,12 +245,12 @@ async def create_speech(
     taiwanese = locale.lower().split("-")[0] == "nan"
     spoken_table = await project_spoken_async(project_id, cfg) if project_id else None
     if spoken_table and spoken_table.entries:
-        cleaned_text = await spoken_text(
+        cleaned_text = spoken_text(
             body.input, provider, taiwanese=taiwanese,
             spoken_entries=spoken_table.entries,
         )
     else:
-        cleaned_text = await spoken_text(body.input, provider, taiwanese=taiwanese)
+        cleaned_text = spoken_text(body.input, provider, taiwanese=taiwanese)
     request = SynthesizeRequest(
         text=cleaned_text,
         locale=locale,
@@ -707,12 +707,12 @@ async def tts_stream_endpoint(
     taiwanese = locale.lower().split("-")[0] == "nan"
     spoken_table = await project_spoken_async(project_id, cfg) if project_id else None
     if spoken_table and spoken_table.entries:
-        cleaned = await spoken_text(
+        cleaned = spoken_text(
             body.text.strip(), provider, taiwanese=taiwanese,
             spoken_entries=spoken_table.entries,
         )
     else:
-        cleaned = await spoken_text(body.text.strip(), provider, taiwanese=taiwanese)
+        cleaned = spoken_text(body.text.strip(), provider, taiwanese=taiwanese)
     if not cleaned:
         return JSONResponse(status_code=400, content={"error": "empty text"})
     # 整個 /tts/stream 共用一個期限：串流站花掉的時間，後面的整段合成鏈就少用這麼多。

@@ -169,7 +169,6 @@ class TTSRouterConfig(BaseSettings):
     )
 
     # --- TTS Text Normalization / 轉譯 API ---
-    normalize_api_url: str = Field(default="", validation_alias="NORMALIZE_API_URL")
     tts_hanji_convert_url: str = Field(
         default="", validation_alias="TTS_HANJI_CONVERT_URL",
     )
@@ -325,8 +324,7 @@ class TTSRouterConfig(BaseSettings):
 
     # --- TTS Cache ---
     tts_cache_enabled: bool = Field(default=True, validation_alias="TTS_CACHE_ENABLED")
-    # 送 TTS 前要先打 NORMALIZE_API_URL（數字念成中文、轉簡體）的引擎。只剩 IndexTTS：
-    # 每句多等 0.4～0.5 秒，而且那邊會把每一句記下來排進審核佇列，測試流量會灌進去。
+    # 送 TTS 前要先把數字改成讀法、轉簡體的引擎；其他引擎自己會念數字。
     tts_normalize_providers: str = Field(
         default="indextts,indextts-nurse",
         validation_alias="TTS_NORMALIZE_PROVIDERS",
