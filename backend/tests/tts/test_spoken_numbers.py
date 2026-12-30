@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from app.tts_hanji import HanjiConverter
-from app.tts_spoken_numbers import speak_mandarin_numbers, speak_taiwanese_numbers
+from app.tts_spoken_numbers import speak_edge_numbers, speak_mandarin_numbers, speak_taiwanese_numbers
 
 CASES = {
     # 時間：原文沒講時段才補，同一個時段只講一次。
@@ -483,6 +483,28 @@ def test_mandarin_reading(text, spoken):
     assert speak_mandarin_numbers(spoken) == spoken
 
 
+@pytest.mark.parametrize(("text", "spoken"), {
+    "請於12/30（三）回診。": "請於十二月三十日，星期三，回診。",
+    "12月30日（三）08:30": "十二月三十日，星期三，08:30",
+    "休診日期：1/2、1/3": "休診日期：一月二日、一月三日",
+    "2026／12／30休診": "二零二六年十二月三十日休診",
+    "每週（一）（三）看診": "每星期一、星期三看診",
+    "請撥119": "請撥一一九",
+    "血壓130/80 mmHg": "血壓130，80 mmHg",
+    "第2/3劑": "第二斜線三劑",
+    "ACM-100-200/55T 離心泵，200/55T": "ACM-100-200/55T 離心泵，200/55T",
+    # Edge 自己念得對的原樣送。
+    "費用28,650元，08:30-12:00": "費用28,650元，08:30-12:00",
+    "功率5.5kW，每次1/2顆，2/3的病人": "功率5.5kW，每次1/2顆，2/3的病人",
+    "電話02-1234-5678，血糖110": "電話02-1234-5678，血糖110",
+    "（三）復健項目": "（三）復健項目",
+    "住院3日（二）復健": "住院3日（二）復健",
+}.items())
+def test_edge_only_rewrites_what_it_misreads(text, spoken):
+    assert speak_edge_numbers(text) == spoken
+    assert speak_edge_numbers(spoken) == spoken
+
+
 def _taiwanese_dates(spoken: str) -> str:
     """台語日期念「號」：表格裡只寫一次，華語與台語共用。"""
     number = "[一二三四五六七八九十]{1,3}"
@@ -522,6 +544,12 @@ def test_taiwanese_dates_say_hao(text, spoken):
     """「三十日」會被聽成三十一日，病人會來錯天。"""
     assert speak_taiwanese_numbers(text) == spoken
     assert speak_taiwanese_numbers(spoken) == spoken
+
+
+@pytest.mark.parametrize("speak", [speak_mandarin_numbers, speak_taiwanese_numbers])
+def test_model_numbers_are_not_blood_pressure(speak):
+    assert speak("ACM-100-200/55T 離心泵") == "ACM-100-200/55T 離心泵"
+    assert speak("血壓130/80mmHg").startswith("血壓一百三十，八十")
 
 
 def test_mandarin_dates_keep_ri():

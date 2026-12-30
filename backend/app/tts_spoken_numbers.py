@@ -134,11 +134,12 @@ _TIDY = (
     # 只認全形數字之間的：半形的「血糖100，120是飯後」是兩個數。
     (re.compile(r"(?<=[０-９])，(?=[０-９]{3}(?![０-９]))"), ","),
 )
+_FULL_DATE_SLASHES = (re.compile(r"(?<!\d)(\d{4}|1\d\d|(?<=民國)\d\d)[ \u3000]?[/／][ \u3000]?(\d{1,2})[ \u3000]?[/／][ \u3000]?(?=\d)"), r"\1/\2/")
 _TIDY_DIGITS = (
     (re.compile(r"[－‐‑–−─](?=\d)"), "-"),
     (re.compile(r"(?<=[0-9A-Za-z])－(?=[A-Za-z])"), "-"),
     (re.compile(r"(?<=\d)[ \u3000]?/[ \u3000]?(?=\d)"), "/"),
-    (re.compile(r"(?<!\d)(\d{4}|1\d\d|(?<=民國)\d\d)[ \u3000]?[/／][ \u3000]?(\d{1,2})[ \u3000]?[/／][ \u3000]?(?=\d)"), r"\1/\2/"),
+    _FULL_DATE_SLASHES,
     # 「1/2／1/5」的全形斜線是隔開兩個日期。
     (re.compile(r"(?<![\d/])(\d+)[ \u3000]?／[ \u3000]?(\d+)(?!\d)"), r"\1/\2"),
     (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％毫公微克倍度]|{_UNITS}))"), "0."),
@@ -508,6 +509,14 @@ def _hotline(match: _Match) -> str:
 
 # ── 分數、範圍、數量 ───────────────────────────────────────────────────
 
+def _is_blood_pressure(match: _Match, top: int, bottom: int) -> bool:
+    if not (60 <= top <= 260 and 30 <= bottom <= 160 and top > bottom):
+        return False
+    # 「ACM 100-200/55T」是型號。
+    model = re.search(r"[0-9A-Za-z]-$", match.string[max(0, match.start() - 2):match.start()])
+    return not model and not re.match(r"(?!mmHg)[A-Za-z]", match.string[match.end():match.end() + 4])
+
+
 _PILLS = "[顆粒錠片包匙杯碗]"
 _HALF_OF = re.compile(rf"{_GAP}{_PILLS}")
 
@@ -549,8 +558,8 @@ def _fraction(match: _Match) -> str:
         return "半"
     if 0 < top < bottom <= 10:
         return f"{_cardinal(bottom)}分之{_cardinal(top)}"
-    if 60 <= top <= 260 and 30 <= bottom <= 160 and top > bottom:
-        return f"{_cardinal(top)}，{_cardinal(bottom)}"  # 血壓
+    if _is_blood_pressure(match, top, bottom):
+        return f"{_cardinal(top)}，{_cardinal(bottom)}"
     return match[0]
 
 
@@ -745,6 +754,31 @@ _TAIWANESE_RULES = (*_rules(_TAIWANESE), (_LINKED_DATES, _say_hao), (_WEEKDAY_DA
 _MANDARIN_RULES = _rules(_MANDARIN)
 
 
+def _blood_pressure(match: _Match) -> str:
+    top, bottom = int(match[1]), int(match[2])
+    return f"{top}，{bottom}" if _is_blood_pressure(match, top, bottom) else match[0]
+
+
+# Edge 的金額、時間、電話、單位自己念得對，「5.5kW」還會念千瓦；念錯的只有這幾種
+# （12/30→十二斜線三十、（三）→三、119→一百一十九、130/80→斜線，2026-12-30 Breeze 聽寫）。
+_SPOKEN_FOR_EDGE = frozenset({
+    _dates, _more_dates, _date_weekday, _date_note, _every_week, _next_session, _hotline, _ordinal_pair,
+})
+_EDGE_RULES = (
+    # 後面的星期規則認國字日期。
+    (re.compile(r"(?<!\d)(\d{1,2})月(\d{1,2})(?=[日號])"), lambda m: f"{_cardinal(int(m[1]))}月{_cardinal(int(m[2]))}"),
+    *(rule for rule in _MANDARIN_RULES if getattr(rule[1], "func", rule[1]) in _SPOKEN_FOR_EDGE),
+    (re.compile(rf"{_START}(\d{{2,3}})/(\d{{2,3}})(?![0-9/])"), _blood_pressure),
+)
+
+
+def speak_edge_numbers(text: str) -> str:
+    """Rewrite only what Edge misreads; everything else keeps its digits."""
+    pattern, plain = _FULL_DATE_SLASHES
+    text = pattern.sub(plain, text.translate(_FULLWIDTH))
+    return _speak_outside_kept(text, _MANDARIN, _EDGE_RULES, tidy=False)
+
+
 def speak_taiwanese_numbers(text: str) -> str:
     """Rewrite the digits in converted Taiwanese ``text`` the way they are said."""
     return _speak_outside_kept(text, _TAIWANESE, _TAIWANESE_RULES)
@@ -755,18 +789,18 @@ def speak_mandarin_numbers(text: str) -> str:
     return _speak_outside_kept(text, _MANDARIN, _MANDARIN_RULES)
 
 
-def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
+def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...], *, tidy: bool = True) -> str:
     if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAPS}{_OPEN}|月{_GAP}[一二三四五六七八九十]|[一二三四五六七八九十][日號]{_GAPS}{_OPEN}", text):
         return text
     out, position = [], 0
     for kept in _KEEP.finditer(text):
-        out += [_speak(text[position:kept.start()], words, rules), kept[0]]
+        out += [_speak(text[position:kept.start()], words, rules, tidy), kept[0]]
         position = kept.end()
-    return "".join([*out, _speak(text[position:], words, rules)])
+    return "".join([*out, _speak(text[position:], words, rules, tidy)])
 
 
-def _speak(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
-    text = _tidy(text, words)
+def _speak(text: str, words: _Words, rules: tuple[_Rule, ...], tidy: bool) -> str:
+    text = _tidy(text, words) if tidy else text
     for pattern, speak in rules:
         text = pattern.sub(partial(_apart, speak), text)
     return text
