@@ -75,6 +75,7 @@ from app.tts_stream_upstream import (
     _proxy_indextts_stream,
     _stream_failed,
 )
+from app.tts_taiwanese_numbers import RULES_VERSION as TAIWANESE_NUMBERS_VERSION
 from app.upstream_guard import (
     SKIPPED_BREAKER,
     TTS_BREAKER,
@@ -285,7 +286,8 @@ async def create_speech(
                 f"|language:{locale}|hanji:"
                 f"{hanji_url}:"
                 f"{getattr(cfg, 'tts_voxcpm_hanji_version', 'v6')}:"
-                f"{getattr(cfg, 'tts_cosyvoice_hanji_version', 'v1')}"
+                f"{getattr(cfg, 'tts_cosyvoice_hanji_version', 'v1')}:"
+                f"numbers{TAIWANESE_NUMBERS_VERSION}"
             )
         if model_id:
             cache_scope += f"|model:{model_id}"
