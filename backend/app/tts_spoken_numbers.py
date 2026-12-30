@@ -611,9 +611,12 @@ def _dose_range(words: _Words, match: _Match) -> str:
         return "到".join(spoken)
     # 台語「一粒閣半粒到兩粒」的「到」常聽成「再」，藥量變多；「上濟」（最多）22 段全對，「抑是」21 段
     # （2026-12-30 Breeze 聽寫）。「一粒到兩粒」「半粒到一粒」聽得清楚，不改。
-    # 前面沒講「每次、每日」時，「上濟兩粒」會像一天的上限，改用「抑是」。
+    # 前面沒講「每次、每日」時，單說「上濟兩粒」會像一天的上限：只差半顆的念「抑是」，
+    # 更寬的念「至少…，上濟…」，「1.5-3粒」說成二選一會漏掉中間的兩粒。
     sentence = re.split(r"[。；;！？!?]", _line_before(match))[-1]
-    return ("，上濟" if _EACH_TIME.search(sentence) else "，抑是").join(spoken)
+    if _EACH_TIME.search(sentence):
+        return "，上濟".join(spoken)
+    return "，抑是".join(spoken) if amounts[1] - amounts[0] == 0.5 else f"至少{spoken[0]}，上濟{spoken[1]}"
 
 
 def _mixed_number(words: _Words, match: _Match) -> str:
