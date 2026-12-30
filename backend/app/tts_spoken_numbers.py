@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 6
+RULES_VERSION = 7
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -62,6 +62,14 @@ _END = rf"(?![0-9²³⁰-⁹])(?![.,:/][0-9])(?![-–][0-9A-Za-z])(?!(?!{_GAP}{_
 _MEASURE = (
     rf"{_GAP}(?:[%％°℃公元箍塊萬千百億單人位名次遍擺個項種件張天日工年月週歲分秒點度毫克升顆粒錠片包床間號樓倍頁多幾]"
     rf"|下(?![午晡中])|{_UNITS})"
+)
+
+_PILLS = "[顆粒錠片包匙杯碗]"
+# 日期後面接的不是數量：「1/5張醫師」的張是姓，「1/1元旦」不是錢。
+_AFTER_DATE = (
+    rf"(?!{_GAP}(?:[張萬包單樓種項][\u4e00-\u9fff]{{0,2}}(?:醫[師生]|主任|院長|教授|護理師|藥師|治療師)"
+    rf"|元[旦宵]|天[候氣]|公共|日[間班]))"
+    rf"{_MEASURE}"
 )
 
 # 網址與信箱整段不動；發音標記 {字|讀音} 由 VoxCPM 自己處理。
@@ -280,6 +288,11 @@ _DATE_AFTER = (
     rf"(?:{_WEEKDAY}|{_GAP}(?:休診|停診|開診|看診|門診|回診|報到|截止|開始|結束|除外|公休|放假|補班|照常|停止|暫停|改到|改至|不看診|沒有看診|有看診|無看診|止|前(?:完成|報到|繳|寄|回|掛號|預約)|起|早起|早上|早診|午診|晚診|夜診|夜間|上午|中晝|中午|下晡|下午|暗時|晚上"
     rf"|{_CLOCK})|的(?:上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時))"
 )
+# 「1/5王醫師休診」：中間隔著字，同一個子句後面有講到門診異動就是日期；是分數的由 _loose_dates 擋。
+_DATE_LATER = (
+    r"[^，,。；;：:！!？?\n/／才再]{0,16}?(?:休診|停診|代診|補診|開診|公休|休假|請假|放假|補班"
+    r"|(?:停止|暫停|恢復|照常|改由[^，,。；;：:！!？?\n/／]{1,8}?)(?:看診|門診)|(?:看診|門診)(?:停止|暫停|恢復|照常|取消|異動|時間))"
+)
 _MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 _MONTH_DAY = r"\d{1,2}/\d{1,2}(?![0-9/])"
 
@@ -428,6 +441,41 @@ def _dates(match: _Match) -> str:
     return match.groupdict().get("lead", "") + "到".join(spoken)
 
 
+# 前面是「約、有、佔、每次」，或後面接的是人數、份量，就是分數：「約1/3醫師休診」「1/3病患停診後」。
+_SHARE_BEFORE = re.compile(
+    r"(?:(?<!預)約|近|逾|達|完成|[占佔]|超過|不到|不足|每[次日天]|[減降縮][為成到至]|[服使]用|[吃食剩]|剩下)[ \u3000]?$"
+)
+# 「有1/3醫師停診」是比例，「只有1/5王醫師休診」是日期：看後面是不是一群人或單位。
+_SOME_BEFORE = re.compile(r"(?:有|僅|只|至少|最多)[ \u3000]?$")
+_GROUP_AFTER = re.compile(rf"{_GAP}(?:醫[師護]|護理|診所|醫院|門診|診間|科別|院所|[\u4e00-\u9fff]{1,3}者)")
+_SHARE_AFTER = re.compile(
+    rf"{_GAP}(?:的|以[上下]|左右|[病患民個]|人|(?:候診|就診|受試|受訪)者|員工|學生|同學|醫師(?:會|都|皆|已)|劑|藥|[份量成圈湯茶吋英]|小匙|大匙|小時|點鐘|{_PILLS})"
+)
+# 緊接在「比例為、佔、剩餘」後面的範圍是分數；「劑量調整期間為」說的是日期。
+_SHARE_RANGE = re.compile(
+    r"(?:比例|比率|機率|[占佔]|濃度|劑量|用量|藥量|份量|剩餘?|剩下|縮短|減少|增加|減)[ \u3000]?(?:約|大約|[為是至到成])?[ \u3000：:]?$"
+)
+
+
+def _loose_dates(match: _Match) -> str:
+    """Dates recognized without a date word right next to them; give way to a fraction when in doubt."""
+    before = _line_before(match)
+    if match.groupdict().get("end"):
+        # 日期範圍往後走，分數範圍由小到大：「1/5-1/9」當分數是倒的，「1/4-1/2」當日期是倒的。
+        # 兩種都說得通的（1/2-2/3）才看前面的字；月份變小是跨年（12/30-1/2）。
+        (month, day), (last_month, last_day) = (map(int, match[name].split("/")) for name in ("start", "end"))
+        proper = 0 < month < day <= 10 and 0 < last_month < last_day <= 10
+        rising = proper and month * last_day < last_month * day
+        if rising and ((month == last_month and day >= last_day) or _SHARE_RANGE.search(before)):
+            return match[0]
+    elif (
+        _SHARE_BEFORE.search(before) or _SHARE_AFTER.match(match.string, match.end())
+        or (_SOME_BEFORE.search(before) and _GROUP_AFTER.match(match.string, match.end()))
+    ):
+        return match[0]
+    return _dates(match)
+
+
 # ── 電話、分機、編號 ───────────────────────────────────────────────────
 
 # 三、四碼區碼；其餘市話區碼兩碼。分段與 VoxCPM 服務自己的規則一致。
@@ -524,7 +572,6 @@ def _is_blood_pressure(match: _Match, top: int, bottom: int) -> bool:
     return not model and not re.match(r"(?!mmhg)[a-z]", match.string[match.end():match.end() + 4], re.IGNORECASE)
 
 
-_PILLS = "[顆粒錠片包匙杯碗]"
 _HALF_OF = re.compile(rf"{_GAP}{_PILLS}")
 
 
@@ -543,6 +590,33 @@ def _and_a_half(words: _Words, whole: int, unit: str) -> str:
         return f"半{unit}"
     amount = "兩" if whole == 2 else _cardinal(whole)
     return f"{amount}{unit}閣半{unit}" if words is _TAIWANESE else f"{amount}{unit}半"
+
+
+_EACH_TIME = re.compile(r"[每逐一](?:次|擺|遍|回|日|天|工|餐|頓)")
+_DOSE = r"(?:\d{1,2}[ \u3000]1/2|1/2|\d{1,2}(?:\.[05]0?)?)(?![\d./])"
+
+
+def _dose_range(words: _Words, match: _Match) -> str:
+    """「1.5-2顆」「1/2-1顆」：有半顆的範圍，兩邊都帶單位念才清楚。"""
+    unit = match["unit"]
+    spoken, amounts = [], []
+    for dose in (match["low"], match["high"]):
+        whole, half = re.fullmatch(r"(?:(\d+)(?:\.0+)?(?=$|[ \u3000]|\.5))?[ \u3000]?(1/2|\.50?)?", dose).groups()
+        count = int(whole or 0)
+        amounts.append(count + (0.5 if half else 0))
+        spoken.append(_and_a_half(words, count, unit) if half else f"{'兩' if count == 2 else _cardinal(count)}{unit}")
+    if amounts[0] >= amounts[1] or all(amount % 1 == 0 for amount in amounts):
+        return match[0]
+    if words is not _TAIWANESE or amounts[0] < 1 or amounts[0] % 1 == 0:
+        return "到".join(spoken)
+    # 台語「一粒閣半粒到兩粒」的「到」常聽成「再」，藥量變多；「上濟」（最多）22 段全對，「抑是」21 段
+    # （2026-12-30 Breeze 聽寫）。「一粒到兩粒」「半粒到一粒」聽得清楚，不改。
+    # 前面沒講「每次、每日」時，單說「上濟兩粒」會像一天的上限：只差半顆的念「抑是」，
+    # 更寬的念「至少…，上濟…」，「1.5-3粒」說成二選一會漏掉中間的兩粒。
+    clause = re.split(r"[，,。；;！？!?]", _line_before(match))[-1]
+    if _EACH_TIME.search(clause):
+        return "，上濟".join(spoken)
+    return "，抑是".join(spoken) if amounts[1] - amounts[0] == 0.5 else f"至少{spoken[0]}，上濟{spoken[1]}"
 
 
 def _mixed_number(words: _Words, match: _Match) -> str:
@@ -568,6 +642,14 @@ def _fraction(match: _Match) -> str:
     if _is_blood_pressure(match, top, bottom):
         return f"{_cardinal(top)}，{_cardinal(bottom)}"
     return match[0]
+
+
+def _fraction_range(match: _Match) -> str:
+    """「1/4-1/2」→「四分之一到二分之一」。"""
+    top, bottom, last_top, last_bottom = (int(match[i]) for i in range(1, 5))
+    if not (0 < top < bottom <= 10 and 0 < last_top < last_bottom <= 10):
+        return match[0]
+    return f"{_cardinal(bottom)}分之{_cardinal(top)}到{_cardinal(last_bottom)}分之{_cardinal(last_top)}"
 
 
 # 「2」在量詞前面念兩（兩次、兩個月）；順序、日期、型號（第二次、二月、二樓）念二。
@@ -640,6 +722,8 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
          rf"([01]\d|2[0-3])([0-5]\d)({_UNTIL})([01]\d|2[0-3])([0-5]\d)(?![0-9,.:：/-])(?!{_MEASURE})",
          lambda m: f"{m[1]}{m[2]}:{m[3]}{m[4]}{m[5]}:{m[6]}"),
         (rf"第{_GAP}(\d{{1,2}}){_GAP}/{_GAP}(\d{{1,2}})(?![0-9/]){_GAP}(階段|[劑頁次針期]?)", _ordinal_pair),
+        (rf"{_START}(?P<low>{_DOSE}){_GAP}(?:(?P<same>{_PILLS}))?{_UNTIL}(?P<high>{_DOSE}){_GAP}(?P<unit>{_PILLS})(?(same)(?<=(?P=same)))",
+         partial(_dose_range, words)),
         # 「1.5顆-2顆」先認出範圍，兩邊再各自念成一顆半、兩顆。
         (rf"(?<=\d){_GAP}({_PILLS}){_DASH}(?=\d[\d ./]{{0,5}}{_GAP}\1)", lambda m: f"{m[1]}到"),
         (rf"{_START}(\d{{1,2}})(?:[ \u3000]|{_GAP}又{_GAP})(\d)/(\d{{1,2}})(?![0-9/]){_GAP}({_PILLS}|吋|英[寸吋]|小時|點鐘)",
@@ -647,21 +731,23 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         # 「1.5顆」跟「1 1/2顆」是同一個量，念法也要一樣。
         (rf"{_START}(\d{{1,2}})\.50?{_GAP}({_PILLS})", lambda m: _and_a_half(words, int(m[1]), m[2])),
         # 日期要在分數與範圍之前。
-        (rf"(?P<lead>{_WEEK}{_GAPS}{_DAYS}{_GAPS}[：:，,]?{_GAP})(?P<start>{_MONTH_DAY})(?!{_MEASURE}|{_GAP}的)", _dates),
+        (rf"(?P<lead>{_WEEK}{_GAPS}{_DAYS}{_GAPS}[：:，,]?{_GAP})(?P<start>{_MONTH_DAY})(?!{_AFTER_DATE}|{_GAP}的)", _dates),
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}}){_UNTIL}"
          rf"(?P<end>{_YEAR}\2\d{{1,2}}\2\d{{1,2}}|{_MONTH_DAY})(?![0-9/-])", _dates),
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}})(?![0-9/-])", _dates),
         (rf"(?P<lead>民國{_GAP})(?P<start>\d{{2,3}}([-/.])\d{{1,2}}\3\d{{1,2}})(?![0-9/-])", _dates),
         (rf"{_START}(?P<start>1[0-4]\d(?:/\d{{1,2}}/\d{{1,2}}|-(?:0\d|1[0-2])-\d\d))(?![0-9/-])", _dates),
-        (rf"(?P<lead>{_DATE_BEFORE})(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?!{_MEASURE}|{_GAP}的(?!上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時)|{_UNTIL}\d)",
+        (rf"(?P<lead>{_DATE_BEFORE})(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?!{_AFTER_DATE}|{_GAP}的(?!上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時)|{_UNTIL}\d)",
          _dates),
         (rf"{_START}(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?"
          # 「1/2、1/3休診」每個都是日期。
          rf"(?=(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}}{_DATE_AFTER})", _dates),
         # 「1/5-1/9」兩邊都是合理的月日、後面不是數量，就是日期；「1/4-1/2顆」才是分數。
-        (rf"{_START}(?P<start>{_MONTH_DAY}){_UNTIL}(?P<end>{_MONTH_DAY})(?!{_MEASURE}|{_GAP}(?:的|{_PILLS}|劑|吋|英|成|圈|湯|茶|小匙|大匙|小時|點鐘))", _dates),
+        (rf"{_START}(?P<start>{_MONTH_DAY}){_UNTIL}(?P<end>{_MONTH_DAY})(?!{_AFTER_DATE}|{_GAP}(?:的|{_PILLS}|劑|吋|英|成|圈|湯|茶|小匙|大匙|小時|點鐘))", _loose_dates),
+        (rf"{_START}(?P<start>{_MONTH_DAY})(?!{_AFTER_DATE})"
+         rf"(?=(?:{_GAP}(?:或是|抑是|[、及和與佮跟或]){_GAP}{_MONTH_DAY}){{0,20}}{_DATE_LATER})", _loose_dates),
         (rf"(?P<lead>月(?:{_DAY_NUMBER}|\d{{1,2}})日(?:{_GAPS}{_DAYS})?{_GAP}(?:或是|抑是|[、，,及和與佮跟或／至到]|{_DASH}){_GAP})"
-         rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_MEASURE}|{_GAP}的)",
+         rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_AFTER_DATE}|{_GAP}的)",
          _more_dates),
         # 時間。
         (rf"{_CLOCK_START}(?P<start>{_CLOCK}){_UNTIL}(?P<end>{_CLOCK}){_CLOCK_END}", partial(_clock_range, words)),
@@ -715,6 +801,7 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"(?<!\d )(?<![0-9A-Za-z{re.escape('-–−)）')}])-(\d{{1,3}}(?:\.\d+)?)(?={_GAP}(度|[%％]|公[斤分]|kg|cm)|{_GAP}[~～〜至到]{_GAP}[-−]?\d+(?:\.\d+)?{_GAP}度)",
          lambda m: m[0] if m[2] == "度" and 30 <= float(m[1]) <= 45 else f"負{m[1]}"),
         (rf"(?<=\d/\d){_DASH}(?=\d/\d{{1,2}}{_GAP}{_PILLS})", lambda m: "到"),
+        (rf"{_START}(\d)/(\d{{1,2}}){_DASH}(\d)/(\d{{1,2}})(?![0-9/-])", _fraction_range),
         # 分數與血壓、範圍、百分比，最後才是一般數量。
         (rf"{_START}(\d{{2,3}})-(\d{{2,3}})/(\d{{2,3}})-(\d{{2,3}})(?![0-9/-])",
          lambda m: "{}到{}，{}到{}".format(*(_quantity(m[i]) for i in range(1, 5)))),
@@ -774,7 +861,7 @@ def _blood_pressure(match: _Match) -> str:
 # Edge 的金額、時間、電話、單位自己念得對，「5.5kW」還會念千瓦；念錯的只有這幾種
 # （12/30→十二斜線三十、（三）→三、119→一百一十九、130/80→斜線，2026-12-30 Breeze 聽寫）。
 _SPOKEN_FOR_EDGE = frozenset({
-    _dates, _more_dates, _date_weekday, _date_note, _to, _every_week, _next_session, _hotline, _ordinal_pair,
+    _dates, _loose_dates, _more_dates, _fraction_range, _date_weekday, _date_note, _to, _every_week, _next_session, _hotline, _ordinal_pair,
 })
 _EDGE_RULES = (
     # 後面的星期規則認國字日期。
@@ -784,12 +871,24 @@ _EDGE_RULES = (
 )
 
 
-def speak_edge_numbers(text: str) -> str:
-    """Rewrite only what Edge misreads; everything else keeps its digits."""
+def _tidy_slashes(text: str, words: _Words) -> str:
     text = text.translate(_FULLWIDTH)
     for pattern, plain in _SLASHES:
         text = pattern.sub(plain, text)
-    return _speak_outside_kept(text, _MANDARIN, _EDGE_RULES, tidy=False)
+    return text
+
+
+_SLASHED = re.compile(r"\d+(?:[ \u3000]?[/／][ \u3000]?\d+)+")
+
+
+def _tidy_slash_dates(text: str, words: _Words) -> str:
+    """只整理有斜線的數字，「型號１２３」照原樣送去查詞表。"""
+    return _SLASHED.sub(lambda m: _tidy_slashes(m[0], words), text)
+
+
+def speak_edge_numbers(text: str) -> str:
+    """Rewrite only what Edge misreads; everything else keeps its digits."""
+    return _speak_outside_kept(text, _MANDARIN, _EDGE_RULES, tidy=_tidy_slashes)
 
 
 def _dates_keep_digits(speak: Callable[[_Match], str], match: _Match) -> str:
@@ -801,7 +900,7 @@ def _dates_keep_digits(speak: Callable[[_Match], str], match: _Match) -> str:
 
 
 _SLASH_DATE_RULES = tuple(
-    (pattern, partial(_dates_keep_digits, speak)) for pattern, speak in _MANDARIN_RULES if speak in (_dates, _more_dates)
+    (pattern, partial(_dates_keep_digits, speak)) for pattern, speak in _MANDARIN_RULES if speak in (_dates, _loose_dates, _more_dates)
 )
 
 
@@ -811,10 +910,7 @@ def write_out_dates(text: str) -> str:
     是不是日期要看旁邊的字（休診、回診），而詞表會換掉那些字：2026-12-30「休診」改成「無看診」，
     「1/5休診」就念成「五分之一無看診」。先在原文認好，詞表怎麼改都不影響。
     """
-    text = text.translate(_FULLWIDTH)
-    for pattern, plain in _SLASHES:
-        text = pattern.sub(plain, text)
-    return _speak_outside_kept(text, _MANDARIN, _SLASH_DATE_RULES, tidy=False)
+    return _speak_outside_kept(text, _MANDARIN, _SLASH_DATE_RULES, tidy=_tidy_slash_dates)
 
 
 def speak_taiwanese_numbers(text: str) -> str:
@@ -827,7 +923,7 @@ def speak_mandarin_numbers(text: str) -> str:
     return _speak_outside_kept(text, _MANDARIN, _MANDARIN_RULES)
 
 
-def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...], *, tidy: bool = True) -> str:
+def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...], *, tidy: Callable[[str, _Words], str] = _tidy) -> str:
     if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAPS}{_OPEN}|月{_GAP}[一二三四五六七八九十]|[一二三四五六七八九十][日號]{_GAPS}{_OPEN}", text):
         return text
     out, position = [], 0
@@ -837,8 +933,8 @@ def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...], *, t
     return "".join([*out, _speak(text[position:], words, rules, tidy)])
 
 
-def _speak(text: str, words: _Words, rules: tuple[_Rule, ...], tidy: bool) -> str:
-    text = _tidy(text, words) if tidy else text
+def _speak(text: str, words: _Words, rules: tuple[_Rule, ...], tidy: Callable[[str, _Words], str]) -> str:
+    text = tidy(text, words)
     for pattern, speak in rules:
         text = pattern.sub(partial(_apart, speak), text)
     return text
