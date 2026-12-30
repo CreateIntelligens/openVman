@@ -108,6 +108,8 @@ _TIDY_DIGITS = (
     (re.compile(r"(?<=\d)[ \u3000]?[/／][ \u3000]?(?=\d)"), "/"),
     (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％]|{_UNITS}))"), "0."),
     (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
+    # 血壓的單位兩個引擎都念不出來（聽成「元氣」「毫米H」），拿掉反而每次都聽對。
+    (re.compile(r"(?<=\d)[ \u3000]?mmHg(?![A-Za-z/])"), ""),
 )
 
 
@@ -253,6 +255,12 @@ def _phone(match: _Match) -> str:
     return "，".join(_digits(group) for group in groups)
 
 
+def _extensions(text: str) -> str:
+    """「100、101」→「一零零，或是一零一」: a plain pause ran the two together."""
+    head, comma, last = re.sub(rf"{_GAP}[、，,]{_GAP}", "，", text).rpartition("，")
+    return _each(_digits, f"{head}，或是{last}" if comma else last)
+
+
 def _groups(text: str) -> str:
     return "，".join(_digits(group) for group in re.findall(r"\d+", text))
 
@@ -310,7 +318,8 @@ def _range(match: _Match) -> str:
     if float(low.replace(",", "")) >= float(high.replace(",", "")):
         return match[0]
     percent = "百分之" if "%" in match[0] or "％" in match[0] else ""
-    return f"{percent}{_amount(low, match)}到{_amount(high, match)}"
+    # 兩邊都講百分之：「百分之二到十」CosyVoice 三次都沒聽對。
+    return f"{percent}{_amount(low, match)}到{percent}{_amount(high, match)}"
 
 
 def _money(match: _Match) -> str:
@@ -349,10 +358,11 @@ _RULES: tuple[tuple[re.Pattern[str], Callable[[_Match], str]], ...] = tuple(
         (_FOREIGN_PHONE, lambda m: f"加{_groups(m[1])}"),
         (_PHONE, _phone),
         (rf"({_CALL})(\d{{3,4}}){_SEP}(\d{{4}})(?![0-9-])", lambda m: f"{m[1]}{_digits(m[2])}，{_digits(m[3])}"),
-        (rf"(分機[ ：:]*)({_LIST})", lambda m: m[1] + _each(_digits, m[2])),
-        (rf"{_GAP}(?:[#＃]|[,，]?{_GAP}(?i:ext)\.?){_GAP}({_LIST})", lambda m: f"分機{_each(_digits, m[1])}"),
+        (rf"(分機[ ：:]*)({_LIST})", lambda m: m[1] + _extensions(m[2])),
+        (rf"{_GAP}(?:[#＃]|[,，]?{_GAP}(?i:ext)\.?){_GAP}({_LIST})", lambda m: f"分機{_extensions(m[1])}"),
         # 前面剛念完電話的「轉100、101」是分機。
-        (rf"(?<=[零一二三四五六七八九])({_GAP}轉{_GAP})({_LIST})", lambda m: m[1] + _each(_digits, m[2])),
+        (rf"(?<=[零一二三四五六七八九]){_GAP}轉{_GAP}({_LIST})", lambda m: f"，轉{_extensions(m[1])}"),
+        (r"(?<=[零一二三四五六七八九])\s?(?=分機)", lambda m: "，"),
         (rf"({_CALL})(\d{{3,4}})(?![0-9,.:/-])(?!{_MEASURE}|折)", lambda m: m[1] + _digits(m[2])),
         (rf"{_START}({_HOTLINES})(?![0-9A-Za-z,.:/-])(?!{_MEASURE})", _hotline),
         # 編號。
@@ -380,6 +390,11 @@ _RULES: tuple[tuple[re.Pattern[str], Callable[[_Match], str]], ...] = tuple(
         (rf"{_START}({_NUMBER}){_GAP}[%％]", lambda m: f"百分之{_quantity(m[1])}"),
         # 「腰椎5-1」不是範圍，兩邊都留著，不要只改一半。
         (rf"{_START}(?<![0-9][-–])({_NUMBER}){_END}", lambda m: _amount(m[1], m)),
+        # 括號裡的星期不會被念出來，日期都轉完才處理：十二月三十日，拜三，下晡兩點。
+        (r"(?<=[一二三四五六七八九十]日)\s?[(（](?:星期|禮拜|週|拜)?([一二三四五六日])[)）](?:$|(?=[，。、；！？\n]))",
+         lambda m: f"，拜{m[1]}"),
+        (r"(?<=[一二三四五六七八九十]日)\s?[(（](?:星期|禮拜|週|拜)?([一二三四五六日])[)）]\s?",
+         lambda m: f"，拜{m[1]}，"),
     )
 )
 
