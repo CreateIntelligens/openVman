@@ -6,9 +6,13 @@ import re
 
 from app.config import TTSRouterConfig, get_tts_config
 from app.tts_pronunciation import apply_spoken_overrides, split_spoken_overrides
-from app.tts_spoken_numbers import speak_comparisons
+from app.tts_spoken_numbers import speak_comparisons, speak_edge_numbers
 from app.tts_text import is_chinese, to_simplified_chinese, verbalize
 from app.tts_text_cleaner import clean_for_tts
+
+
+def _speak_for_edge(text: str) -> str:
+    return speak_edge_numbers(speak_comparisons(text))
 
 
 def _touched_by_rules(source: str) -> bool:
@@ -39,8 +43,9 @@ def spoken_text(
     if not mandarin:
         return apply_spoken_overrides(cleaned, spoken_entries)
     if provider and provider not in names:
+        rewrite = _speak_for_edge if provider == "edge-tts" else speak_comparisons
         return "".join(
-            part if is_override else speak_comparisons(part)
+            part if is_override else rewrite(part)
             for is_override, part in split_spoken_overrides(cleaned, spoken_entries)
         )
     if not spoken_entries:

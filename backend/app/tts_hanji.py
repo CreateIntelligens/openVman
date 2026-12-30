@@ -7,7 +7,7 @@ import asyncio
 import httpx
 
 from app.config import TTSRouterConfig
-from app.tts_spoken_numbers import speak_taiwanese_numbers
+from app.tts_spoken_numbers import speak_taiwanese_numbers, write_out_dates
 
 #: 詞表查詢實測中位數 25 ms、最慢 44 ms；查不到就讓這一站失敗換下一家，
 #: 不能讓一個查表把整句 TTS 卡住數秒。
@@ -54,7 +54,7 @@ class HanjiConverter:
         with httpx.Client(timeout=self.timeout) as client:
             response = client.get(
                 self.url,
-                params={"text": text, "version": version, "log_unknown": "false"},
+                params={"text": write_out_dates(text), "version": version, "log_unknown": "false"},
             )
         return speak_taiwanese_numbers(self._result(response, version))
 
@@ -65,7 +65,7 @@ class HanjiConverter:
             async with asyncio.timeout(self.timeout), httpx.AsyncClient(timeout=self.timeout) as client:
                 response = await client.get(
                     self.url,
-                    params={"text": text, "version": version, "log_unknown": "false"},
+                    params={"text": write_out_dates(text), "version": version, "log_unknown": "false"},
                 )
         except TimeoutError as exc:
             # 呼叫端只認 httpx.HTTPError／RuntimeError，換成 httpx 的逾時。
