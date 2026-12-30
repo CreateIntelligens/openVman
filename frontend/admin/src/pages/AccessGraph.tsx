@@ -52,6 +52,7 @@ import type { PickerGroup } from "../components/accessGraph/FocusPicker";
 import type { SymbolKey } from "../components/accessGraph/graphSymbols";
 import StatusAlert from "../components/StatusAlert";
 import { useNavigation } from "../context/NavigationContext";
+import { isImeComposing } from "../utils/imeComposing";
 
 interface GraphData {
   accounts: Account[];
@@ -414,6 +415,7 @@ export default function AccessGraph() {
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => {
+          if (isImeComposing(event)) return;
           if (event.key === "Enter" && results[0]) {
             event.preventDefault();
             pickResult(results[0]);
