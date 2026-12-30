@@ -7,7 +7,7 @@ from app.routes.tts import TTS_MAX_INPUT_CHARS, SpeechRequest, TtsStreamRequest
 from app.tts_text_cleaner import clean_for_tts
 
 
-@pytest.mark.parametrize("evil", ["[\\" * 25_000, "![" * 25_000, "<" * 50_000])
+@pytest.mark.parametrize("evil", ["[\\" * 25_000, "![" * 25_000, "<" * 50_000, "答" + "\n" * 50_000 + "1"])
 def test_markdown_cleanup_stays_linear_on_hostile_input(evil):
     # 舊的連結正規式在 5 萬個 "[\" 上要跑 8 秒，整段同步執行會卡住 event loop。
     started = time.perf_counter()
@@ -50,3 +50,12 @@ def test_tts_failure_hides_upstream_details():
     assert response.status_code == 502
     assert body["error"] == "tts_unavailable"
     assert "SECRET" not in response.body.decode() and "10.0.0.5" not in response.body.decode()
+
+
+@pytest.mark.parametrize(("text", "cleaned"), [
+    ("血糖<70或>250請聯絡醫師", "血糖<70或>250請聯絡醫師"),
+    (">180請回診", ">180請回診"),
+    ("> 引言<br>第二行</p>", "引言第二行"),
+])
+def test_comparisons_are_not_markup(text, cleaned):
+    assert clean_for_tts(text) == cleaned

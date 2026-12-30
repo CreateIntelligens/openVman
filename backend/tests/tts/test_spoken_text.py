@@ -29,3 +29,13 @@ def test_taiwanese_keeps_digits_for_the_word_table(provider):
 
 def test_english_is_left_alone():
     assert spoken_text("Open 08:30 to 12:00", "indextts", taiwanese=False) == "Open 08:30 to 12:00"
+
+
+@pytest.mark.parametrize(("text", "entry", "spoken"), [
+    ("每次.125mg", ("mg", "毫克"), "每次零点一二五毫克"),
+    ("按比例1:10配製", ("比例", "比率"), "按比率一比十配制"),
+    ("回診1/2", ("回診", "回來看診"), "回來看診一月二日"),
+    ("型號 ACM 65-160 系列", ("ACM", "欸西艾姆"), "型号 欸西艾姆 65-160 系列"),
+])
+def test_replaced_words_still_give_context_to_the_digits(text, entry, spoken):
+    assert spoken_text(text, "indextts", taiwanese=False, spoken_entries=(entry,)) == spoken

@@ -16,7 +16,7 @@ _T2S_CONVERTER = OpenCC("t2s") if OpenCC else None
 _CJK = re.compile(r"[\u3400-\u9fff]")
 
 
-def _to_simplified_chinese(text: str) -> str:
+def to_simplified_chinese(text: str) -> str:
     if _T2S_CONVERTER:
         try:
             return _T2S_CONVERTER.convert(text)
@@ -33,7 +33,7 @@ def is_chinese(text: str) -> bool:
 def verbalize(text: str, *, simplified: bool = True) -> str:
     """Spell out the digits in cleaned Chinese ``text``."""
     spoken = speak_mandarin_numbers(text)
-    return _to_simplified_chinese(spoken) if simplified else spoken
+    return to_simplified_chinese(spoken) if simplified else spoken
 
 
 def prepare_tts_text(text: str, *, simplified: bool = True) -> str:

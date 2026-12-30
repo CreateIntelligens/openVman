@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
+
 from app.config import TTSRouterConfig, get_tts_config
 from app.tts_pronunciation import apply_spoken_overrides, split_spoken_overrides
-from app.tts_text import is_chinese, verbalize
+from app.tts_text import is_chinese, to_simplified_chinese, verbalize
 from app.tts_text_cleaner import clean_for_tts
 
 
@@ -31,7 +33,17 @@ def spoken_text(
         return apply_spoken_overrides(cleaned, spoken_entries) if spoken_entries else cleaned
     if not spoken_entries:
         return verbalize(cleaned)
-    return "".join(
-        part if is_override else verbalize(part)
-        for is_override, part in split_spoken_overrides(cleaned, spoken_entries)
-    ).strip()
+    # 來源帶數字的詞（型號）先拿掉再改寫數字；其餘的詞留在原句裡，改寫時才看得到前後文
+    # （「.125mg」的 mg、「比例1:10」的比例），改寫完再換成讀法。
+    numbered = tuple(entry for entry in spoken_entries if re.search(r"\d", entry[0]))
+    others = tuple(entry for entry in spoken_entries if entry not in numbered)
+    spoken = []
+    for is_override, part in split_spoken_overrides(cleaned, numbered):
+        if is_override:
+            spoken.append(part)
+            continue
+        spoken += [
+            word if replaced else to_simplified_chinese(word)
+            for replaced, word in split_spoken_overrides(verbalize(part, simplified=False), others)
+        ]
+    return "".join(spoken).strip()

@@ -17,7 +17,7 @@ import pytest
 from fastapi import HTTPException, WebSocket
 from fastapi.testclient import TestClient
 
-from app import speech_slots, tts_text
+from app import speech_slots
 from app.auth.dependencies import authenticate_websocket
 from app.auth.models import AccountRole, ResourceType
 from app.auth.runtime import get_auth_runtime
