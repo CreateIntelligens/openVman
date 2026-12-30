@@ -433,7 +433,7 @@ def test_speech_cache_key_changes_with_the_gemini_route(monkeypatch):
     async def plan(*_args, **_kwargs):
         return SimpleNamespace(provider="gemini-tts", voice="Kore", partners=())
 
-    async def spoken(text, *_args, **_kwargs):
+    def spoken(text, *_args, **_kwargs):
         return text
 
     class Service:
@@ -495,7 +495,7 @@ def test_speech_cache_key_follows_the_project_gemini_key_version(monkeypatch):
     async def plan(*_args, **_kwargs):
         return SimpleNamespace(provider="gemini-tts", voice="Kore", partners=())
 
-    async def spoken(text, *_args, **_kwargs):
+    def spoken(text, *_args, **_kwargs):
         return text
 
     class Service:

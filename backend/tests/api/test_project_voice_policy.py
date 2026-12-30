@@ -569,10 +569,7 @@ def tts_client(env, monkeypatch):
     service = _FakeService()
     monkeypatch.setattr(tts, "_get_service", lambda: service)
 
-    async def plain(text, **_kwargs):
-        return text
-
-    monkeypatch.setattr(tts_spoken_text, "prepare_tts_text_async", plain)
+    monkeypatch.setattr(tts_spoken_text, "verbalize", lambda text, **_kwargs: text)
     monkeypatch.setattr(tts, "record_usage_event", lambda **kw: None)
     monkeypatch.setenv("TTS_INDEXTTS_URL", "")
     app = FastAPI()

@@ -52,7 +52,6 @@ def _make_test_config(*, max_upload_bytes: int = 1024, **overrides):
         "tts_cosyvoice_url": "",
         "tts_cosyvoice_api_key": "",
         "tts_cosyvoice_default_voice": "",
-        "normalize_api_url": "",
         "edge_tts_enabled": True,
         "edge_tts_voice": "zh-TW-HsiaoChenNeural",
         "is_dev": False,
@@ -100,12 +99,6 @@ def _load_main(monkeypatch, *, max_upload_bytes: int = 1024, **cfg_overrides):
         module, module.tts_routes, module.asr_routes, module.document_routes,
     ):
         monkeypatch.setattr(target, "get_tts_config", _cfg)
-
-    # tts_text 綁定了自己的 get_tts_config，且會回退讀 NORMALIZE_API_URL。
-    # 兩條路都要擋，否則正規化會另開一個 httpx client 干擾測試斷言。
-    import app.tts_text
-    monkeypatch.setattr(app.tts_text, "get_tts_config", _cfg)
-    monkeypatch.delenv("NORMALIZE_API_URL", raising=False)
 
     return module, fake_anydoc_mod
 
@@ -2474,10 +2467,6 @@ def test_tts_stream_switches_to_voxcpm_before_voice_authorization(monkeypatch):
     monkeypatch.setattr(module.tts_routes, "_get_service", lambda: types.SimpleNamespace(
         voxcpm_adapter=FakeVox(), cosyvoice_adapter=types.SimpleNamespace(enabled=False),
     ))
-    async def _clean(text, *, simplified=True):
-        opened["simplified"] = simplified
-        return text
-    monkeypatch.setattr("app.tts_spoken_text.prepare_tts_text_async", _clean)
     monkeypatch.setattr(module.tts_routes, "record_usage_event", lambda **kw: None)
     monkeypatch.setattr(module.tts_routes, "usage_scope_for", lambda *a, **kw: {})
 

@@ -18,34 +18,12 @@ from app.chat_tts_text import annotate_sse, spoken_form
 
 
 def test_spoken_form_verbalizes_chinese_digits_and_keeps_traditional():
-    # markdown 與 emoji 拿掉、電話逐字念；短數字（09:00）留給引擎自己念。
+    # markdown 與 emoji 拿掉、電話逐字念。
     assert spoken_form("**門診**時間 09:00 至 12:00，電話 0800-123-456 😀") == (
-        "門診時間 09:00 至 12:00，電話 零八零零一二三四五六"
+        "門診時間 九點到十二點，電話 零八零零，一二三，四五六"
     )
     # 英文句不套中文數字讀法。
     assert spoken_form("Call **0800-123-456** now") == "Call 0800-123-456 now"
-
-
-def test_spoken_form_never_calls_normalize_api(monkeypatch):
-    # 正式環境有設 NORMALIZE_API_URL；逐句改寫若退回去打 API，每句同步多等一次遠端
-    # 往返（實測 0.4～0.6 秒）還卡住事件迴圈，所以要在有設定的情況下驗證不會打。
-    from app.config import get_tts_config
-
-    monkeypatch.setenv("NORMALIZE_API_URL", "http://normalize.invalid/normalize")
-    get_tts_config.cache_clear()
-    try:
-        assert get_tts_config().normalize_api_url == "http://normalize.invalid/normalize"
-
-        def _forbidden(self, *args, **kwargs):
-            pytest.fail("spoken_form must not call the normalize API")
-
-        monkeypatch.setattr(httpx.Client, "post", _forbidden)
-        monkeypatch.setattr(httpx.AsyncClient, "post", _forbidden)
-        assert spoken_form("**門診**時間 09:00 至 12:00，電話 0800-123-456") == (
-            "門診時間 09:00 至 12:00，電話 零八零零一二三四五六"
-        )
-    finally:
-        get_tts_config.cache_clear()
 
 
 def _proxy_app() -> FastAPI:
@@ -82,7 +60,7 @@ def test_chat_reply_gains_tts_text():
     assert response.status_code == 200
     body = response.json()
     assert body["reply"] == "請撥 **0800-123-456** 洽詢。"
-    assert body["tts_text"] == "請撥 零八零零一二三四五六 洽詢。"
+    assert body["tts_text"] == "請撥 零八零零，一二三，四五六 洽詢。"
     assert int(response.headers["content-length"]) == len(response.content)
 
 
@@ -118,9 +96,9 @@ def test_sse_sentence_and_done_events_gain_tts_text():
         event = [l for l in lines if l.startswith(b"event:")][0][6:].strip().decode()
         data = json.loads(b"".join(l[5:].strip() for l in lines if l.startswith(b"data:")))
         parsed.append((event, data))
-    assert parsed[0] == ("sentence", {"index": 0, "text": "第1句。", "tts_text": "第1句。"})
-    assert parsed[1] == ("sentence", {"index": 1, "text": "**第2句**", "tts_text": "第2句"})
+    assert parsed[0] == ("sentence", {"index": 0, "text": "第1句。", "tts_text": "第一句。"})
+    assert parsed[1] == ("sentence", {"index": 1, "text": "**第2句**", "tts_text": "第二句"})
     assert parsed[2][0] == "done"
-    assert parsed[2][1]["tts_text"] == "第1句。第2句"
+    assert parsed[2][1]["tts_text"] == "第一句。第二句"
     assert parsed[2][1]["no_answer"] is False
     assert parsed[3] == ("server_error", {"message": "x"})

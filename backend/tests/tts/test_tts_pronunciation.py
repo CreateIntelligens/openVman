@@ -119,7 +119,7 @@ async def test_audio_cache_uses_same_pronunciation_version_as_synthesis(monkeypa
     monkeypatch.setattr(tts, "cache_get", cache_get)
     monkeypatch.setattr(tts, "cache_put", cache_put)
     monkeypatch.setattr(tts, "plan_tts_voice", voice)
-    monkeypatch.setattr(tts, "spoken_text", AsyncMock(return_value="哺乳室"))
+    monkeypatch.setattr(tts, "spoken_text", lambda *_a, **_k: "哺乳室")
     monkeypatch.setattr(tts, "project_pronunciation_async", load)
     monkeypatch.setattr(tts, "_get_service", lambda: SimpleNamespace(synthesize=synthesize))
     monkeypatch.setattr(tts.voice_policy, "request_policy", lambda *_a: ("p", None))

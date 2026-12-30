@@ -85,38 +85,15 @@ def test_apply_spoken_overrides_evak_and_boundaries(text, expected):
     assert pronunciation.apply_spoken_overrides(text, _EVAK_ENTRIES) == expected
 
 
-@pytest.mark.asyncio
-async def test_spoken_text_gemini_vs_indextts_preserves_overrides(monkeypatch):
-    cfg = TTSRouterConfig(_env_file=None, tts_normalize_providers="indextts,indextts-nurse")
-    monkeypatch.setattr(tts_spoken_text, "get_tts_config", lambda: cfg)
-
-    calls: list[str] = []
-
-    async def fake_prepare(segment, *, simplified=True, **_kwargs):
-        calls.append(segment)
-        # 與真正的正規化一致：簡體時連帶轉簡體字。
-        return segment.replace("15", "十五").replace("揚", "扬") if simplified else segment
-
-    monkeypatch.setattr(tts_spoken_text, "prepare_tts_text_async", fake_prepare)
-
-    gem = await tts.spoken_text(
-        "**EVAK** 的 EUSR 揚程 15 公尺。",
-        "gemini-tts",
-        taiwanese=False,
-        spoken_entries=_EVAK_ENTRIES,
-    )
-    assert gem == "Evak 的 E U S R 揚程 15 公尺。"
-    assert calls == []
-
-    idx = await tts.spoken_text(
+def test_spoken_text_gemini_vs_indextts_preserves_overrides():
+    assert tts.spoken_text(
+        "**EVAK** 的 EUSR 揚程 15 公尺。", "gemini-tts", taiwanese=False, spoken_entries=_EVAK_ENTRIES,
+    ) == "Evak 的 E U S R 揚程 15 公尺。"
+    # 讀法表命中的詞原樣保留，其餘的數字才改寫、轉簡體。
+    assert tts.spoken_text(
         "**EVAK** 的 EUSR 與 EUBM 2~7.5HP 揚程 15 公尺。",
-        "indextts",
-        taiwanese=False,
-        spoken_entries=_EVAK_ENTRIES,
-    )
-    # 沒有數字的片段走本地正規則（轉簡體）；有數字的片段交給（假的）外部正規化。
-    assert idx == "Evak 的 E U S R 与 E U B M two dash seven point five H P 扬程 十五 公尺。"
-    assert calls == ["揚程 15 公尺。"]
+        "indextts", taiwanese=False, spoken_entries=_EVAK_ENTRIES,
+    ) == "Evak 的 E U S R 与 E U B M two dash seven point five H P 扬程 十五 公尺。"
 
 
 @pytest.fixture
