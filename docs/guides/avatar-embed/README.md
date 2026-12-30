@@ -117,7 +117,7 @@ const avatar = await OpenVmanAvatar.init({
 - 嵌入頁面必須是 https（或 localhost）才有 Cache Storage；隱私模式、使用者清除網站資料、瀏覽器空間不足時存檔會不見，就回到第一次下載。這些情況與快取出錯都只會改走網路，不會讓 `init()` 失敗。
 - 存檔的播放程式與人物影片以 `blob:` 網址載入。頁面的 CSP 不允許 `blob:` 腳本（`script-src`）或媒體（`media-src`）時，那一項改從原網址載入，此時 openVman 連不上就載不到。播放程式本身仍需要 `'unsafe-eval'` 與 `'wasm-unsafe-eval'`（跟以前一樣）。
 - SDK 本體（`openvman-avatar-sdk.js`）的標頭是 `no-cache`：每次開頁先確認有沒有新版，沒變只回 304、不重新下載，換版後第一次開頁就是新版。2026-12-30 以前的設定會先用舊版最多 30 天，瀏覽器裡已存的舊版要再開一次頁面才會換掉。因此 openVman 連不上時，SDK 本體載不到，嵌入頁面不會顯示人物。
-- 原版播放程式兩支仍是 `max-age=86400` 加上 `stale-while-revalidate=2592000`。
+- 原版播放程式兩支的標頭同樣是 `no-cache`。SDK 自己存在 Cache Storage 的那組照上面的規則：更新後這次先用存檔，兩支一起換好，下次開頁生效。
 - 第一次開頁面要等人物影片整檔下載完才出畫面（以前邊下載邊播），影片 1～13 MB。
 
 ## 對話模式
