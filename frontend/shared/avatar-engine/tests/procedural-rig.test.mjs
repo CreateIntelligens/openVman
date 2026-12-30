@@ -387,30 +387,48 @@ test('a smiling frame never folds the skin over its own opening', async () => {
   }
 });
 
-test('a wider vowel pulls the upper lip thinner without swelling the lower lip', async () => {
-  const smiling = (lift) => {
-    const ring = (a, b) => Array.from({ length: 20 }, (_, i) => {
-      const angle = i * Math.PI / 10, x = -Math.cos(angle) * a;
-      return [90 + x, 85 - Math.sin(angle) * b - lift * (x / 36) ** 2];
-    }).flat();
-    return { region: [100, 200, 280, 380], outer: ring(36, 8), inner: ring(31, 0.7) };
-  };
+const smiling = (lift) => {
+  const ring = (a, b) => Array.from({ length: 20 }, (_, i) => {
+    const angle = i * Math.PI / 10, x = -Math.cos(angle) * a;
+    return [90 + x, 85 - Math.sin(angle) * b - lift * (x / 36) ** 2];
+  }).flat();
+  return { region: [100, 200, 280, 380], outer: ring(36, 8), inner: ring(31, 0.7) };
+};
+/** [upper, lower] at the middle of the mouth, against the lips at rest. */
+const lipThickness = (binding, sound, strength = 1) => {
+  const rest = binding.restFrame(0);
+  binding.update(0, sound.map((value, k) => k < 6 ? value * strength : value));
+  return [20, 60].map(i => {
+    const inner = rest.innerLocal[i][1] + binding.innerShift[i * 2 + 1];
+    const outer = rest.outerLocal[i][1] + binding.outerShift[i * 2 + 1];
+    return Math.abs(outer - inner) / rest.thickness[i];
+  });
+};
+
+test('an ordinary vowel thins the lips a little and only a wide mouth thins them fully', async () => {
   for (const frame of [(await rig()).frames[0], smiling(8)]) {
     const binding = new CharacterBinding({ ...await loadCharacter(), frames: [frame] });
-    const rest = binding.restFrame(0);
-    const measure = strength => {
-      binding.update(0, SOUNDS.a.map((value, k) => k < 6 ? value * strength : value));
-      return [20, 60].map(i => {
-        const inner = rest.innerLocal[i][1] + binding.innerShift[i * 2 + 1];
-        const outer = rest.outerLocal[i][1] + binding.outerShift[i * 2 + 1];
-        return Math.abs(outer - inner) / rest.thickness[i];
-      });
-    };
-    const closed = measure(0), half = measure(0.5), wide = measure(1);
+    const [closed, half, plain, wide] = [0, 0.5, 1, 2].map(strength => lipThickness(binding, SOUNDS.a, strength));
     for (const ratio of closed) assert.ok(Math.abs(ratio - 1) < 0.03, `closed ${ratio}`);
-    assert.ok(half[0] < closed[0] - 0.1 && wide[0] < half[0] - 0.05, `upper ${half} to ${wide}`);
-    assert.ok(wide[0] >= 0.59 && wide[0] <= 0.71, `upper ${wide[0]}`);
-    assert.ok(wide[1] >= 0.73 && wide[1] <= half[1] && half[1] <= closed[1], `lower ${half} to ${wide}`);
+    // The average "a" of our videos: the upper lip about an eighth thinner, not a third.
+    assert.ok(plain[0] <= 0.93 && plain[0] >= 0.8 && half[0] > plain[0] && half[0] < closed[0], `upper ${half} to ${plain}`);
+    assert.ok(plain[1] >= 0.85 && plain[1] <= half[1] && half[1] <= closed[1], `lower ${half} to ${plain}`);
+    // The widest: a phone user saw a lower lip that stayed as thick as it was shut.
+    assert.ok(wide[0] >= 0.55 && wide[0] <= 0.71, `upper ${wide[0]}`);
+    assert.ok(wide[1] >= 0.65 && wide[1] <= 0.78, `lower ${wide[1]}`);
+  }
+});
+
+test('rounding gathers both lips thicker, and never past a quarter', async () => {
+  for (const frame of [(await rig()).frames[0], smiling(8)]) {
+    const binding = new CharacterBinding({ ...await loadCharacter(), frames: [frame] });
+    const shut = lipThickness(binding, SOUNDS.a, 0);
+    for (const name of ['u', 'y']) for (const strength of [1, 1.6]) {
+      const ratio = lipThickness(binding, SOUNDS[name], strength);
+      for (const lip of [0, 1]) assert.ok(ratio[lip] > shut[lip] + 0.07 && ratio[lip] <= 1.251, `${name} x${strength}: ${ratio}`);
+    }
+    const spread = lipThickness(binding, SOUNDS.i);
+    assert.ok(spread[0] < shut[0] && spread[1] <= shut[1] + 0.02, `i is not rounded: ${spread}`);
   }
 });
 
