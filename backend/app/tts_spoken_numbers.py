@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 3
+RULES_VERSION = 4
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -682,7 +682,33 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
     ))
 
 
-_TAIWANESE_RULES = _rules(_TAIWANESE)
+# ── 台語的「低於」 ─────────────────────────────────────────────────────
+# 「低於七十」常被聽成「多於七十」，意思相反（2026-12-30 Breeze 聽寫 30 段只對 7 段）。
+# 說現況改「無到七十」（30/30）；說目標改「愛比七十較低」（39/42），「愛無到」會被當成拿不到。
+# 都不包含那個數字，跟原文一樣；「以下」雖然更清楚但包含，不用。
+_SPOKEN_NUMBER = r"(?:負|百分之)?[零一二兩三四五六七八九十百千萬億點]+(?:，[零一二兩三四五六七八九十百]+)?"
+_SPOKEN_UNIT = (
+    rf"(?:{_GAP}(?:mg/dL|{_UNITS}|度|箍|歲|公[斤克分尺里升]|毫[克升米]|克|單位|分鐘|點鐘|個月|禮拜|[下次擺分工日年粒]))?"
+    r"(?:/(?:日|工|擺|次|分鐘|點鐘))?"
+)
+_BELOW = re.compile(rf"(?:低於|小於)(?!等於|或){_GAP}(?P<amount>{_SPOKEN_NUMBER}(?P<unit>{_SPOKEN_UNIT}))")
+_TARGET = re.compile(r"愛|應|需|須|必|目標|控制|維持|保持|不可|不得|毋通|莫|袂使|建議|標準")
+_AFTER_LOWER = re.compile(r"$|[\s，。、；：:;,！？!?）)」]|較|的|就|才|會|請|是|為|即")
+
+
+def _below(match: _Match) -> str:
+    # 目標常只講一次：「收縮壓應低於140，舒張壓低於90」兩個都是目標，所以看整句。
+    # 拿不準時用「較低」：說現況也通，「無到」用在目標上卻會被誤解。後面接「就愛、愛」的一定是說現況。
+    before = re.split(r"[。；;！？!?\n]", match.string[max(0, match.start() - 60):match.start()])[-1]
+    if not _TARGET.search(before) or re.match(r"就?愛|就?請|時", match.string[match.end():match.end() + 2]):
+        return f"無到{match['amount']}"
+    # 「較低」要接在整個數量後面；認不出單位在哪裡結束就照原樣。
+    if not _AFTER_LOWER.match(match.string, match.end()):
+        return match[0]
+    return f"比{match['amount']}較低"
+
+
+_TAIWANESE_RULES = (*_rules(_TAIWANESE), (_BELOW, _below))
 _MANDARIN_RULES = _rules(_MANDARIN)
 
 
