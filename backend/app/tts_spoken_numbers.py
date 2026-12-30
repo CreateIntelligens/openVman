@@ -878,13 +878,14 @@ def _tidy_slashes(text: str, words: _Words) -> str:
     return text
 
 
-# 只從數字的第一位開始找：不加這個限制，一長串數字會從每一位重掃一次。
-_SLASHED = re.compile(r"(?<!\d)\d+(?:[ \u3000]?[/／][ \u3000]?\d+)+")
+_DIGITS_AND_SLASHES = re.compile(r"[\d/／ \u3000]+")
 
 
 def _tidy_slash_dates(text: str, words: _Words) -> str:
     """只整理有斜線的數字，「型號１２３」照原樣送去查詞表。"""
-    return _SLASHED.sub(lambda m: _tidy_slashes(m[0], words), text)
+    return _DIGITS_AND_SLASHES.sub(
+        lambda run: _tidy_slashes(run[0], words) if re.search("[/／]", run[0]) else run[0], text,
+    )
 
 
 def speak_edge_numbers(text: str) -> str:
