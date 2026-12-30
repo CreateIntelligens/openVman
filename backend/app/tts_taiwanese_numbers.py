@@ -24,13 +24,6 @@ _Match = re.Match[str]
 
 # ── 共用的片段 ─────────────────────────────────────────────────────────
 
-# 網址與信箱整段不動；發音標記 {字|讀音} 由 VoxCPM 自己處理。
-_KEEP = re.compile(
-    r"(?:https?://|www\.)[^\s)\u0080-\uffff]+"
-    r"|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
-    r"|[{｛][^{}｛｝]*[}｝]"
-    r"|(?<![\d-])7-(?:11|ELEVEN)(?![\d-]|[ ]?[點天日歲人次個元%])"
-)
 # 只收同一行的空白：清單的下一行也常是數字，跨行接起來就變成一個範圍。
 _GAP = r"[ \t\u00a0\u3000]?"
 _DASH = rf"{_GAP}[-‐‑–—−~～〜]{_GAP}"
@@ -47,6 +40,14 @@ _END = rf"(?![0-9])(?![.,:/][0-9])(?![-–][0-9A-Za-z])(?!(?!{_GAP}{_UNITS})[A-Z
 _MEASURE = (
     rf"{_GAP}(?:[%％°℃公元箍塊萬千百億單人位名次遍擺個項種件張天日工年月週歲分秒點度毫克升顆粒錠片包床間號樓倍頁多幾]"
     rf"|下(?![午晡中])|{_UNITS})"
+)
+
+# 網址與信箱整段不動；發音標記 {字|讀音} 由 VoxCPM 自己處理。
+_KEEP = re.compile(
+    r"(?:https?://|www\.)[^\s/)\u0080-\uffff]+(?:/[^\s)，。、；：！？「」『』（）【】《》]*)?"
+    r"|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+    r"|[{｛][^{}｛｝]*[}｝]"
+    rf"|(?<![\d-])7-(?:11|ELEVEN)(?![\d-]|{_MEASURE})"
 )
 
 
@@ -119,7 +120,7 @@ _TIDY_DIGITS = (
 )
 
 
-_AM_PM = re.compile(r"(?<![0-9:])(\d{1,2})([:：][0-5]\d)\s?([AaPp])\.?[Mm]\b\.?")
+_AM_PM = re.compile(r"(?<![0-9:])(\d{1,2})([:：][0-5]\d)\s?([AaPp])\.?[Mm](?![A-Za-z0-9])\.?")
 
 
 def _to_24_hours(match: _Match) -> str:
@@ -257,7 +258,10 @@ _PHONE = (
     r"|0[2-8]\d{7,8}"
     r")(?![0-9A-Za-z])"
 )
-_FOREIGN_PHONE = rf"[+＋](\d{{1,3}}(?:{_SEP}?[(（]?\d{{1,4}}[)）]?){{2,5}})(?![0-9A-Za-z])"
+# 沒有分隔的正號數字（+100度）是數量；只有台灣國碼連寫時才認得。
+_FOREIGN_PHONE = (
+    rf"[+＋](\d{{1,3}}(?:{_SEP}[(（]?\d{{1,4}}[)）]?){{2,5}}|886\d{{8,9}})(?![0-9A-Za-z])"
+)
 _CALL = r"(?:電話|手機|專線|熱線|傳真|撥拍|撥打|撥|拍|打)[ ：:是為]*"
 _LIST = rf"\d{{1,6}}(?:{_GAP}(?:[、，,]|或是|抑是|或|和|佮|至|到|-){_GAP}\d{{1,6}})*(?![0-9])"
 _CITY = (
@@ -353,12 +357,13 @@ def _range(match: _Match) -> str:
     return f"{percent}{_amount(low, match)}到{percent}{_amount(high, match)}"
 
 
+_SCALE = {"": 1, "百": 100, "千": 1000, "萬": 10**4, "億": 10**8}
+
+
 def _money(match: _Match) -> str:
-    amounts = [
-        f"{_quantity(number)}{unit}"
-        for number, unit in re.findall(rf"({_NUMBER}){_GAP}([萬千百億]?)", match[0])
-    ]
-    values = [float(re.sub(r"[^\d.]", "", number)) for number in re.findall(_NUMBER, match[0])]
+    found = re.findall(rf"({_NUMBER}){_GAP}([萬千百億]?)", match[0])
+    amounts = [f"{_quantity(number)}{unit}" for number, unit in found]
+    values = [float(number.replace(",", "")) * _SCALE[unit] for number, unit in found]
     # 「$500-$100」是減，不是範圍；兩個金額各自念對就好。
     joined = "到" if values == sorted(values) else "箍-"
     return re.sub("二點(?=.+萬)", "兩點", joined.join(amounts)) + "箍"
@@ -393,7 +398,7 @@ _RULES: tuple[tuple[re.Pattern[str], Callable[[_Match], str]], ...] = tuple(
         (r"((?:編號|病歷號碼?|序號|單號|代碼|帳號|統編|(?<!電話)(?<!手機)號碼)[ ：:是為]*)[#＃]?(\d+(?:-\d+)*)(?![0-9A-Za-z])",
          lambda m: m[1] + _groups(m[2])),
         # 電話、分機、專線。
-        (_FOREIGN_PHONE, lambda m: f"加{_groups(m[1])}"),
+        (_FOREIGN_PHONE, lambda m: f"加{_groups(re.sub('^886(?=[0-9])', '886 ', m[1]))}"),
         (_PHONE, _phone),
         (rf"({_CALL})(\d{{3,4}}){_SEP}(\d{{4}})(?![0-9-])", lambda m: f"{m[1]}{_digits(m[2])}，{_digits(m[3])}"),
         (rf"(分機[ ：:]*)({_LIST})", lambda m: m[1] + _extensions(m[2])),
