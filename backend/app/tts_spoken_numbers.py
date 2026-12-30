@@ -134,14 +134,16 @@ _TIDY = (
     # 只認全形數字之間的：半形的「血糖100，120是飯後」是兩個數。
     (re.compile(r"(?<=[０-９])，(?=[０-９]{3}(?![０-９]))"), ","),
 )
-_FULL_DATE_SLASHES = (re.compile(r"(?<!\d)(\d{4}|1\d\d|(?<=民國)\d\d)[ \u3000]?[/／][ \u3000]?(\d{1,2})[ \u3000]?[/／][ \u3000]?(?=\d)"), r"\1/\2/")
+_SLASHES = (
+    (re.compile(r"(?<!\d)(\d{4}|1\d\d|(?<=民國)\d\d)[ \u3000]?[/／][ \u3000]?(\d{1,2})[ \u3000]?[/／][ \u3000]?(?=\d)"), r"\1/\2/"),
+    (re.compile(r"(?<=\d)[ \u3000]?/[ \u3000]?(?=\d)"), "/"),
+    # 「1/2／1/5」的全形斜線是隔開兩個日期。
+    (re.compile(r"(?<![\d/])(\d+)[ \u3000]?／[ \u3000]?(\d+)(?!\d)"), r"\1/\2"),
+)
 _TIDY_DIGITS = (
     (re.compile(r"[－‐‑–−─](?=\d)"), "-"),
     (re.compile(r"(?<=[0-9A-Za-z])－(?=[A-Za-z])"), "-"),
-    (re.compile(r"(?<=\d)[ \u3000]?/[ \u3000]?(?=\d)"), "/"),
-    _FULL_DATE_SLASHES,
-    # 「1/2／1/5」的全形斜線是隔開兩個日期。
-    (re.compile(r"(?<![\d/])(\d+)[ \u3000]?／[ \u3000]?(\d+)(?!\d)"), r"\1/\2"),
+    *_SLASHES,
     (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％毫公微克倍度]|{_UNITS}))"), "0."),
     (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
 )
@@ -774,8 +776,9 @@ _EDGE_RULES = (
 
 def speak_edge_numbers(text: str) -> str:
     """Rewrite only what Edge misreads; everything else keeps its digits."""
-    pattern, plain = _FULL_DATE_SLASHES
-    text = pattern.sub(plain, text.translate(_FULLWIDTH))
+    text = text.translate(_FULLWIDTH)
+    for pattern, plain in _SLASHES:
+        text = pattern.sub(plain, text)
     return _speak_outside_kept(text, _MANDARIN, _EDGE_RULES, tidy=False)
 
 
