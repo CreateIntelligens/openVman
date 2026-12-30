@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 4
+RULES_VERSION = 5
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -522,6 +522,13 @@ def _ordinal_pair(match: _Match) -> str:
     return f"第{first}斜線{_cardinal(second)}{match[3] or ''}"
 
 
+def _and_a_half(words: _Words, whole: int, unit: str) -> str:
+    if not whole:
+        return f"半{unit}"
+    amount = "兩" if whole == 2 else _cardinal(whole)
+    return f"{amount}{unit}閣半{unit}" if words is _TAIWANESE else f"{amount}{unit}半"
+
+
 def _mixed_number(words: _Words, match: _Match) -> str:
     """「1 1/2粒」→「一粒閣半粒」（一二分之一、一粒半都聽不清楚）；「1 1/4吋」→「一又四分之一吋」。"""
     whole = "兩" if match[1] == "2" else _cardinal(int(match[1]))
@@ -529,7 +536,7 @@ def _mixed_number(words: _Words, match: _Match) -> str:
     if not 0 < top < bottom:
         return match[0]
     if (top, bottom) == (1, 2) and re.fullmatch(_PILLS, unit):
-        return f"{whole}{unit}閣半{unit}" if words is _TAIWANESE else f"{whole}{unit}半"
+        return _and_a_half(words, int(match[1]), unit)
     return f"{whole}又{_cardinal(bottom)}分之{_cardinal(top)}{unit}"
 
 
@@ -616,9 +623,13 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"((?:時間|時段|門診|看診|營業|{_WEEK}[一二三四五六日天]|(?:{_WEEK}|\d/\d{{1,2}}|日){_GAPS}{_DAYS})[ \u3000：:，,為是]{{0,3}})"
          rf"([01]\d|2[0-3])([0-5]\d)({_UNTIL})([01]\d|2[0-3])([0-5]\d)(?![0-9,.:：/-])(?!{_MEASURE})",
          lambda m: f"{m[1]}{m[2]}:{m[3]}{m[4]}{m[5]}:{m[6]}"),
-        (rf"第{_GAP}(\d{{1,2}}){_GAP}/{_GAP}(\d{{1,2}})(?![0-9/]){_GAP}([劑頁次針期階段]?)", _ordinal_pair),
+        (rf"第{_GAP}(\d{{1,2}}){_GAP}/{_GAP}(\d{{1,2}})(?![0-9/]){_GAP}(階段|[劑頁次針期]?)", _ordinal_pair),
+        # 「1.5顆-2顆」先認出範圍，兩邊再各自念成一顆半、兩顆。
+        (rf"(?<=\d){_GAP}({_PILLS}){_DASH}(?=\d[\d ./]{{0,5}}{_GAP}\1)", lambda m: f"{m[1]}到"),
         (rf"{_START}(\d{{1,2}})(?:[ \u3000]|{_GAP}又{_GAP})(\d)/(\d{{1,2}})(?![0-9/]){_GAP}({_PILLS}|吋|英[寸吋]|小時|點鐘)",
          partial(_mixed_number, words)),
+        # 「1.5顆」跟「1 1/2顆」是同一個量，念法也要一樣。
+        (rf"{_START}(\d{{1,2}})\.50?{_GAP}({_PILLS})", lambda m: _and_a_half(words, int(m[1]), m[2])),
         # 日期要在分數與範圍之前。
         (rf"(?P<lead>{_WEEK}{_GAPS}{_DAYS}{_GAPS}[：:，,]?{_GAP})(?P<start>{_MONTH_DAY})(?!{_MEASURE}|{_GAP}的)", _dates),
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}}){_UNTIL}"
@@ -713,7 +724,24 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
     ))
 
 
-_TAIWANESE_RULES = _rules(_TAIWANESE)
+# 台語日期的「日」會黏到前面的數字：「三十日」VoxCPM 8 段有 5 段被聽成三十一、三十二日，病人會來錯天；
+# 改「號」8 段全對（2026-12-30 Breeze 聽寫）。「三日後、每日、住院三日」是天數，不改。
+_DAY_AFTER = r"(?:，(?:拜[一二三四五六]|禮拜日))?"
+# 「一月五號到九日」「十五日、二十日」：直接接在日期後面的也是日期。
+_LINKED_DATES = re.compile(
+    # 「下個月三日」是日期，「一個月三日」是天數。
+    rf"(?:(?<!個)|(?<=[這下上後頂]個))月{_GAP}{_DAY_NUMBER}[日號]{_DAY_AFTER}"
+    rf"(?:，?{_GAP}(?:或是|抑是|[、到至和佮及或]){_GAP}(?:{_DAY_NUMBER}月)?{_DAY_NUMBER}[日號](?![後內份用]){_DAY_AFTER}){{0,30}}"
+)
+# 沒講月份的，後面接著星期才確定是日期。
+_WEEKDAY_DATE = re.compile(rf"(?<![一二三四五六七八九十]){_DAY_NUMBER}日(?=，(?:拜[一二三四五六]|禮拜日))")
+
+
+def _say_hao(match: _Match) -> str:
+    return re.sub(r"(?<=[一二三四五六七八九十])日", "號", match[0])
+
+
+_TAIWANESE_RULES = (*_rules(_TAIWANESE), (_LINKED_DATES, _say_hao), (_WEEKDAY_DATE, _say_hao))
 _MANDARIN_RULES = _rules(_MANDARIN)
 
 
@@ -728,7 +756,7 @@ def speak_mandarin_numbers(text: str) -> str:
 
 
 def _speak_outside_kept(text: str, words: _Words, rules: tuple[_Rule, ...]) -> str:
-    if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAPS}{_OPEN}|[一二三四五六七八九十][日號]{_GAPS}{_OPEN}", text):
+    if not re.search(rf"\d|[十百千萬億]元|{_WEEK}{_GAPS}{_OPEN}|月{_GAP}[一二三四五六七八九十]|[一二三四五六七八九十][日號]{_GAPS}{_OPEN}", text):
         return text
     out, position = [], 0
     for kept in _KEEP.finditer(text):
