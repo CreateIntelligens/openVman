@@ -65,6 +65,12 @@ _MEASURE = (
 )
 
 _PILLS = "[顆粒錠片包匙杯碗]"
+# 日期後面接的不是數量：「1/5張醫師」的張是姓，「1/1元旦」不是錢。
+_AFTER_DATE = (
+    rf"(?!{_GAP}(?:[張萬包單樓種項][\u4e00-\u9fff]{{0,2}}(?:醫[師生]|主任|院長|教授|護理師|藥師|治療師)"
+    rf"|元[旦宵]|天[候氣]|公共|日[間班]))"
+    rf"{_MEASURE}"
+)
 
 # 網址與信箱整段不動；發音標記 {字|讀音} 由 VoxCPM 自己處理。
 _KEEP = re.compile(
@@ -284,7 +290,7 @@ _DATE_AFTER = (
 )
 # 「1/5王醫師休診」：中間隔著字，同一個子句後面有講到門診異動就是日期；是分數的由 _loose_dates 擋。
 _DATE_LATER = (
-    r"[^，,。；;：:！!？?\n/／]{0,16}?(?:休診|停診|代診|補診|開診|公休|休假|請假|放假|補班"
+    r"[^，,。；;：:！!？?\n/／才再]{0,16}?(?:休診|停診|代診|補診|開診|公休|休假|請假|放假|補班"
     r"|(?:停止|暫停|恢復|照常|改由[^，,。；;：:！!？?\n/／]{1,8}?)(?:看診|門診)|(?:看診|門診)(?:停止|暫停|恢復|照常|取消|異動|時間))"
 )
 _MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
@@ -437,7 +443,7 @@ def _dates(match: _Match) -> str:
 
 # 前面是「約、有、佔、每次」，或後面接的是人數、份量，就是分數：「約1/3醫師休診」「1/3病患停診後」。
 _SHARE_BEFORE = re.compile(
-    r"(?:(?<!預)約|近|逾|達|[占佔]|超過|不到|不足|每[次日天]|[減降縮][為成到至]|[服使]用|[吃食剩]|剩下)[ \u3000]?$"
+    r"(?:(?<!預)約|近|逾|達|完成|[占佔]|超過|不到|不足|每[次日天]|[減降縮][為成到至]|[服使]用|[吃食剩]|剩下)[ \u3000]?$"
 )
 # 「有1/3醫師停診」是比例，「只有1/5王醫師休診」是日期：看後面是不是一群人或單位。
 _SOME_BEFORE = re.compile(r"(?:有|僅|只|至少|最多)[ \u3000]?$")
@@ -445,18 +451,22 @@ _GROUP_AFTER = re.compile(rf"{_GAP}(?:醫[師護]|護理|診所|醫院|門診|�
 _SHARE_AFTER = re.compile(
     rf"{_GAP}(?:的|以[上下]|左右|[病患民個]|人|(?:候診|就診|受試|受訪)者|員工|醫師(?:會|都|皆|已)|劑|藥|[份量成圈湯茶吋英]|小匙|大匙|小時|點鐘|{_PILLS})"
 )
-# 同一個子句講到比例的「1/2-2/3」是分數範圍。
-_SHARE_RANGE = re.compile(r"(?:比例|比率|機率|[占佔]|濃度|劑量|用量|藥量|份量|剩餘|剩下|縮短|減少|增加|減[為至到])[^，,。；;！!？?\n]*$")
+# 緊接在「比例為、佔、剩餘」後面的範圍是分數；「劑量調整期間為」說的是日期。
+_SHARE_RANGE = re.compile(
+    r"(?:比例|比率|機率|[占佔]|濃度|劑量|用量|藥量|份量|剩餘?|剩下|縮短|減少|增加|減)[ \u3000]?(?:約|大約|[為是至到成])?[ \u3000：:]?$"
+)
 
 
 def _loose_dates(match: _Match) -> str:
     """Dates recognized without a date word right next to them; give way to a fraction when in doubt."""
     before = _line_before(match)
     if match.groupdict().get("end"):
-        # 「1/4-1/2」當日期是倒著走的（一月四日到一月二日），一定是分數；跨年的 12/30-1/2 月份不同。
+        # 日期範圍往後走，分數範圍由小到大：「1/5-1/9」當分數是倒的，「1/4-1/2」當日期是倒的。
+        # 兩種都說得通的（1/2-2/3）才看前面的字；月份變小是跨年（12/30-1/2）。
         (month, day), (last_month, last_day) = (map(int, match[name].split("/")) for name in ("start", "end"))
-        fractions = month < day <= 10 and last_month < last_day <= 10
-        if (month == last_month and day >= last_day) or (fractions and _SHARE_RANGE.search(before)):
+        proper = 0 < month < day <= 10 and 0 < last_month < last_day <= 10
+        rising = proper and month * last_day < last_month * day
+        if rising and ((month == last_month and day >= last_day) or _SHARE_RANGE.search(before)):
             return match[0]
     elif (
         _SHARE_BEFORE.search(before) or _SHARE_AFTER.match(match.string, match.end())
@@ -718,23 +728,23 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         # 「1.5顆」跟「1 1/2顆」是同一個量，念法也要一樣。
         (rf"{_START}(\d{{1,2}})\.50?{_GAP}({_PILLS})", lambda m: _and_a_half(words, int(m[1]), m[2])),
         # 日期要在分數與範圍之前。
-        (rf"(?P<lead>{_WEEK}{_GAPS}{_DAYS}{_GAPS}[：:，,]?{_GAP})(?P<start>{_MONTH_DAY})(?!{_MEASURE}|{_GAP}的)", _dates),
+        (rf"(?P<lead>{_WEEK}{_GAPS}{_DAYS}{_GAPS}[：:，,]?{_GAP})(?P<start>{_MONTH_DAY})(?!{_AFTER_DATE}|{_GAP}的)", _dates),
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}}){_UNTIL}"
          rf"(?P<end>{_YEAR}\2\d{{1,2}}\2\d{{1,2}}|{_MONTH_DAY})(?![0-9/-])", _dates),
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}})(?![0-9/-])", _dates),
         (rf"(?P<lead>民國{_GAP})(?P<start>\d{{2,3}}([-/.])\d{{1,2}}\3\d{{1,2}})(?![0-9/-])", _dates),
         (rf"{_START}(?P<start>1[0-4]\d(?:/\d{{1,2}}/\d{{1,2}}|-(?:0\d|1[0-2])-\d\d))(?![0-9/-])", _dates),
-        (rf"(?P<lead>{_DATE_BEFORE})(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?!{_MEASURE}|{_GAP}的(?!上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時)|{_UNTIL}\d)",
+        (rf"(?P<lead>{_DATE_BEFORE})(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?!{_AFTER_DATE}|{_GAP}的(?!上午|早上|早起|中午|中晝|下午|下晡|晚上|暗時)|{_UNTIL}\d)",
          _dates),
         (rf"{_START}(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?"
          # 「1/2、1/3休診」每個都是日期。
          rf"(?=(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}}{_DATE_AFTER})", _dates),
         # 「1/5-1/9」兩邊都是合理的月日、後面不是數量，就是日期；「1/4-1/2顆」才是分數。
-        (rf"{_START}(?P<start>{_MONTH_DAY}){_UNTIL}(?P<end>{_MONTH_DAY})(?!{_MEASURE}|{_GAP}(?:的|{_PILLS}|劑|吋|英|成|圈|湯|茶|小匙|大匙|小時|點鐘))", _loose_dates),
-        (rf"{_START}(?P<start>{_MONTH_DAY})(?!{_MEASURE})"
+        (rf"{_START}(?P<start>{_MONTH_DAY}){_UNTIL}(?P<end>{_MONTH_DAY})(?!{_AFTER_DATE}|{_GAP}(?:的|{_PILLS}|劑|吋|英|成|圈|湯|茶|小匙|大匙|小時|點鐘))", _loose_dates),
+        (rf"{_START}(?P<start>{_MONTH_DAY})(?!{_AFTER_DATE})"
          rf"(?=(?:{_GAP}(?:或是|抑是|[、及和與佮跟或]){_GAP}{_MONTH_DAY}){{0,20}}{_DATE_LATER})", _loose_dates),
         (rf"(?P<lead>月(?:{_DAY_NUMBER}|\d{{1,2}})日(?:{_GAPS}{_DAYS})?{_GAP}(?:或是|抑是|[、，,及和與佮跟或／至到]|{_DASH}){_GAP})"
-         rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_MEASURE}|{_GAP}的)",
+         rf"(?P<dates>{_MONTH_DAY}(?:{_GAP}(?:或是|抑是|[、，,及和與佮跟或／]){_GAP}{_MONTH_DAY}){{0,20}})(?!{_AFTER_DATE}|{_GAP}的)",
          _more_dates),
         # 時間。
         (rf"{_CLOCK_START}(?P<start>{_CLOCK}){_UNTIL}(?P<end>{_CLOCK}){_CLOCK_END}", partial(_clock_range, words)),
