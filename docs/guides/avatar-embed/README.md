@@ -101,7 +101,7 @@ const avatar = await OpenVmanAvatar.init({
 
 ### 素材存在瀏覽器
 
-預設（`cacheAssets: true`）播放程式（`OpenVmanAvatarRuntime.js`／`.wasm`）與人物檔（`combined_data.json.gz`、`01.webm`）第一次下載、而且 runtime 建好、人物影片確實載入成功後，才存進嵌入頁面網域的 Cache Storage（載不起來的那份不會留到下次），之後開頁面不必再下載，openVman 暫時連不上時人物也照樣出現。對話與語音（`ask()`）每次都要連到 openVman，連不上時照常回錯誤。
+預設（`cacheAssets: true`）播放程式（`OpenVmanAvatarRuntime.js`／`.wasm`）與人物檔（`combined_data.json.gz`、`01.webm`）第一次下載、而且 runtime 建好、人物影片確實載入成功後，才存進嵌入頁面網域的 Cache Storage（載不起來的那份不會留到下次），之後開頁面不必再下載；已載入 SDK 的頁面遇到 openVman 暫時連不上，人物也照樣出現（SDK 本體仍要連得到，見下方）。對話與語音（`ask()`）每次都要連到 openVman，連不上時照常回錯誤。
 
 - 用存檔前先向 openVman 確認（只等回應標頭，最多 3 秒）：
   - 回 401、403、404（金鑰撤銷、人物取消指派或刪除、換了沒有權限的帳號）：清掉那組存檔，`init()` 失敗，不會先顯示。
@@ -116,7 +116,8 @@ const avatar = await OpenVmanAvatar.init({
 - `await OpenVmanAvatar.clearAssetCache()` 清掉這個網域存的所有播放程式與人物檔，下次 `init()` 重新下載；沒有東西可清或瀏覽器沒有 Cache Storage 時回 `false`。
 - 嵌入頁面必須是 https（或 localhost）才有 Cache Storage；隱私模式、使用者清除網站資料、瀏覽器空間不足時存檔會不見，就回到第一次下載。這些情況與快取出錯都只會改走網路，不會讓 `init()` 失敗。
 - 存檔的播放程式與人物影片以 `blob:` 網址載入。頁面的 CSP 不允許 `blob:` 腳本（`script-src`）或媒體（`media-src`）時，那一項改從原網址載入，此時 openVman 連不上就載不到。播放程式本身仍需要 `'unsafe-eval'` 與 `'wasm-unsafe-eval'`（跟以前一樣）。
-- SDK 本體（`openvman-avatar-sdk.js`）由瀏覽器的 HTTP 快取處理：`max-age=300` 加上 `stale-while-revalidate=2592000`，播放程式兩支同樣加上。Chromium 實測：過期後 openVman 連不上，仍用舊的 SDK 載起來；Safari、Firefox 尚未驗證。SDK 換版後，訪客要再開一次頁面才會拿到新版。
+- SDK 本體（`openvman-avatar-sdk.js`）的標頭是 `no-cache`：每次開頁先確認有沒有新版，沒變只回 304、不重新下載，換版後第一次開頁就是新版。2026-12-30 以前的設定會先用舊版最多 30 天，瀏覽器裡已存的舊版要再開一次頁面才會換掉。因此 openVman 連不上時，SDK 本體載不到，嵌入頁面不會顯示人物。
+- 原版播放程式兩支仍是 `max-age=86400` 加上 `stale-while-revalidate=2592000`。
 - 第一次開頁面要等人物影片整檔下載完才出畫面（以前邊下載邊播），影片 1～13 MB。
 
 ## 對話模式

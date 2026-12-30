@@ -58,6 +58,12 @@ describe("nginx default config", () => {
     );
   });
 
+  // A stale copy ran on the first visit after a release and did not know the v2 engine's present name.
+  it("makes every page ask whether the SDK bundle has changed", () => {
+    const bundle = source.split("location = /static/sdk/openvman-avatar-sdk.js {")[1].split("\n    }")[0];
+    expect(bundle).toContain('add_header Cache-Control "no-cache" always;');
+  });
+
   it("serves the avatar SDK bundle and branded runtime under /static/sdk with CORS", () => {
     expect(source).toMatch(
       /location = \/static\/sdk\/openvman-avatar-sdk\.js \{[\s\S]*Access-Control-Allow-Origin "\*"/,
