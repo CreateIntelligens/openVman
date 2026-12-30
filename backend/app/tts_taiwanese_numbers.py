@@ -1,0 +1,490 @@
+"""Spell out digits for the Taiwanese engines, after the word table has run.
+
+台語引擎念不好阿拉伯數字：「08:30-12:00」CosyVoice、VoxCPM 各念 3 段都沒聽對，先寫成
+「八點半到十二點」就全對（2026-12-30 Breeze 聽寫）。
+
+一定要在查台語詞表**之後**做。國字數字過詞表會被換壞（一一零→數個仔空、一點十五分→淡薄
+十五分、十一點半→十點半），阿拉伯數字則原樣通過。所以這裡看到的前後文已經是台語用字
+（下晡、暗時、拍），輸出也直接用台語用字。
+
+認不出來的寫法一律原樣留著，不猜：念得怪好過念錯數字。
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Callable
+from functools import partial
+
+#: 規則改了就加一，TTS 快取才不會繼續播舊念法。
+RULES_VERSION = 1
+
+_DIGITS = "零一二三四五六七八九"
+_Match = re.Match[str]
+
+# ── 共用的片段 ─────────────────────────────────────────────────────────
+
+# 只收同一行的空白：清單的下一行也常是數字，跨行接起來就變成一個範圍。
+_GAP = r"[ \t\u00a0\u3000]?"
+_DASH = rf"{_GAP}[-‐‑–—−~～〜]{_GAP}"
+_UNTIL = rf"(?:{_DASH}|{_GAP}[至到]{_GAP})"
+_NUMBER = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+_UNITS = (
+    r"(?:mmHg|mmol|mol|mEq|mcg|kcal|cal|mg|MG|ml|mL|ML|cc|CC|kg|KG|km|cm|mm|μg|µg|ug|ng|pg|dL|bpm|IU|U|g|m|L)"
+    r"(?:/[A-Za-zμµ]{1,5})?(?![A-Za-z])"
+)
+# 英文字母黏著的數字是編號或型號（A1、B-1、COVID-19、3D），不當數量念；常見單位例外。
+# 「SpO2:98%」的冒號前面是項目名稱，不是另一個數字。
+_START = r"(?:(?<=[A-Za-z][0-9]:)|(?<![0-9A-Za-z])(?<![0-9][.,:/])(?<![A-Za-z][-_]))"
+_END = rf"(?![0-9])(?![.,:/][0-9])(?![-–][0-9A-Za-z])(?!(?!{_GAP}{_UNITS})[A-Za-z])"
+_MEASURE = (
+    rf"{_GAP}(?:[%％°℃公元箍塊萬千百億單人位名次遍擺個項種件張天日工年月週歲分秒點度毫克升顆粒錠片包床間號樓倍頁多幾]"
+    rf"|下(?![午晡中])|{_UNITS})"
+)
+
+# 網址與信箱整段不動；發音標記 {字|讀音} 由 VoxCPM 自己處理。
+_KEEP = re.compile(
+    r"(?:https?://|www\.)[^\s/)\u0080-\uffff]+(?:/[^\s)，。、；：！？「」『』（）【】《》]*)?"
+    r"|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+"
+    r"|[{｛][^{}｛｝]*[}｝]"
+    rf"|(?<![\d-])7-(?:11|ELEVEN)(?![\d-]|{_MEASURE})"
+)
+
+
+def _digits(text: str) -> str:
+    return "".join(_DIGITS[int(char)] for char in text if char.isdigit())
+
+
+def _each(speak: Callable[[str], str], text: str) -> str:
+    return re.sub(r"\d+", lambda number: speak(number[0]), text)
+
+
+def _under_ten_thousand(value: int) -> str:
+    out = ""
+    pending_zero = False
+    for unit, name in ((1000, "千"), (100, "百"), (10, "十"), (1, "")):
+        digit, value = divmod(value, unit)
+        if not digit:
+            pending_zero = bool(out)
+            continue
+        if pending_zero:
+            out += "零"
+            pending_zero = False
+        out += ("兩" if digit == 2 and unit >= 100 else _DIGITS[digit]) + name
+    return out
+
+
+def _cardinal(value: int) -> str:
+    """28650 → 兩萬八千六百五十。"""
+    if value == 0:
+        return "零"
+    out, skipped = "", False
+    for unit, name in ((10**8, "億"), (10**4, "萬"), (1, "")):
+        group, value = divmod(value, unit)
+        if not group:
+            skipped = True
+            continue
+        if out and (group < 1000 or skipped):
+            out += "零"
+        part = _under_ten_thousand(group)
+        out += ("兩" if part == "二" and name else part) + name
+        skipped = False
+    return out[1:] if out.startswith("一十") else out
+
+
+def _quantity(text: str) -> str:
+    """A number as an amount; anything with a leading zero or too long is an ID."""
+    whole, _, fraction = text.replace(",", "").partition(".")
+    if len(whole) > 12 or (len(whole) > 1 and whole.startswith("0")):
+        return text
+    spoken = _cardinal(int(whole))
+    return f"{spoken}點{_digits(fraction)}" if fraction else spoken
+
+
+# ── 寫法整理：全形、省略的零、斜線兩邊的空白 ─────────────────────────────
+
+_FULLWIDTH = str.maketrans("０１２３４５６７８９", "0123456789")
+_TIDY = (
+    (re.compile(r"(?<=[0-9０-９])．(?=[0-9０-９])"), "."),
+    # 只認全形數字之間的：半形的「血糖100，120是飯後」是兩個數。
+    (re.compile(r"(?<=[０-９])，(?=[０-９]{3}(?![０-９]))"), ","),
+)
+_TIDY_DIGITS = (
+    (re.compile(r"[－‐‑–−─](?=\d)"), "-"),
+    (re.compile(r"(?<=[0-9A-Za-z])－(?=[A-Za-z])"), "-"),
+    (re.compile(r"(?<=\d)[ \u3000]?[/／][ \u3000]?(?=\d)"), "/"),
+    (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％]|{_UNITS}))"), "0."),
+    (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
+    # 血壓的單位兩個引擎都念不出來（聽成「元氣」「毫米H」），拿掉反而每次都聽對。
+    (re.compile(r"(?<=\d)[ \u3000]?mmHg(?![A-Za-z/])"), ""),
+)
+
+
+_AM_PM = re.compile(r"(?<![0-9:])(\d{1,2})([:：][0-5]\d)\s?([AaPp])\.?[Mm](?![A-Za-z0-9])\.?")
+
+
+def _to_24_hours(match: _Match) -> str:
+    hour, afternoon = int(match[1]), match[3] in "Pp"
+    if hour <= 12:
+        hour = hour % 12 + (12 if afternoon else 0)
+    return f"{hour}{match[2]}"
+
+
+def _tidy(text: str) -> str:
+    for pattern, plain in _TIDY:
+        text = pattern.sub(plain, text)
+    text = text.translate(_FULLWIDTH)
+    for pattern, plain in _TIDY_DIGITS:
+        text = pattern.sub(plain, text)
+    return _AM_PM.sub(_to_24_hours, text)
+
+
+# ── 時間 ───────────────────────────────────────────────────────────────
+
+_CLOCK = r"(?:(?:[01]?\d|2[0-3])[:：][0-5]\d|24[:：]00)"
+# 「門診時間：08:30」的冒號不算時間的一部分。
+_CLOCK_START = r"(?<![0-9A-Za-z])(?<![0-9][:：])"
+# 「步驟1：30秒」「條件2：18歲以上」是標號加數量，不是時刻。
+_CLOCK_END = rf"(?![0-9:：])(?!{_GAP}(?:秒|元|塊|歲|次|顆|粒|錠|包|公[斤分克里]|毫|度|週|個月|小時|[%％]|{_UNITS}))"
+# 前面已經講了哪個時段就不再加；「下午」有時會原樣留著，「下午時段」則被換成「下中晝段」。
+_PERIODS = {
+    "下晡": "下晡", "下午": "下晡", "下中晝": "下晡", "暗時": "暗時", "晚上": "暗時",
+    "暗頭仔": "暗時", "暝時": "暗時", "半暝": "半暝",
+}
+_PERIOD_BEFORE = re.compile(
+    rf"({'|'.join(_PERIODS)})(?:時段|時間|門診|看診|段|的|是|為|有|[ ：:（(【「，從於自對約])*"
+    # 「下晡兩點到17:30」：前半已經是國字。
+    r"(?:[一二兩三四五六七八九十零]+點(?:半|[一二三四五六七八九十零]+分)?[到至])?$"
+)
+
+
+def _period(hour: int) -> str:
+    if hour in (0, 24):
+        return "半暝"
+    if 13 <= hour < 18:
+        return "下晡"
+    return "暗時" if hour >= 18 else ""
+
+
+def _clock(text: str, said: str = "") -> tuple[str, str]:
+    """``("下晡兩點半", "下晡")``; the period is left out when ``said`` already covers it."""
+    hour, minute = (int(part) for part in re.split("[:：]", text))
+    period = _period(hour)
+    # 「下午18:00」「晚上17:30」照原文的說法，不再加一個。
+    covered = said == period or (said, hour) in (("下晡", 18), ("暗時", 17))
+    prefix = "" if covered else period
+    twelve = (hour - 1) % 12 + 1
+    spoken = f"{prefix}{'兩' if twelve == 2 else _cardinal(twelve)}點"
+    if minute == 30:
+        spoken += "半"
+    elif minute:
+        spoken += f"{'零' if minute < 10 else ''}{_cardinal(minute)}分"
+    return spoken, period
+
+
+def _said_before(match: _Match) -> str:
+    found = _PERIOD_BEFORE.search(match.string, max(0, match.start() - 16), match.start())
+    return _PERIODS[found[1]] if found else ""
+
+
+def _clock_range(match: _Match) -> str:
+    said = _said_before(match)
+    start, period = _clock(match["start"], said)
+    end, end_period = _clock(match["end"])
+    # 同一個時段只講一次：下晡兩點到五點半；跨到晚上才再講：下晡五點半到暗時九點。
+    if end_period and end_period in (period, said):
+        end = end.removeprefix(end_period)
+    return f"{start}到{end}"
+
+
+def _ratio(match: _Match) -> str:
+    return match["lead"] + re.sub(
+        _UNTIL, "到",
+        re.sub(r"(\d+)[:：](\d+)", lambda m: f"{_quantity(m[1])}比{_quantity(m[2])}", match["ratio"]),
+    )
+
+
+# ── 日期 ───────────────────────────────────────────────────────────────
+
+_YEAR = r"(?:19|20)\d\d"
+_WEEKDAY = r"[ \u3000]?[(（]?(?:(?:星期|禮拜|週|周|拜)[一二三四五六日天]|(?<=[(（])[一二三四五六日])"
+# 「1/2」只有旁邊看得出是日期時才當日期，其餘是分數（半顆、三分之二的病人）。
+_DATE_BEFORE = r"(?:日期|門診|看診|預約|掛號|回診|休診|停診|開診|開放|報到|截止|活動|今年|明年|日|於)[ ：:為是]{0,2}"
+_DATE_AFTER = (
+    rf"(?:{_WEEKDAY}|{_GAP}(?:休診|停診|開診|看診|門診|回診|報到|截止|開始|結束|起|早起|上午|中晝|中午|下晡|下午|暗時|晚上"
+    rf"|{_CLOCK}))"
+)
+_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+_MONTH_DAY = r"\d{1,2}/\d{1,2}(?![0-9/])"
+
+
+def _month_day(text: str) -> str | None:
+    month, day = (int(part) for part in re.findall(r"\d+", text))
+    if not (1 <= month <= 12 and 1 <= day <= _MONTH_DAYS[month - 1]):
+        return None
+    return f"{_cardinal(month)}月{_cardinal(day)}日"
+
+
+def _full_date(text: str) -> str | None:
+    year, month, day = re.findall(r"\d+", text)
+    rest = _month_day(f"{month}/{day}")
+    # 民國年念數量（一百一十五年），西元年逐字念。
+    return rest and f"{_digits(year) if len(year) == 4 else _cardinal(int(year))}年{rest}"
+
+
+def _dates(match: _Match) -> str:
+    """One date or a range; all of it or nothing, never half."""
+    spoken = []
+    for part in (match["start"], match.groupdict().get("end")):
+        if part:
+            numbers = len(re.findall(r"\d+", part))
+            spoken.append(_full_date(part) if numbers == 3 else _month_day(part))
+    if None in spoken:
+        return match[0]
+    return match.groupdict().get("lead", "") + "到".join(spoken)
+
+
+# ── 電話、分機、編號 ───────────────────────────────────────────────────
+
+# 三、四碼區碼；其餘市話區碼兩碼。分段與 VoxCPM 服務自己的規則一致。
+_LONG_AREA_CODES = ("0826", "0836", "037", "049", "082", "089")
+_SEP = r"[-—\s]"
+_PHONE = (
+    r"(?<![0-9A-Za-z])(?:"
+    rf"080[09]{_SEP}?\d{{3}}{_SEP}?\d{{3}}"
+    rf"|09\d{{2}}{_SEP}?\d{{3}}{_SEP}?\d{{3}}"
+    rf"|[(（]0\d{{1,3}}[)）]\s?\d{{3,4}}{_SEP}?\d{{3,4}}"
+    rf"|0[2-8]\d{{0,2}}{_SEP}\d{{3,4}}{_SEP}?\d{{3,4}}"
+    r"|0[2-8]\d{7,8}"
+    r")(?![0-9A-Za-z])"
+)
+# 沒有分隔的正號數字（+100度）是數量；只有台灣國碼連寫時才認得。
+_FOREIGN_PHONE = (
+    rf"[+＋](\d{{1,3}}(?:{_SEP}[(（]?\d{{1,4}}[)）]?){{2,5}}|886\d{{8,9}})(?![0-9A-Za-z])"
+)
+_CALL = r"(?:電話|手機|專線|熱線|傳真|撥拍|撥打|撥|拍|打)[ ：:是為]*"
+_LIST = rf"\d{{1,6}}(?:{_GAP}(?:[、，,]|或是|抑是|或|和|佮|至|到|-){_GAP}\d{{1,6}})*(?![0-9])"
+_CITY = (
+    r"(?:[台臺][北中南東]|新北|桃園|高雄|基隆|新竹|苗栗|彰化|南投|雲林|嘉義|屏東|宜蘭|花蓮|澎湖|金門|連江)[市縣]"
+)
+_ROOM = r"(?:診間|診室|病房|號房|教室|會議室)"
+
+
+def _phone(match: _Match) -> str:
+    groups = re.findall(r"\d+", match[0])
+    if len(groups) == 1:
+        number = groups[0]
+        mobile = number.startswith(("09", "0800", "0809"))
+        area = 4 if mobile else next(
+            (len(code) for code in _LONG_AREA_CODES if number.startswith(code)), 2,
+        )
+        groups = [number[:area], number[area:]]
+    if len(groups) == 2 and len(groups[1]) > 4:
+        middle = 4 if len(groups[1]) == 8 else 3
+        groups = [groups[0], groups[1][:middle], groups[1][middle:]]
+    return "，".join(_digits(group) for group in groups)
+
+
+def _extensions(text: str) -> str:
+    """「100、101」→「一零零，或是一零一」: a plain pause ran the two together."""
+    head, comma, last = re.sub(rf"{_GAP}[、，,]{_GAP}", "，", text).rpartition("，")
+    return _each(_digits, f"{head}，或是{last}" if comma else last)
+
+
+def _groups(text: str) -> str:
+    return "，".join(_digits(group) for group in re.findall(r"\d+", text))
+
+
+# 同一個子句講到打電話或求助才當專線：「血糖110以下」念成一一零就變成別的數字了。
+_HOTLINES = "110|113|119|165|1922|1925|1955|1966|1995"
+_HELP = re.compile(r"電話|專線|熱線|撥|拍|打|報警|報案|救護車|急救|求助|通報|反詐")
+_CLAUSE = re.compile(r"[，,。；;、！？\n]")
+_READING = re.compile(r"(?:血糖|血壓|心跳|脈搏|體重|膽固醇|指數|數值|收縮壓|舒張壓|尿酸|身懸|身高)[^，。；\d]{0,4}$")
+# 不能把「是」單獨列進來：「或是」就有兩種拆法，重複多次時比對時間會倍增。
+_JUST_ANOTHER = re.compile(r"^(?:或[是者]?|抑是|和|佮|還有|及)*$")
+
+
+def _hotline(match: _Match) -> str:
+    before = _CLAUSE.split(match.string[max(0, match.start() - 30):match.start()])
+    after = _CLAUSE.split(match.string[match.end():match.end() + 20], maxsplit=1)[0]
+    if _READING.search(before[-1]):
+        return match[0]
+    if _HELP.search(before[-1] + after):
+        return _digits(match[1])
+    # 「請拍110，或是119，抑是1922」：只有連接詞的子句往前看，直到講到打電話的那一句。
+    for clause in reversed(before[:-1] if _JUST_ANOTHER.match(before[-1]) else []):
+        if _HELP.search(clause):
+            return _digits(match[1])
+        if not _JUST_ANOTHER.match(clause.rstrip("0123456789")):
+            break
+    return match[0]
+
+
+# ── 分數、範圍、數量 ───────────────────────────────────────────────────
+
+def _fraction(match: _Match) -> str:
+    if match[1].startswith("0") or match[2].startswith("0"):
+        return match[0]
+    top, bottom = int(match[1]), int(match[2])
+    if 0 < top < bottom <= 10:
+        return f"{_cardinal(bottom)}分之{_cardinal(top)}"
+    if 60 <= top <= 260 and 30 <= bottom <= 160 and top > bottom:
+        return f"{_cardinal(top)}，{_cardinal(bottom)}"  # 血壓
+    return match[0]
+
+
+# 「2」在量詞前面念兩（兩次、兩個月）；順序、日期、型號（第二次、二月、二樓）念二。
+_COUNTED = re.compile(
+    rf"{_GAP}(?:[個次遍擺位人名天工週點分秒歲顆粒錠片包床間種項件張倍頁杯碗匙支組隻條度坪箍成層處側邊節家份瓶罐盒台本單萬千百億劑針滴管口餐頓胎段班元塊]"
+    rf"|年(?![級度])|小時|[大小茶湯]匙|公[斤克分里尺升]|毫[克升]|禮拜|星期|{_UNITS})"
+)
+_NUMERALS = frozenset("零一二兩三四五六七八九十百千")
+
+
+def _amount(text: str, match: _Match) -> str:
+    before = match.string[max(0, match.start() - 1):match.start()]
+    after = match.string[match.end():match.end() + 8]
+    if text == "2" and before != "第" and before not in _NUMERALS and _COUNTED.match(after):
+        return "兩"
+    return _quantity(text)
+
+
+def _range(match: _Match) -> str:
+    low, high = match[1], match[2]
+    if float(low.replace(",", "")) >= float(high.replace(",", "")):
+        return match[0]
+    line = match.string.rfind("\n", 0, match.start()) + 1
+    if line == match.start() and re.match(r"\.\s", match.string[match.end():match.end() + 2]):
+        return match[0]  # 「1-2. 看診」是條號
+    percent = "百分之" if "%" in match[0] or "％" in match[0] else ""
+    # 兩邊都講百分之：「百分之二到十」CosyVoice 三次都沒聽對。
+    return f"{percent}{_amount(low, match)}到{percent}{_amount(high, match)}"
+
+
+_SCALE = {"": 1, "百": 100, "千": 1000, "萬": 10**4, "億": 10**8}
+
+
+def _money(match: _Match) -> str:
+    found = re.findall(rf"({_NUMBER}){_GAP}([萬千百億]?)", match[0])
+    amounts = [f"{_quantity(number)}{unit}" for number, unit in found]
+    values = [float(number.replace(",", "")) * _SCALE[unit] for number, unit in found]
+    # 「$500-$100」是減，不是範圍；兩個金額各自念對就好。
+    joined = "到" if values == sorted(values) else "箍-"
+    return re.sub("二點(?=.+萬)", "兩點", joined.join(amounts)) + "箍"
+
+
+_NOT_MONEY = r"(?!旦|件|素|氣|宵|首|老|電池|配)"
+_DOLLAR = rf"(?:NT|TWD|台幣)?{_GAP}[$＄]{_GAP}"
+_SUM = rf"(?:{_NUMBER}){_GAP}[萬千百億]?"
+
+# ── 規則表：特定的寫法在前，一般數量在最後 ──────────────────────────────
+
+_RULES: tuple[tuple[re.Pattern[str], Callable[[_Match], str]], ...] = tuple(
+    (re.compile(pattern, re.MULTILINE), speak) for pattern, speak in (
+        # LLM 的清單常漏掉序號後的空白：「1.2樓報到」不是 1.2 樓。
+        (r"^(\d{1,2})\.(?=\d{1,3}(?:樓|月|號|診)|\d{3,}\s?元)", lambda m: f"{_cardinal(int(m[1]))}，"),
+        # 比例要在時間之前。
+        (rf"(?P<lead>(?:比例|稀釋|混合|調配|濃度比|配比|漂白水|原液|兌水)[^\d，。；\n]{{0,4}})(?P<ratio>\d+[:：]\d+(?:{_UNTIL}\d+[:：]\d+)?){_CLOCK_END}",
+         _ratio),
+        # 日期要在分數與範圍之前。
+        (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}}){_UNTIL}"
+         rf"(?P<end>{_YEAR}\2\d{{1,2}}\2\d{{1,2}}|{_MONTH_DAY})(?![0-9/-])", _dates),
+        (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}})(?![0-9/-])", _dates),
+        (rf"(?P<lead>民國{_GAP})(?P<start>\d{{2,3}}([-/.])\d{{1,2}}\3\d{{1,2}})(?![0-9/-])", _dates),
+        (rf"{_START}(?P<start>1[0-4]\d(?:/\d{{1,2}}/\d{{1,2}}|-(?:0\d|1[0-2])-\d\d))(?![0-9/-])", _dates),
+        (rf"(?P<lead>{_DATE_BEFORE})(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?!{_MEASURE}|{_GAP}的)",
+         _dates),
+        (rf"{_START}(?P<start>{_MONTH_DAY})(?:{_UNTIL}(?P<end>{_MONTH_DAY}))?(?={_DATE_AFTER})", _dates),
+        # 時間。
+        (rf"{_CLOCK_START}(?P<start>{_CLOCK}){_UNTIL}(?P<end>{_CLOCK}){_CLOCK_END}", _clock_range),
+        (rf"{_CLOCK_START}({_CLOCK}){_CLOCK_END}", lambda m: _clock(m[1], _said_before(m))[0]),
+        # 編號要在電話之前：02 開頭的病歷號不是市話。
+        (r"((?:編號|病歷號碼?|序號|單號|代碼|帳號|統編|(?<!電話)(?<!手機)號碼)[ ：:是為]*)[#＃]?(\d+(?:-\d+)*)(?![0-9A-Za-z])",
+         lambda m: m[1] + _groups(m[2])),
+        # 電話、分機、專線。
+        (_FOREIGN_PHONE, lambda m: f"加{_groups(re.sub('^886(?=[0-9])', '886 ', m[1]))}"),
+        (_PHONE, _phone),
+        (rf"({_CALL})(\d{{3,4}}){_SEP}(\d{{4}})(?![0-9-])", lambda m: f"{m[1]}{_digits(m[2])}，{_digits(m[3])}"),
+        (rf"(分機[ ：:]*)({_LIST})", lambda m: m[1] + _extensions(m[2])),
+        (rf"(?<=[零一二三四五六七八九]){_GAP}(?:[#＃]|[,，]?{_GAP}(?i:ext)\.?){_GAP}({_LIST})",
+         lambda m: f"分機{_extensions(m[1])}"),
+        (r"[#＃](\d+)(?![0-9A-Za-z])", lambda m: _digits(m[1]) if len(m[1]) > 2 else _quantity(m[1])),
+        # 前面剛念完電話的「轉100、101」是分機。
+        (rf"(?<=[零一二三四五六七八九]){_GAP}轉{_GAP}({_LIST})", lambda m: f"，轉{_extensions(m[1])}"),
+        (r"(?<=[零一二三四五六七八九])\s?(?=分機)", lambda m: "，"),
+        (rf"({_CALL})(\d{{3,4}})(?![0-9,.:/-])(?!{_MEASURE}|折)", lambda m: m[1] + _digits(m[2])),
+        (rf"{_START}({_HOTLINES})(?![0-9A-Za-z,.:/-])(?!{_MEASURE})", _hotline),
+        # 編號。
+        (rf"{_START}(\d{{3,4}}(?:{_GAP}(?:[、，,及和佮與或到至-]|或是){_GAP}\d{{3,4}}){{0,8}})(?=\s?號?{_ROOM})",
+         lambda m: _each(_digits, m[1]).replace("-", "到")),
+        (rf"{_START}(\d{{3}}(?:\d{{2,3}})?)(?={_CITY})", lambda m: _digits(m[1])),
+        (rf"({_ROOM}[ ：:]?)(\d{{3,4}})(?![0-9])(?!{_MEASURE})", lambda m: m[1] + _digits(m[2])),
+        (rf"{_START}(\d{{1,2}})F{_UNTIL}(\d{{1,2}})F?(?![A-Za-z0-9])",
+         lambda m: f"{_cardinal(int(m[1]))}樓到{_cardinal(int(m[2]))}樓"),
+        (rf"{_START}(?<![溫氏])([1-3]?\d)F(?![A-Za-z0-9])", lambda m: f"{_cardinal(int(m[1]))}樓"),
+        (r"(?<=[路街段巷弄])(\d{1,4})-(\d{1,3})(?=號)", lambda m: f"{_cardinal(int(m[1]))}之{_cardinal(int(m[2]))}"),
+        (rf"{_START}({_YEAR})(?=\s?(?:年|元旦|新年))", lambda m: _digits(m[1])),
+        # 沒有千分位、後面也不是量詞的長數字是統編、病歷號這類編號。
+        (rf"{_START}(\d{{7,12}})(?<!000)(?![0-9A-Za-z,.:/-])(?!{_MEASURE})", lambda m: _digits(m[1])),
+        # 補零的月日時分：05月03日、08點05分。
+        (rf"(?<![0-9])0(\d)(?={_GAP}[月日點時])", lambda m: _DIGITS[int(m[1])]),
+        (rf"(?<=點){_GAP}0([1-9])(?={_GAP}分)", lambda m: f"零{_DIGITS[int(m[1])]}"),
+        # 金額：「元」念箍，兩百元常被聽成 250、220。折數逐字念：85折是八五折。
+        (rf"{_START}(\d\d)(?={_GAP}折)", lambda m: _digits(m[1]) if m[1][1] != "0" else _DIGITS[int(m[1][0])]),
+        (rf"{_DOLLAR}{_SUM}(?:{_UNTIL}(?:{_DOLLAR})?{_SUM})?(?:{_GAP}元)?(?![0-9])", _money),
+        (rf"(?<=\d)({_GAP}[萬千百億]?){_GAP}(?:元{_NOT_MONEY}|塊錢)", lambda m: f"{m[1]}箍"),
+        (rf"(?<=[十百千萬億])元{_NOT_MONEY}", lambda m: "箍"),
+        # 「食2塊」是蛋糕，「押金200塊」才是錢。
+        (r"(?<=\d\d)塊(?=$|[^\u4e00-\u9fff])", lambda m: "箍"),
+        # 兩邊都帶同一個單位的範圍：5mg-10mg、10元-20元。
+        (rf"(?<=\d)({_GAP}(?:{_UNITS}|[箍度歲次天顆%％])){_DASH}(?=(?:{_NUMBER})\1)", lambda m: f"{m[1]}到"),
+        # 負數只認溫度與百分比；「體溫-38.5度」的橫線是隔開，不是負號。
+        (rf"(?<![0-9A-Za-z{re.escape('-–−)）')}])-(\d{{1,3}}(?:\.\d+)?)(?={_GAP}(度|[%％]|公[斤分]|kg|cm))",
+         lambda m: m[0] if m[2] == "度" and 30 <= float(m[1]) <= 45 else f"負{m[1]}"),
+        # 分數與血壓、範圍、百分比，最後才是一般數量。
+        (rf"{_START}(\d{{2,3}})-(\d{{2,3}})/(\d{{2,3}})-(\d{{2,3}})(?![0-9/-])",
+         lambda m: "{}到{}，{}到{}".format(*(_quantity(m[i]) for i in range(1, 5)))),
+        (rf"{_START}(\d{{1,3}})/(\d{{1,3}})(?![0-9/])", _fraction),
+        (rf"{_START}(?<![0-9]-)({_NUMBER})(?:{_GAP}[%％])?{_UNTIL}({_NUMBER})(?:{_GAP}[%％])?{_END}", _range),
+        (rf"{_START}({_NUMBER}){_GAP}[%％]", lambda m: f"百分之{_quantity(m[1])}"),
+        # 「腰椎5-1」不是範圍，兩邊都留著，不要只改一半。
+        (rf"{_START}(?<![0-9][-–])({_NUMBER}){_END}", lambda m: _amount(m[1], m)),
+        # 括號裡的星期不會被念出來，日期都轉完才處理：十二月三十日，拜三，下晡兩點。
+        (r"(?<=[一二三四五六七八九十]日)\s?[(（](?:星期|禮拜|週|周|拜)?([一二三四五六日天])[)）](?:$|(?=[，。、；！？\n]))",
+         lambda m: f"，拜{m[1].replace('天', '日')}"),
+        (r"(?<=[一二三四五六七八九十]日)\s?[(（](?:星期|禮拜|週|周|拜)?([一二三四五六日天])[)）]\s?",
+         lambda m: f"，拜{m[1].replace('天', '日')}，"),
+    )
+)
+
+
+def speak_numbers(text: str) -> str:
+    """Rewrite the digits in converted Taiwanese ``text`` the way they are said."""
+    if not re.search(r"\d|[十百千萬億]元", text):
+        return text
+    out, position = [], 0
+    for kept in _KEEP.finditer(text):
+        out += [_speak(text[position:kept.start()]), kept[0]]
+        position = kept.end()
+    return "".join([*out, _speak(text[position:])])
+
+
+def _speak(text: str) -> str:
+    text = _tidy(text)
+    for pattern, speak in _RULES:
+        text = pattern.sub(partial(_apart, speak), text)
+    return text
+
+
+_WEEKDAY_BEFORE = re.compile(r"(?:拜|週|期)[一二三四五六]$")
+
+
+def _apart(speak: Callable[[_Match], str], match: _Match) -> str:
+    """Keep 「拜六11點」 from becoming 「拜六十一點」, which is heard as 60."""
+    spoken = speak(match)
+    if (
+        spoken != match[0] and spoken[:1] in _NUMERALS
+        and _WEEKDAY_BEFORE.search(match.string, max(0, match.start() - 2), match.start())
+    ):
+        return f"，{spoken}"
+    return spoken
