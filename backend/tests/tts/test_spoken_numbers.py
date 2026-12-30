@@ -1,5 +1,6 @@
 """How digits are read by the Taiwanese engines; input is text after the word table."""
 
+import re
 import time
 
 import httpx
@@ -274,6 +275,8 @@ FRACTIONS = {
 @pytest.mark.parametrize(("text", "spoken"), FRACTIONS.items())
 @pytest.mark.parametrize("speak", [speak_mandarin_numbers, speak_taiwanese_numbers])
 def test_fractions(speak, text, spoken):
+    if speak is speak_taiwanese_numbers:
+        spoken = _taiwanese_dates(spoken)
     assert speak(text) == spoken
     assert speak(spoken) == spoken
 
@@ -420,6 +423,7 @@ WEEKDAYS = {
 
 @pytest.mark.parametrize(("text", "spoken"), WEEKDAYS.items())
 def test_weekdays_in_brackets(text, spoken):
+    spoken = (spoken[0], _taiwanese_dates(spoken[1]))
     for speak, expected in zip((speak_mandarin_numbers, speak_taiwanese_numbers), spoken):
         assert speak(text) == expected
         assert speak(expected) == expected
@@ -479,8 +483,67 @@ def test_mandarin_reading(text, spoken):
     assert speak_mandarin_numbers(spoken) == spoken
 
 
+def _taiwanese_dates(spoken: str) -> str:
+    """台語日期念「號」：表格裡只寫一次，華語與台語共用。"""
+    number = "[一二三四五六七八九十]{1,3}"
+    spoken = re.sub(rf"(?<!個)(月{number})日", r"\1號", spoken)
+    for _ in range(8):
+        spoken = re.sub(rf"(?<!掛)(號(?:，(?:拜.|禮拜日))?，?(?:[、到至或佮]|抑是){number})日", r"\1號", spoken)
+    return re.sub(rf"(?<![一二三四五六七八九十])({number})日(?=，(?:拜|禮拜日))", r"\1號", spoken)
+
+
+@pytest.mark.parametrize(("text", "spoken"), {
+    "12月30日回診": "十二月三十號回診",
+    "12/30（三）14:00": "十二月三十號，拜三，下晡兩點",
+    "2026/12/30": "二零二六年十二月三十號",
+    "休診日期：1/2、1/3": "休診日期：一月二號、一月三號",
+    "1月5日至9日休診": "一月五號至九號休診",
+    "12月15日、20日（三）休診": "十二月十五號、二十號，拜三，休診",
+    "十二月三十日回診": "十二月三十號回診",
+    "這個月3日回診": "這個月三號回診",
+    "後個月十日回診": "後個月十號回診",
+    "本月20日前": "本月二十號前",
+    "民國115年1月3日": "民國一百一十五年一月三號",
+    "1/1、1/2、1/3、1/4、1/5、1/6、1/7休診": "一月一號、一月二號、一月三號、一月四號、一月五號、一月六號、一月七號休診",
+    "1月1日、2日、3日、4日、5日、6日、7日休診": "一月一號、二號、三號、四號、五號、六號、七號休診",
+    "1月5號、9日休診": "一月五號、九號休診",
+    # 天數與固定說法不是日期。
+    "一月五日，請備妥掛號及三日用藥": "一月五號，請備妥掛號及三日用藥",
+    "1月5日及3日用藥": "一月五號及三日用藥",
+    "1月5日掛號、3日後回診": "一月五號掛號、三日後回診",
+    "3日後回診": "三日後回診",
+    "住院3日": "住院三日",
+    "1月5日住院3日": "一月五號住院三日",
+    "1月5日起、3日內": "一月五號起、三日內",
+    "每日1粒，生日當日": "每日一粒，生日當日",
+    "一個月三日": "一個月三日",
+}.items())
+def test_taiwanese_dates_say_hao(text, spoken):
+    """「三十日」會被聽成三十一日，病人會來錯天。"""
+    assert speak_taiwanese_numbers(text) == spoken
+    assert speak_taiwanese_numbers(spoken) == spoken
+
+
+def test_mandarin_dates_keep_ri():
+    assert speak_mandarin_numbers("12/30回診") == "十二月三十日回診"
+
+
+@pytest.mark.parametrize(("text", "mandarin", "taiwanese"), [
+    ("每次1.5顆", "每次一顆半", "每次一顆閣半顆"),
+    ("每次2.5粒", "每次兩粒半", "每次兩粒閣半粒"),
+    ("每次1.5顆-2顆", "每次一顆半到兩顆", "每次一顆閣半顆到兩顆"),
+    ("每次1 1/2粒~2 1/2粒", "每次一粒半到兩粒半", "每次一粒閣半粒到兩粒閣半粒"),
+    ("每次0.5錠", "每次半錠", "每次半錠"),
+    ("第2/3階段各有一項", "第二、第三階段各有一項", "第二、第三階段各有一項"),
+])
+def test_half_pills_and_stages(text, mandarin, taiwanese):
+    assert speak_mandarin_numbers(text) == mandarin
+    assert speak_taiwanese_numbers(text) == taiwanese
+
+
 @pytest.mark.parametrize(("text", "spoken"), CASES.items())
 def test_reading(text, spoken):
+    spoken = _taiwanese_dates(spoken)
     assert speak_taiwanese_numbers(text) == spoken
 
 
@@ -502,8 +565,8 @@ def test_a_range_with_the_unit_on_both_sides_says_to(speak, unit, dash):
 
 @pytest.mark.parametrize(("text", "spoken"), {
     "1粒-2粒": "一粒到兩粒",
-    "1月1日-1月3日休診": "一月一日到一月三日休診",
-    "12月1日-3日": "十二月一日到三日",
+    "1月1日-1月3日休診": "一月一號到一月三號休診",
+    "12月1日-3日": "十二月一號到三號",
     "8點30分-12點": "八點三十分到十二點",
     "第1號-第3號": "第一號到第三號",
     "體溫-38度": "體溫-三十八度",
