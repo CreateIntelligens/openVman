@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 3
+RULES_VERSION = 4
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -508,10 +508,20 @@ def _hotline(match: _Match) -> str:
 
 # ── 分數、範圍、數量 ───────────────────────────────────────────────────
 
+_HALF_OF = re.compile(rf"{_GAP}[顆粒錠片包匙杯碗]")
+
+
 def _fraction(match: _Match) -> str:
+    before = match.string[max(0, match.start() - 2):match.start()].rstrip()
+    # 「第2/3劑」是第二劑（共三劑）還是第二、三劑看不出來，但一定不是三分之二。
+    if before.endswith("第"):
+        return match[0]
     if match[1].startswith("0") or match[2].startswith("0"):
         return match[0]
     top, bottom = int(match[1]), int(match[2])
+    # 「1 1/2顆」是一又二分之一，不能念成一半顆。
+    if (top, bottom) == (1, 2) and _HALF_OF.match(match.string, match.end()) and not re.search(r"[0-9零一二兩三四五六七八九十又]$", before):
+        return "半"
     if 0 < top < bottom <= 10:
         return f"{_cardinal(bottom)}分之{_cardinal(top)}"
     if 60 <= top <= 260 and 30 <= bottom <= 160 and top > bottom:
