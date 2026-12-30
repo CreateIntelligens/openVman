@@ -14,8 +14,8 @@ _MD_IMAGE = re.compile(r"!\[[^\[\]]*\]\([^)\[]*\)")
 # 行首只吃空格與 tab：吃換行的話，四千個空行要掃 0.5 秒。
 _MD_UL = re.compile(r"^[ \t]*[-*+]\s+", re.MULTILINE)
 _MD_OL = re.compile(r"^[ \t]*\d+\.\s+", re.MULTILINE)
-# 「>180請回診」「血糖<70或>250」是比較，不是引言或標籤。
-_MD_BLOCKQUOTE = re.compile(r"^>(?!\d)\s?", re.MULTILINE)
+# 「>180請回診」「>= 180」「血糖<70或>250」是比較，不是引言或標籤。
+_MD_BLOCKQUOTE = re.compile(r"^>(?!\d|=[ \t]*\d)\s?", re.MULTILINE)
 _MD_HR = re.compile(r"^[-*_]{3,}\s*$", re.MULTILINE)
 _HTML_TAG = re.compile(r"<[/!]?[A-Za-z-][^<>]*>")
 # Emoji and miscellaneous symbols — TTS engines either skip or mispronounce them

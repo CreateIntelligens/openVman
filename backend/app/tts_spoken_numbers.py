@@ -138,14 +138,25 @@ _TIDY_DIGITS = (
     (re.compile(r"(?<=[0-9A-Za-z])－(?=[A-Za-z])"), "-"),
     (re.compile(r"(?<=\d)[ \u3000]?[/／][ \u3000]?(?=\d)"), "/"),
     (re.compile(rf"(?<![0-9A-Za-z.])\.(?=\d+{_GAP}(?:[%％毫公微克倍度]|{_UNITS}))"), "0."),
-    # 引擎不念比較符號，「血糖<70」會少掉「小於」。箭頭（->5、=>5）不算。
+    (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
+)
+_MMHG = re.compile(r"(?<=\d)[ \u3000]?mmHg(?![A-Za-z/])")
+
+
+# 引擎不念比較符號，「血糖<70」會少掉「小於」。箭頭（->5、=>5）不算。
+_COMPARISONS = (
     (re.compile(r"(?<![-=<>])(?:<=|[≤≦])[ \u3000]?(?=\d)"), "小於等於"),
     (re.compile(r"(?<![-=<>])(?:>=|[≥≧])[ \u3000]?(?=\d)"), "大於等於"),
     (re.compile(r"(?<![-=<>])[<＜][ \u3000]?(?=\d)"), "小於"),
     (re.compile(r"(?<![-=<>])[>＞][ \u3000]?(?=\d)"), "大於"),
-    (re.compile(r"(?<=\d)\s?(?:℃|°\s?C)"), "度"),
 )
-_MMHG = re.compile(r"(?<=\d)[ \u3000]?mmHg(?![A-Za-z/])")
+
+
+def speak_comparisons(text: str) -> str:
+    """「<70」→「小於70」; every engine needs it, also those that read digits themselves."""
+    for pattern, plain in _COMPARISONS:
+        text = pattern.sub(plain, text)
+    return text
 
 
 _AM_PM = re.compile(r"(?<![0-9:])(\d{1,2})([:：][0-5]\d)\s?([AaPp])\.?[Mm](?![A-Za-z0-9])\.?")
@@ -165,6 +176,7 @@ def _tidy(text: str, words: _Words) -> str:
     for pattern, plain in _TIDY_DIGITS:
         text = pattern.sub(plain, text)
     text = _MMHG.sub(words.mmhg, text)
+    text = speak_comparisons(text)
     return _AM_PM.sub(_to_24_hours, text)
 
 

@@ -6,8 +6,13 @@ import re
 
 from app.config import TTSRouterConfig, get_tts_config
 from app.tts_pronunciation import apply_spoken_overrides, split_spoken_overrides
+from app.tts_spoken_numbers import speak_comparisons
 from app.tts_text import is_chinese, to_simplified_chinese, verbalize
 from app.tts_text_cleaner import clean_for_tts
+
+
+def _touched_by_rules(source: str) -> bool:
+    return bool(re.search(r"\d", source)) or source not in verbalize(f"1{source}", simplified=False)
 
 
 def spoken_text(
@@ -29,13 +34,15 @@ def spoken_text(
         TTSRouterConfig.model_fields["tts_normalize_providers"].default,
     )
     names = {name.strip() for name in raw.split(",") if name.strip()}
+    if not taiwanese and is_chinese(cleaned):
+        cleaned = speak_comparisons(cleaned)
     if taiwanese or (provider and provider not in names) or not is_chinese(cleaned):
         return apply_spoken_overrides(cleaned, spoken_entries) if spoken_entries else cleaned
     if not spoken_entries:
         return verbalize(cleaned)
-    # 來源帶數字的詞（型號）先拿掉再改寫數字；其餘的詞留在原句裡，改寫時才看得到前後文
+    # 來源帶數字的詞（型號）與規則自己會改寫的單位（mmHg）先拿掉再改寫數字；其餘的詞留在原句裡，改寫時才看得到前後文
     # （「.125mg」的 mg、「比例1:10」的比例），改寫完再換成讀法。
-    numbered = tuple(entry for entry in spoken_entries if re.search(r"\d", entry[0]))
+    numbered = tuple(entry for entry in spoken_entries if _touched_by_rules(entry[0]))
     others = tuple(entry for entry in spoken_entries if entry not in numbered)
     spoken = []
     for is_override, part in split_spoken_overrides(cleaned, numbered):

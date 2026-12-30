@@ -55,6 +55,9 @@ def test_tts_failure_hides_upstream_details():
 @pytest.mark.parametrize(("text", "cleaned"), [
     ("血糖<70或>250請聯絡醫師", "血糖<70或>250請聯絡醫師"),
     (">180請回診", ">180請回診"),
+    (">=180請回診", ">=180請回診"),
+    # 中間有空格的是引言：「> 3 個重點」不能念成「大於三個重點」。
+    ("> 3 個重點", "3 個重點"),
     ("> 引言<br>第二行</p>", "引言第二行"),
 ])
 def test_comparisons_are_not_markup(text, cleaned):
