@@ -449,7 +449,7 @@ _SHARE_BEFORE = re.compile(
 _SOME_BEFORE = re.compile(r"(?:有|僅|只|至少|最多)[ \u3000]?$")
 _GROUP_AFTER = re.compile(rf"{_GAP}(?:醫[師護]|護理|診所|醫院|門診|診間|科別|院所|[\u4e00-\u9fff]{1,3}者)")
 _SHARE_AFTER = re.compile(
-    rf"{_GAP}(?:的|以[上下]|左右|[病患民個]|人|(?:候診|就診|受試|受訪)者|員工|醫師(?:會|都|皆|已)|劑|藥|[份量成圈湯茶吋英]|小匙|大匙|小時|點鐘|{_PILLS})"
+    rf"{_GAP}(?:的|以[上下]|左右|[病患民個]|人|(?:候診|就診|受試|受訪)者|員工|學生|同學|醫師(?:會|都|皆|已)|劑|藥|[份量成圈湯茶吋英]|小匙|大匙|小時|點鐘|{_PILLS})"
 )
 # 緊接在「比例為、佔、剩餘」後面的範圍是分數；「劑量調整期間為」說的是日期。
 _SHARE_RANGE = re.compile(
@@ -613,8 +613,8 @@ def _dose_range(words: _Words, match: _Match) -> str:
     # （2026-12-30 Breeze 聽寫）。「一粒到兩粒」「半粒到一粒」聽得清楚，不改。
     # 前面沒講「每次、每日」時，單說「上濟兩粒」會像一天的上限：只差半顆的念「抑是」，
     # 更寬的念「至少…，上濟…」，「1.5-3粒」說成二選一會漏掉中間的兩粒。
-    sentence = re.split(r"[。；;！？!?]", _line_before(match))[-1]
-    if _EACH_TIME.search(sentence):
+    clause = re.split(r"[，,。；;！？!?]", _line_before(match))[-1]
+    if _EACH_TIME.search(clause):
         return "，上濟".join(spoken)
     return "，抑是".join(spoken) if amounts[1] - amounts[0] == 0.5 else f"至少{spoken[0]}，上濟{spoken[1]}"
 
