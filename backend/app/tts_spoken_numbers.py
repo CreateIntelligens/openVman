@@ -515,6 +515,8 @@ _HALF_OF = re.compile(rf"{_GAP}{_PILLS}")
 def _ordinal_pair(match: _Match) -> str:
     """「第2/3劑」：共三劑還是第二、三劑看不出來，照字面念；原樣送出引擎會念成三分之二。"""
     first, second = _cardinal(int(match[1])), int(match[2])
+    if re.match(rf"{_GAP}(?:各|分別|都|皆|均)", match.string[match.end():match.end() + 4]):
+        return f"第{first}、第{_cardinal(second)}{match[3] or ''}"  # 「第2/3頁各有一張圖」是兩頁
     if match[3] == "頁":
         return f"第{first}頁，共{'兩' if second == 2 else _cardinal(second)}頁"
     return f"第{first}斜線{_cardinal(second)}{match[3] or ''}"
