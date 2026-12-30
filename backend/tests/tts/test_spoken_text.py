@@ -49,3 +49,15 @@ def test_comparisons_are_spoken_by_every_engine(provider):
     assert spoken_text(text, provider, taiwanese=False, spoken_entries=(("血糖", "血醣"),)) == (
         "血醣小於70或大於250請聯絡醫師"
     )
+
+
+def test_a_sentence_of_only_digits_is_read_in_mandarin():
+    """逐句合成時電話可能自己一句。"""
+    assert spoken_text("02-1234-5678", "indextts", taiwanese=False) == "零二，一二三四，五六七八"
+    assert spoken_text("Call 02-1234-5678", "indextts", taiwanese=False) == "Call 02-1234-5678"
+
+
+def test_replaced_words_are_matched_before_comparisons_are_rewritten():
+    entries = (("血糖<70", "低血糖"),)
+    assert spoken_text("血糖<70或>250", "edge-tts", taiwanese=False, spoken_entries=entries) == "低血糖或大於250"
+    assert spoken_text("血糖<70或>250", "indextts", taiwanese=False, spoken_entries=entries) == "低血糖或大于两百五十"

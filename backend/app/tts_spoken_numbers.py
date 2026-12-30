@@ -240,10 +240,13 @@ def _clock_range(words: _Words, match: _Match) -> str:
     return f"{start}到{end}"
 
 
+_RATIO = r"\d+(?:\.\d+)?[:：]\d+(?:\.\d+)?"
+
+
 def _ratio(match: _Match) -> str:
     return match["lead"] + re.sub(
         _UNTIL, "到",
-        re.sub(r"(\d+)[:：](\d+)", lambda m: f"{_quantity(m[1])}比{_quantity(m[2])}", match["ratio"]),
+        re.sub(r"([\d.]+)[:：]([\d.]+)", lambda m: f"{_quantity(m[1])}比{_quantity(m[2])}", match["ratio"]),
     )
 
 
@@ -447,9 +450,9 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         # LLM 的清單常漏掉序號後的空白：「1.2樓報到」不是 1.2 樓。
         (r"^(\d{1,2})\.(?=\d{1,3}(?:樓|月|號|診)|\d{3,}\s?元)", lambda m: f"{_cardinal(int(m[1]))}，"),
         # 比例要在時間之前。
-        (rf"(?P<lead>(?:比例|稀釋|混合|調配|濃度比|配比|漂白水|原液|兌水)[^\d，。；\n]{{0,4}})(?P<ratio>\d+[:：]\d+(?:{_UNTIL}\d+[:：]\d+)?){_CLOCK_END}",
+        (rf"(?P<lead>(?:比例|稀釋|混合|調配|濃度比|配比|漂白水|原液|兌水)[^\d，。；\n]{{0,4}})(?P<ratio>{_RATIO}(?:{_UNTIL}{_RATIO})?){_CLOCK_END}",
          _ratio),
-        (rf"(?P<lead>)(?<![0-9:：])(?P<ratio>\d+[:：]\d+)(?={_GAP}(?:的)?(?:比例|稀釋|混合|調配|配比|兌水))", _ratio),
+        (rf"(?P<lead>)(?<![0-9:：.])(?P<ratio>{_RATIO})(?={_GAP}(?:的)?(?:比例|稀釋|混合|調配|配比|兌水))", _ratio),
         # 日期要在分數與範圍之前。
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}}){_UNTIL}"
          rf"(?P<end>{_YEAR}\2\d{{1,2}}\2\d{{1,2}}|{_MONTH_DAY})(?![0-9/-])", _dates),

@@ -34,10 +34,15 @@ def spoken_text(
         TTSRouterConfig.model_fields["tts_normalize_providers"].default,
     )
     names = {name.strip() for name in raw.split(",") if name.strip()}
-    if not taiwanese and is_chinese(cleaned):
-        cleaned = speak_comparisons(cleaned)
-    if taiwanese or (provider and provider not in names) or not is_chinese(cleaned):
-        return apply_spoken_overrides(cleaned, spoken_entries) if spoken_entries else cleaned
+    # 逐句送來時，電話或時間可能自己一句，沒有漢字也沒有英文字母，照華語念。
+    mandarin = not taiwanese and (is_chinese(cleaned) or not re.search(r"[^\W\d_]", cleaned))
+    if not mandarin:
+        return apply_spoken_overrides(cleaned, spoken_entries)
+    if provider and provider not in names:
+        return "".join(
+            part if is_override else speak_comparisons(part)
+            for is_override, part in split_spoken_overrides(cleaned, spoken_entries)
+        )
     if not spoken_entries:
         return verbalize(cleaned)
     # 來源帶數字的詞（型號）與規則自己會改寫的單位（mmHg）先拿掉再改寫數字；其餘的詞留在原句裡，改寫時才看得到前後文
