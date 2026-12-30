@@ -368,6 +368,28 @@ def test_reading_twice_changes_nothing(text):
     assert speak_taiwanese_numbers(once) == once
 
 
+@pytest.mark.parametrize("unit", [
+    "粒", "擺", "工", "錠", "包", "個", "日", "月", "年", "人", "樓", "號", "點", "禮拜", "點鐘", "小時", "個月", "公分", "公斤", "毫升",
+])
+@pytest.mark.parametrize("speak", [speak_mandarin_numbers, speak_taiwanese_numbers])
+@pytest.mark.parametrize("dash", ["-", "~", " - "])
+def test_a_range_with_the_unit_on_both_sides_says_to(speak, unit, dash):
+    """詞表會把顆換成粒、天換成工，單位不能用列舉的。"""
+    assert speak(f"5{unit}{dash}6{unit}") == f"五{unit}到六{unit}"
+
+
+@pytest.mark.parametrize(("text", "spoken"), {
+    "1粒-2粒": "一粒到兩粒",
+    "1月1日-1月3日休診": "一月一日到一月三日休診",
+    "12月1日-3日": "十二月一日到三日",
+    "8點30分-12點": "八點三十分到十二點",
+    "第1號-第3號": "第一號到第三號",
+    "體溫-38度": "體溫-三十八度",
+}.items())
+def test_ranges_of_dates_and_hours(text, spoken):
+    assert speak_taiwanese_numbers(text) == spoken
+
+
 def test_word_table_sees_the_original_digits(monkeypatch):
     """國字數字過詞表會被換壞（一一零→數個仔空），所以查表時一定要還是阿拉伯數字。"""
     asked = []

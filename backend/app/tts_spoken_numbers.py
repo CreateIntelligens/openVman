@@ -542,8 +542,10 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"{_START}(\d\d)(?={_GAP}折)", lambda m: _digits(m[1]) if m[1][1] != "0" else _DIGITS[int(m[1][0])]),
         (rf"{_DOLLAR}{_SUM}(?:{_UNTIL}(?:{_DOLLAR})?{_SUM})?(?:{_GAP}元)?(?![0-9])", partial(_money, words)),
         *(_TAIWANESE_DOLLARS if words is _TAIWANESE else ()),
-        # 兩邊都帶同一個單位的範圍：5mg-10mg、10元-20元。
-        (rf"(?<=\d)({_GAP}(?:{_UNITS}|[箍度歲次天顆%％])){_DASH}(?=(?:{_NUMBER})\1)", lambda m: f"{m[1]}到"),
+        # 兩邊都帶同一個單位的範圍：5mg-10mg、1粒-2粒、8點-12點。不列單位：詞表會換字（顆→粒、天→工），列了會漏。
+        (rf"(?<=\d)({_GAP}(?:{_UNITS}|[%％]|[\u4e00-\u9fff]{{1,2}})){_DASH}(?=第?(?:{_NUMBER})\1)", lambda m: f"{m[1]}到"),
+        # 日期與時刻的兩邊單位不一定相同：1月1日-1月3日、8點30分-12點。
+        (rf"(?<=\d)([日號點分]){_DASH}(?=\d{{1,2}}[月日號點])", lambda m: f"{m[1]}到"),
         # 負數只認溫度與百分比；「體溫-38.5度」的橫線是隔開，不是負號。
         # 「0.5 -1%」是表格複製來的範圍，也不是負號。
         (rf"(?<!\d )(?<![0-9A-Za-z{re.escape('-–−)）')}])-(\d{{1,3}}(?:\.\d+)?)(?={_GAP}(度|[%％]|公[斤分]|kg|cm)|{_GAP}[~～〜至到]{_GAP}[-−]?\d+(?:\.\d+)?{_GAP}度)",
