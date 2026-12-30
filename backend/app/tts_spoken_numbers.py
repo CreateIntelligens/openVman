@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 3
+RULES_VERSION = 4
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -508,10 +508,38 @@ def _hotline(match: _Match) -> str:
 
 # ── 分數、範圍、數量 ───────────────────────────────────────────────────
 
+_PILLS = "[顆粒錠片包匙杯碗]"
+_HALF_OF = re.compile(rf"{_GAP}{_PILLS}")
+
+
+def _ordinal_pair(match: _Match) -> str:
+    """「第2/3劑」：共三劑還是第二、三劑看不出來，照字面念；原樣送出引擎會念成三分之二。"""
+    first, second = _cardinal(int(match[1])), int(match[2])
+    if re.match(rf"{_GAP}(?:各|分別|都|皆|均)", match.string[match.end():match.end() + 4]):
+        return f"第{first}、第{_cardinal(second)}{match[3] or ''}"  # 「第2/3頁各有一張圖」是兩頁
+    if match[3] == "頁":
+        return f"第{first}頁，共{'兩' if second == 2 else _cardinal(second)}頁"
+    return f"第{first}斜線{_cardinal(second)}{match[3] or ''}"
+
+
+def _mixed_number(words: _Words, match: _Match) -> str:
+    """「1 1/2粒」→「一粒閣半粒」（一二分之一、一粒半都聽不清楚）；「1 1/4吋」→「一又四分之一吋」。"""
+    whole = "兩" if match[1] == "2" else _cardinal(int(match[1]))
+    top, bottom, unit = int(match[2]), int(match[3]), match[4]
+    if not 0 < top < bottom:
+        return match[0]
+    if (top, bottom) == (1, 2) and re.fullmatch(_PILLS, unit):
+        return f"{whole}{unit}閣半{unit}" if words is _TAIWANESE else f"{whole}{unit}半"
+    return f"{whole}又{_cardinal(bottom)}分之{_cardinal(top)}{unit}"
+
+
 def _fraction(match: _Match) -> str:
+    before = match.string[max(0, match.start() - 2):match.start()].rstrip()
     if match[1].startswith("0") or match[2].startswith("0"):
         return match[0]
     top, bottom = int(match[1]), int(match[2])
+    if (top, bottom) == (1, 2) and _HALF_OF.match(match.string, match.end()) and not re.search(r"[0-9零一二兩三四五六七八九十又]$", before):
+        return "半"
     if 0 < top < bottom <= 10:
         return f"{_cardinal(bottom)}分之{_cardinal(top)}"
     if 60 <= top <= 260 and 30 <= bottom <= 160 and top > bottom:
@@ -588,6 +616,9 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
         (rf"((?:時間|時段|門診|看診|營業|{_WEEK}[一二三四五六日天]|(?:{_WEEK}|\d/\d{{1,2}}|日){_GAPS}{_DAYS})[ \u3000：:，,為是]{{0,3}})"
          rf"([01]\d|2[0-3])([0-5]\d)({_UNTIL})([01]\d|2[0-3])([0-5]\d)(?![0-9,.:：/-])(?!{_MEASURE})",
          lambda m: f"{m[1]}{m[2]}:{m[3]}{m[4]}{m[5]}:{m[6]}"),
+        (rf"第{_GAP}(\d{{1,2}}){_GAP}/{_GAP}(\d{{1,2}})(?![0-9/]){_GAP}([劑頁次針期階段]?)", _ordinal_pair),
+        (rf"{_START}(\d{{1,2}})(?:[ \u3000]|{_GAP}又{_GAP})(\d)/(\d{{1,2}})(?![0-9/]){_GAP}({_PILLS}|吋|英[寸吋]|小時|點鐘)",
+         partial(_mixed_number, words)),
         # 日期要在分數與範圍之前。
         (rf"(?P<lead>{_WEEK}{_GAPS}{_DAYS}{_GAPS}[：:，,]?{_GAP})(?P<start>{_MONTH_DAY})(?!{_MEASURE}|{_GAP}的)", _dates),
         (rf"{_START}(?P<start>{_YEAR}([-/.])\d{{1,2}}\2\d{{1,2}}){_UNTIL}"
