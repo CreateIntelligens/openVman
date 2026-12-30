@@ -718,6 +718,8 @@ def test_date_with_words_before_the_closure(text, spoken):
 
 @pytest.mark.parametrize(("text", "table_input"), {
     "型號１２３": "型號１２３",
+    "１２３４５/１２/３１休診": "12345/12/31休診",
+    "１２/３１/１２３４５休診": "12/31/12345休診",
     "型號１２３，１／５休診": "型號１２３，1月5日休診",
     "{型|１/２}１/５休診": "{型|１/２}1月5日休診",
 }.items())
