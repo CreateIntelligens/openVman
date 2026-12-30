@@ -718,6 +718,8 @@ def test_date_with_words_before_the_closure(text, spoken):
 
 @pytest.mark.parametrize(("text", "table_input"), {
     "型號１２３": "型號１２３",
+    "１２３４５/１２/３１休診": "12345/12/31休診",
+    "１２/３１/１２３４５休診": "12/31/12345休診",
     "型號１２３，１／５休診": "型號１２３，1月5日休診",
     "{型|１/２}１/５休診": "{型|１/２}1月5日休診",
 }.items())
@@ -750,13 +752,11 @@ def test_word_table_sees_the_original_digits(monkeypatch):
     "分機" + "1、" * 2040, "下晡" + "時段" * 2000 + "14:00", "119，" * 1024, "a." * 2048 + "1",
     ("，" + "或是" * 14 + "的119") * 128,
     "每週" + "（一）" * 1360, "每週（一" + "、三" * 2040, "日（" * 2048, "1/2、" * 1024, "一月二日、" + "1/2、" * 1020, "每週（一）、（二）" * 450, "1%" * 750 + "1日(三)" * 519,
-    "1/5王醫師" * 680, "1/5王、" * 800, "比例1/2-2/3" * 450,
+    "1/5王醫師" * 680, "1/5王、" * 800, "比例1/2-2/3" * 450, "0/" * 2048, "1.5-" * 1024,
 ])
 def test_long_input_stays_fast(text):
     """合成上限 4096 字；規則跑在 event loop 上，慢了整個 worker 都停。"""
-    started = time.process_time()
-    speak_taiwanese_numbers(text)
-    assert time.process_time() - started < 0.2
-    started = time.process_time()
-    speak_mandarin_numbers(text)
-    assert time.process_time() - started < 0.2
+    for speak in (speak_taiwanese_numbers, speak_mandarin_numbers, speak_edge_numbers, write_out_dates):
+        started = time.process_time()
+        speak(text)
+        assert time.process_time() - started < 0.2, speak.__name__
