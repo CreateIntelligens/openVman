@@ -695,7 +695,13 @@ _SPOKEN_UNIT = (
 # 「二十公克/日」的「/日」兩個引擎都念不出來，先改成「一工二十公克」。
 _PER = {"日": "工", "天": "工", "工": "工", "次": "擺", "擺": "擺", "小時": "點鐘", "點鐘": "點鐘", "分鐘": "分鐘", "週": "禮拜", "禮拜": "禮拜"}
 _PER_TIME = re.compile(rf"(?<!{_NUMERAL})({_SPOKEN_NUMBER}{_SPOKEN_UNIT}){_GAP}[/／]{_GAP}({'|'.join(_PER)})(?![一-鿿])")
-_BELOW = re.compile(rf"(?:低於|小於)(?!等於|或){_GAP}(?P<amount>(?:一(?:工|擺|點鐘|分鐘|禮拜)(?={_NUMERAL}))?{_SPOKEN_NUMBER}(?P<unit>{_SPOKEN_UNIT}))")
+_AMOUNT = rf"(?P<amount>(?:一(?:工|擺|點鐘|分鐘|禮拜)(?={_NUMERAL}))?{_SPOKEN_NUMBER}(?P<unit>{_SPOKEN_UNIT}))"
+_BELOW = re.compile(rf"(?:低於|小於)(?!等於|或){_GAP}{_AMOUNT}")
+# 「不可低於七十」講成肯定句：兩個否定（袂使無到）漏聽一個，意思就反過來。「可不可以低於」是問句，不動。
+_NOT_BELOW = re.compile(
+    r"(?<![可能])(?P<must>不可以?|不能|不得|不應|無應|不宜|請勿|切勿|莫|毋通|袂使)?(?P<no>(?(must)|[不無]))"
+    rf"(?:低於|小於|少於)(?!等於|或){_GAP}{_AMOUNT}"
+)
 _TARGET = re.compile(r"愛|應|需|須|必|目標|控制|維持|保持|不可|不得|毋通|莫|袂使|建議|標準")
 _AFTER_LOWER = re.compile(r"$|[\s，。、；：:;,！？!?）)」]|較|的|就|才|會|請|是|為|即")
 
@@ -713,7 +719,8 @@ def _below(match: _Match) -> str:
 
 
 _TAIWANESE_RULES = (
-    *_rules(_TAIWANESE), (_PER_TIME, lambda m: f"一{_PER[m[2]]}{m[1]}"), (_BELOW, _below),
+    *_rules(_TAIWANESE), (_PER_TIME, lambda m: f"一{_PER[m[2]]}{m[1]}"),
+    (_NOT_BELOW, lambda m: f"至少{'愛有' if m['must'] else ''}{m['amount']}"), (_BELOW, _below),
 )
 _MANDARIN_RULES = _rules(_MANDARIN)
 
