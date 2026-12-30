@@ -724,16 +724,21 @@ def _rules(words: _Words) -> tuple[_Rule, ...]:
 
 # 台語日期的「日」會黏到前面的數字：「三十日」VoxCPM 8 段有 5 段被聽成三十一、三十二日，病人會來錯天；
 # 改「號」8 段全對（2026-12-30 Breeze 聽寫）。「三日後、每日、住院三日」是天數，不改。
-_TAIWANESE_DATES = (
-    (re.compile(rf"(?<!個)(月{_GAP}{_DAY_NUMBER})日"), r"\1號"),
-    # 「一月五號到九日」「十五號、二十日」：前一個是日期，後面並列的也是。
-    *[(re.compile(rf"(月{_GAP}[^。；;\n]{{0,40}}號(?:，(?:拜[一二三四五六]|禮拜日))?，?{_GAP}(?:或是|抑是|[、到至和佮及或]){_GAP}{_DAY_NUMBER})日(?!後|內|份)"), r"\1號")] * 4,
-    (re.compile(rf"(?<!{_DAY_NUMBER[:-5]})({_DAY_NUMBER})日(?=，(?:拜[一二三四五六]|禮拜日))"), r"\1號"),
+_DAY_AFTER = r"(?:，(?:拜[一二三四五六]|禮拜日))?"
+# 「一月五號到九日」「十五日、二十日」：直接接在日期後面的也是日期。
+_LINKED_DATES = re.compile(
+    rf"(?<!個)月{_GAP}{_DAY_NUMBER}[日號]{_DAY_AFTER}"
+    rf"(?:，?{_GAP}(?:或是|抑是|[、到至和佮及或]){_GAP}(?:{_DAY_NUMBER}月)?{_DAY_NUMBER}[日號](?![後內份用]){_DAY_AFTER}){{0,30}}"
 )
+# 沒講月份的，後面接著星期才確定是日期。
+_WEEKDAY_DATE = re.compile(rf"(?<![一二三四五六七八九十]){_DAY_NUMBER}日(?=，(?:拜[一二三四五六]|禮拜日))")
 
-_TAIWANESE_RULES = (
-    *_rules(_TAIWANESE), *((pattern, lambda m, new=new: m.expand(new)) for pattern, new in _TAIWANESE_DATES),
-)
+
+def _say_hao(match: _Match) -> str:
+    return re.sub(r"(?<=[一二三四五六七八九十])日", "號", match[0])
+
+
+_TAIWANESE_RULES = (*_rules(_TAIWANESE), (_LINKED_DATES, _say_hao), (_WEEKDAY_DATE, _say_hao))
 _MANDARIN_RULES = _rules(_MANDARIN)
 
 
