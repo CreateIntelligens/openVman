@@ -878,7 +878,8 @@ def _tidy_slashes(text: str, words: _Words) -> str:
     return text
 
 
-_SLASHED = re.compile(r"\d+(?:[ \u3000]?[/／][ \u3000]?\d+)+")
+# 位數要有上限：不限的話，一長串數字會從每一位重掃一次。
+_SLASHED = re.compile(r"(?<!\d)\d{1,4}(?:[ \u3000]?[/／][ \u3000]?\d{1,4}(?!\d))+")
 
 
 def _tidy_slash_dates(text: str, words: _Words) -> str:
