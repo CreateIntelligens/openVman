@@ -300,7 +300,8 @@ _HOTLINES = "110|113|119|165|1922|1925|1955|1966|1995"
 _HELP = re.compile(r"電話|專線|熱線|撥|拍|打|報警|報案|救護車|急救|求助|通報|反詐")
 _CLAUSE = re.compile(r"[，,。；;、！？\n]")
 _READING = re.compile(r"(?:血糖|血壓|心跳|脈搏|體重|膽固醇|指數|數值|收縮壓|舒張壓|尿酸|身懸|身高)[^，。；\d]{0,4}$")
-_JUST_ANOTHER = re.compile(r"^(?:或是|抑是|或者|或|和|佮|還有|及|是)*$")
+# 不能把「是」單獨列進來：「或是」就有兩種拆法，重複多次時比對時間會倍增。
+_JUST_ANOTHER = re.compile(r"^(?:或[是者]?|抑是|和|佮|還有|及)*$")
 
 
 def _hotline(match: _Match) -> str:
@@ -308,11 +309,14 @@ def _hotline(match: _Match) -> str:
     after = _CLAUSE.split(match.string[match.end():match.end() + 20], maxsplit=1)[0]
     if _READING.search(before[-1]):
         return match[0]
-    # 「請拍110，或是119」：後半句只有連接詞時看前一個子句。
-    if _HELP.search(before[-1] + after) or (
-        len(before) > 1 and _JUST_ANOTHER.match(before[-1]) and _HELP.search(before[-2])
-    ):
+    if _HELP.search(before[-1] + after):
         return _digits(match[1])
+    # 「請拍110，或是119，抑是1922」：只有連接詞的子句往前看，直到講到打電話的那一句。
+    for clause in reversed(before[:-1] if _JUST_ANOTHER.match(before[-1]) else []):
+        if _HELP.search(clause):
+            return _digits(match[1])
+        if not _JUST_ANOTHER.match(clause.rstrip("0123456789")):
+            break
     return match[0]
 
 

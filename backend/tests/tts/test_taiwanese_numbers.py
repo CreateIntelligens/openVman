@@ -235,6 +235,7 @@ CASES = {
     "{200|nng7-pah4}元": "{200|nng7-pah4}元",
     "eGFR 60 ml/min": "eGFR 六十 ml/min",
     # PR 審查找到的。
+    "請拍110，或是119，抑是1922": "請拍一一零，或是一一九，抑是一九二二",
     "12:30AM開始": "半暝十二點半開始",
     "https://example.com/門診/123": "https://example.com/門診/123",
     "詳見https://a.tw/x。14:00開始": "詳見https://a.tw/x。下晡兩點開始",
@@ -279,9 +280,10 @@ def test_word_table_sees_the_original_digits(monkeypatch):
 @pytest.mark.parametrize("text", [
     "A" * 4096, "9" * 4096, "1." + "1" * 4094, "1-" * 2048, "+1-" * 1365,
     "分機" + "1、" * 2040, "下晡" + "時段" * 2000 + "14:00", "119，" * 1024, "a." * 2048 + "1",
+    ("，" + "或是" * 14 + "的119") * 128,
 ])
 def test_long_input_stays_fast(text):
     """合成上限 4096 字；規則跑在 event loop 上，慢了整個 worker 都停。"""
-    started = time.perf_counter()
+    started = time.process_time()
     speak_numbers(text)
-    assert time.perf_counter() - started < 1
+    assert time.process_time() - started < 0.2
