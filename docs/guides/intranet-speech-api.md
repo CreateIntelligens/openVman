@@ -75,7 +75,9 @@ curl https://<站台網址>/api/speech/v1/audio/speech \
 | `input` | 必填，最多 4096 字 |
 | `model` | 預設 `indextts`；其他見上面的表。音檔格式看 `models` 的 `response_format` |
 | `voice` | 聲音 ID，見 `voices`；省略時用該引擎的預設聲音 |
+| `table` | 只給 `cosyvoice`、`voxcpm`：用哪一版詞表把華語換成台語用詞。省略時用該模型的預設（`models` 的 `default_table`）。`none` 代表 `input` 已經是台語用字，照念不換，數字也不改 |
 
+- 沒有的詞表版本回 400，錯誤訊息會列出目前有哪些版本。
 - 只跑你指定的引擎，失敗就回 502，不會換別家；自架模型的文字不會送到公司外部。
 - 不轉檔：`response_format` 只能省略，或填該引擎原生的格式。`speed` 只接受 1。
 
