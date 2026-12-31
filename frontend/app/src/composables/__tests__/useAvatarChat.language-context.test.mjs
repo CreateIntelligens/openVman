@@ -183,3 +183,13 @@ test("switching away and back only trusts the newest answer, even if the first o
   await first;
   assert.deepEqual(routes.available.value, ["zh", "en"]);
 });
+
+test("a language turned off earlier stays off after the admin hides and reopens it", async (t) => {
+  const { routes, offer } = harness(t);
+  await offer(["zh", "en", "nan"]);
+  routes.setActive(["zh", "en"]);
+  await offer(["zh", "en"]);
+  routes.setActive(["zh"]);
+  await offer(["zh", "en", "nan"]);
+  assert.deepEqual(routes.active.value, ["zh"]);
+});

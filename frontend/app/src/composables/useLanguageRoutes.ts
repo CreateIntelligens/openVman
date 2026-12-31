@@ -77,9 +77,11 @@ export function useLanguageRoutes(projectId: () => string) {
   /** 一次換成這幾種；一種都沒有就不理（至少留一條），清單還是舊專案的也不寫。 */
   function setActive(routes: string[]): void {
     if (!ready.value) return
-    const off = available.value.filter((route) => !routes.includes(route))
-    if (off.length === available.value.length) return
-    offMap.value = { ...offMap.value, [projectId()]: off }
+    const turnedOff = available.value.filter((route) => !routes.includes(route))
+    if (turnedOff.length === available.value.length) return
+    // 後台暫時沒開的語言不在這張清單上，之前關掉的紀錄要留著，重新開放時才不會又冒出來。
+    const hidden = [...off.value].filter((route) => !available.value.includes(route))
+    offMap.value = { ...offMap.value, [projectId()]: [...hidden, ...turnedOff] }
     writePref(STORAGE_KEYS.LANGUAGE_ROUTES_OFF, JSON.stringify(offMap.value))
   }
 
