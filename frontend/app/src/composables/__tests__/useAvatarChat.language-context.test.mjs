@@ -40,7 +40,11 @@ function harness(t) {
     requests.push({ url, init, resolve });
   });
   const routes = useLanguageRoutes(() => "test-project");
-  routes.available.value = ["zh", "nan"];
+  const offer = async (available) => {
+    const loading = routes.load();
+    requests.pop().resolve({ json: async () => ({ available }) });
+    await loading;
+  };
   const chat = useAvatarChat({
     mode: "text",
     onUtteranceComplete: (text, context) => replies.push({
@@ -53,11 +57,12 @@ function harness(t) {
     requests[index].resolve({ ok: true, json: async () => ({ reply }) });
     return settle();
   };
-  return { chat, routes, requests, replies, respond };
+  return { chat, routes, requests, replies, respond, offer };
 }
 
 test("Taiwanese, independent visual reply, Mandarin and typed replies keep their own language", async (t) => {
-  const { chat, requests, replies, respond } = harness(t);
+  const { chat, requests, replies, respond, offer } = harness(t);
+  await offer(["zh", "nan"]);
   await chat.connect();
   chat.sendMessage("台語問題", undefined, undefined, "nan");
   await respond(0, "台語回答");
@@ -85,7 +90,8 @@ test("Taiwanese, independent visual reply, Mandarin and typed replies keep their
 });
 
 test("two rapid requests discard a late Taiwanese response without changing Mandarin TTS", async (t) => {
-  const { chat, requests, replies, respond } = harness(t);
+  const { chat, requests, replies, respond, offer } = harness(t);
+  await offer(["zh", "nan"]);
   await chat.connect();
   chat.sendMessage("舊問題", undefined, undefined, "nan");
   chat.sendMessage("新問題", undefined, undefined, "zh");
@@ -101,7 +107,8 @@ test("two rapid requests discard a late Taiwanese response without changing Mand
 });
 
 test("a response superseded while parsing JSON cannot publish its language", async (t) => {
-  const { chat, requests, replies, respond } = harness(t);
+  const { chat, requests, replies, respond, offer } = harness(t);
+  await offer(["zh", "nan"]);
   await chat.connect();
   chat.sendMessage("舊台語", undefined, undefined, "nan");
   let finishJson;
@@ -114,4 +121,75 @@ test("a response superseded while parsing JSON cannot publish its language", asy
   assert.equal(replies.length, 1);
   assert.deepEqual(replies[0].context, { source: "text", speechLanguage: null });
   assert.equal(replies[0].tts.provider, "gemini-tts");
+});
+
+test("answering in Taiwanese works even when the user does not speak it", async (t) => {
+  const { routes, offer } = harness(t);
+  // 清單還沒回來：手上可能是上一個專案的，不寫偏好，也不用台語念。
+  routes.available.value = ["zh", "nan"];
+  routes.setActive(["zh"]);
+  assert.deepEqual(routes.active.value, ["zh", "nan"]);
+  assert.equal(routes.ttsProviderFor("gemini-tts", "nan").switched, false);
+
+  await offer(["zh", "nan"]);
+  routes.setActive(["zh"]);
+  assert.deepEqual(routes.active.value, ["zh"]);
+  assert.equal(routes.asrFormFields().language_routes, "zh");
+  assert.deepEqual(routes.ttsRoutes("nan"), ["zh", "nan"]);
+  assert.deepEqual(routes.ttsRoutes("zh"), ["zh"]);
+  assert.equal(routes.ttsProviderFor("gemini-tts", "nan").provider, "cosyvoice");
+
+  // 至少留一種；專案沒有台語時不能憑空補上。
+  routes.setActive([]);
+  assert.deepEqual(routes.active.value, ["zh"]);
+  await offer(["zh", "en"]);
+  assert.deepEqual(routes.ttsRoutes("nan"), ["zh", "en"]);
+  assert.equal(routes.ttsProviderFor("gemini-tts", "nan").switched, false);
+});
+
+test("a slow answer for the previous project never replaces the current project's languages", async (t) => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const pending = [];
+  globalThis.fetch = (url) => new Promise((resolve) => {
+    pending.push((available) => resolve({ json: async () => ({ available }) }));
+  });
+  let project = "old";
+  const routes = useLanguageRoutes(() => project);
+  pending.length = 0;
+  const slow = routes.load();
+  project = "new";
+  const fast = routes.load();
+  assert.equal(routes.ready.value, false);
+  pending[1](["zh", "en"]);
+  await fast;
+  pending[0](["zh", "nan"]);
+  await slow;
+  assert.deepEqual(routes.available.value, ["zh", "en"]);
+});
+
+test("switching away and back only trusts the newest answer, even if the first one fails late", async (t) => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const pending = [];
+  globalThis.fetch = () => new Promise((resolve, reject) => { pending.push({ resolve, reject }); });
+  const routes = useLanguageRoutes(() => "a");
+  pending.length = 0;
+  const first = routes.load();
+  const second = routes.load();
+  pending[1].resolve({ json: async () => ({ available: ["zh", "en"] }) });
+  await second;
+  pending[0].reject(new Error("late failure"));
+  await first;
+  assert.deepEqual(routes.available.value, ["zh", "en"]);
+});
+
+test("a language turned off earlier stays off after the admin hides and reopens it", async (t) => {
+  const { routes, offer } = harness(t);
+  await offer(["zh", "en", "nan"]);
+  routes.setActive(["zh", "en"]);
+  await offer(["zh", "en"]);
+  routes.setActive(["zh"]);
+  await offer(["zh", "en", "nan"]);
+  assert.deepEqual(routes.active.value, ["zh"]);
 });
