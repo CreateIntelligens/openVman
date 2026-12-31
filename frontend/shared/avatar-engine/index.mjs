@@ -107,6 +107,7 @@ export class AvatarEngine {
   createWorker(url) {
     // Classic workers must be same-origin. The bootstrap imports CORS-served assets from the SDK origin.
     const base = new URL("./", url).href;
+    if (this.workerBootstrap) URL.revokeObjectURL(this.workerBootstrap);
     this.workerBootstrap = URL.createObjectURL(
       new Blob(
         [

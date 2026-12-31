@@ -120,30 +120,15 @@ export class StreamingPlaybackController {
       }
     }
 
-    if (this.worker) {
-      this.worker.terminate();
+    try {
+      await this.bootWorker(workerUrl, modelPath);
+    } catch (error) {
+      if (error?.permanent) throw error;
+      // One dropped connection used to send the whole page back to the original engine.
+      await new Promise((resolve) => setTimeout(resolve, this.options.retryDelayMs ?? 500));
+      if (this.state === STREAM_STATES.DISPOSED) throw error;
+      await this.bootWorker(workerUrl, modelPath);
     }
-
-    this.worker = this.options.createWorker ? this.options.createWorker(workerUrl) : new Worker(workerUrl);
-
-    await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Worker init timeout (15s)')), 15000);
-      this.worker.onmessage = (event) => {
-        const msg = event.data;
-        if (msg.type === 'INIT_READY') {
-          clearTimeout(timeout);
-          resolve();
-        } else if (msg.type === 'ERROR') {
-          clearTimeout(timeout);
-          reject(new Error(msg.error));
-        }
-      };
-      this.worker.onerror = (err) => {
-        clearTimeout(timeout);
-        reject(err);
-      };
-      this.worker.postMessage({ type: 'INIT', modelPath });
-    });
 
     // Attach regular worker message dispatcher
     this.worker.onmessage = (event) => this.handleWorkerMessage(event.data);
@@ -155,6 +140,30 @@ export class StreamingPlaybackController {
     });
     this.setState(STREAM_STATES.READY);
     return { ready: true };
+  }
+
+  /** Start a worker and wait until its model is loaded. */
+  async bootWorker(workerUrl, modelPath) {
+    this.worker?.terminate();
+    this.worker = this.options.createWorker ? this.options.createWorker(workerUrl) : new Worker(workerUrl);
+    await new Promise((resolve, reject) => {
+      const fail = (message, permanent = false) => {
+        clearTimeout(timeout);
+        reject(Object.assign(new Error(message), { permanent }));
+      };
+      // Already a long wait: trying again would only double it.
+      const timeout = setTimeout(() => fail('Worker init timeout (15s)', true), 15000);
+      this.worker.onmessage = ({ data }) => {
+        if (data.type === 'INIT_READY') {
+          clearTimeout(timeout);
+          resolve();
+        } else if (data.type === 'ERROR') {
+          fail(data.error, data.permanent);
+        }
+      };
+      this.worker.onerror = (event) => fail(event.message || 'Worker failed to load');
+      this.worker.postMessage({ type: 'INIT', modelPath });
+    });
   }
 
   handleWorkerMessage(msg) {
