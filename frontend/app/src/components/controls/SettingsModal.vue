@@ -227,8 +227,10 @@ function handleTtsProviderDraftChange(id: string): void {
 const activeTtsProvider = computed(() =>
   props.ttsProviders.find(p => p.id === draftTtsProvider.value)
 )
-// 只有一個引擎的人沒得選，不要多出一個看不懂的欄位。
-const showEnginePicker = computed(() => props.ttsProviders.length > 1)
+// 只有一個引擎的人沒得選，不要多出一個看不懂的欄位；但存著的引擎已不在清單裡時要能換過去。
+const showEnginePicker = computed(() =>
+  props.ttsProviders.some((provider) => provider.id !== props.ttsProvider)
+)
 
 const projectOptions = computed(() =>
   props.projects.map((p) => ({ value: p.project_id, label: p.label || p.project_id }))

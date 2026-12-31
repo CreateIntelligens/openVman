@@ -18,6 +18,13 @@ test("the voice engine sits right before the voice it decides, outside the advan
 });
 
 test("an account with a single engine only sees the voice", () => {
-  assert.match(modal, /showEnginePicker = computed\(\(\) => props\.ttsProviders\.length > 1\)/);
+  const [, body] = modal.match(/showEnginePicker = computed\(\(\) =>\s*(props\.ttsProviders\.some\([^\n]+\))\s*\)/);
+  const shown = (ids, current) => new Function("props", `return ${body}`)(
+    { ttsProviders: ids.map((id) => ({ id })), ttsProvider: current },
+  );
+  assert.equal(shown(["edge-tts"], "edge-tts"), false);
+  assert.equal(shown(["auto", "edge-tts"], "auto"), true);
+  // 存著的引擎已經停用：只剩一個也要顯示，才換得過去。
+  assert.equal(shown(["edge-tts"], "voxcpm"), true);
   assert.match(modal, /v-if="showEnginePicker" class="field-card"/);
 });
