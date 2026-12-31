@@ -123,14 +123,15 @@ class HanjiConverter:
     async def convert_async(self, text: str, version: str) -> str:
         if not self.enabled:
             return text
-        if self.local:
-            return await asyncio.to_thread(self._convert_locally, text, version)
         try:
-            async with asyncio.timeout(self.timeout), httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.get(
-                    self.url,
-                    params={"text": write_out_dates(text), "version": version, "log_unknown": "false"},
-                )
+            async with asyncio.timeout(self.timeout):
+                if self.local:
+                    return await asyncio.to_thread(self._convert_locally, text, version)
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    response = await client.get(
+                        self.url,
+                        params={"text": write_out_dates(text), "version": version, "log_unknown": "false"},
+                    )
         except TimeoutError as exc:
             # 呼叫端只認 httpx.HTTPError／RuntimeError，換成 httpx 的逾時。
             raise httpx.TimeoutException(

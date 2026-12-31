@@ -9,6 +9,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
@@ -170,6 +171,17 @@ async def test_reloading_happens_off_the_event_loop(data, monkeypatch):
     await HanjiConverter(config()).convert_async("您好", "v1")
     await hanji_source_async(config())
     assert threads and threading.get_ident() not in threads
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_lookup_gives_up_like_the_remote_one(data, monkeypatch):
+    release = threading.Event()
+    monkeypatch.setattr(taigi_words, "convert", lambda text, version: release.wait(5) and text)
+    try:
+        with pytest.raises(httpx.TimeoutException):
+            await HanjiConverter(config(TTS_HANJI_TIMEOUT_SECONDS=0.05)).convert_async("您好", "v1")
+    finally:
+        release.set()
 
 
 @pytest.mark.parametrize("code", ["import no_such_module", "CNT = {}['cnt']", "def convert(text): return None"])
