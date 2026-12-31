@@ -13,7 +13,7 @@
     },
     "model": {
       "type": "string",
-      "description": "indextts、cosyvoice 或 voxcpm。",
+      "description": "模型 ID，清單見 GET /api/speech/v1/models。",
       "default": "indextts"
     },
     "voice": {
@@ -23,11 +23,12 @@
     },
     "table": {
       "type": "string",
-      "description": "Taiwanese engines only: word table version (v1, v5, v6), or none when the input is already Taiwanese."
+      "description": "只給台語模型：詞表版本（例如 v1、v5、v6），none 代表 input 已經是台語用字。省略時用該模型的預設。",
+      "default": ""
     },
     "response_format": {
       "type": "string",
-      "description": "省略，或填該引擎原生的格式：indextts 是 wav，cosyvoice、voxcpm 是 mp3。",
+      "description": "省略，或填該引擎原生的格式（見 models 的 response_format）。",
       "default": ""
     },
     "speed": {
