@@ -128,6 +128,7 @@ export function buildTtsVoiceOptions(
     voices: string[];
     voice_items?: Array<{ id: string; label?: string; in_project_scope?: boolean }>;
     in_project_scope?: boolean;
+    default_voice?: string;
   },
 ): SelectOption[] {
   if (!activeProvider) return [];
@@ -142,7 +143,13 @@ export function buildTtsVoiceOptions(
   const labels = new Map(
     (activeProvider.voice_items ?? []).map((item) => [item.id, item.label]),
   );
-  return scopeFirst(activeProvider.voices.map((v) => ({
+  // 引擎的預設聲音排第一：選單有二、三十個時，不必在中間找。
+  const isDefault = (voice: string) => voice === activeProvider.default_voice;
+  const voices = [
+    ...activeProvider.voices.filter(isDefault),
+    ...activeProvider.voices.filter((voice) => !isDefault(voice)),
+  ];
+  return scopeFirst(voices.map((v) => ({
     value: v,
     label: labels.get(v) || v,
     in_project_scope: voiceItemMap.has(v) ? voiceItemMap.get(v) : activeProvider.in_project_scope,

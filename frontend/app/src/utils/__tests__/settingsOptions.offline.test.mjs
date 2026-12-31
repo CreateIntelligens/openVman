@@ -113,3 +113,13 @@ test("opening settings refreshes TTS and ASR availability once without polling",
   assert.doesNotMatch(refreshBlock, /settings\.ttsProvider\s*=/);
   assert.doesNotMatch(refreshBlock, /settings\.ttsVoice\s*=/);
 });
+
+test("the engine's default voice comes first, but never ahead of the project's own voices", () => {
+  const voices = (scope) => optionsMod.buildTtsVoiceOptions({
+    voices: ["Achernar", "Charon", "Kore"], default_voice: "Kore",
+    voice_items: ["Achernar", "Charon", "Kore"].map((id) => ({ id, in_project_scope: scope(id) })),
+  }).map((option) => option.value);
+
+  assert.deepEqual(voices(() => true), ["Kore", "Achernar", "Charon"]);
+  assert.deepEqual(voices((id) => id !== "Kore"), ["Achernar", "Charon", "Kore"]);
+});
