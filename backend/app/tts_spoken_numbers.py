@@ -851,7 +851,7 @@ def _say_hao(match: _Match) -> str:
 
 # 「食至少一粒閣半粒」CosyVoice 會把「至少」念到後面去（4 段錯 3 段），「至少食」才穩（2026-12-31 Breeze 聽寫）。
 # 只動 _dose_range 念出來的「幾粒閣半粒」，「禁食至少八小時」不能拆。
-_EAT_AT_LEAST = re.compile(rf"(?<!禁)(食|吃|服用)至少(?=[兩{_DIGITS}十]{{1,3}}({_PILLS})閣半\2，上濟)")
+_EAT_AT_LEAST = re.compile(rf"(?<!禁)([進服吞嚼攝]食|(?<![進服吞嚼攝])食|吃|服用)至少(?=[兩{_DIGITS}十]{{1,3}}({_PILLS})閣半\2，上濟)")
 
 _TAIWANESE_RULES = (
     *_rules(_TAIWANESE), (_LINKED_DATES, _say_hao), (_WEEKDAY_DATE, _say_hao),
