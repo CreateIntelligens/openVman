@@ -266,6 +266,9 @@ describe("AccessGraph page", () => {
     const search = screen.getByRole("combobox", { name: "搜尋節點" });
     fireEvent.change(search, { target: { value: "tmp-c3d4" } });
     expect(within(screen.getByRole("listbox")).getByText("已篩掉")).toBeTruthy();
+    // 注音選字中的 Enter 不能選走第一個結果。
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+    expect(screen.getByRole("listbox")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /^臨時批次/ }));
     const listbox = screen.getByRole("listbox");

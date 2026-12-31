@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from functools import partial
 
 #: 規則改了就加一，TTS 快取才不會繼續播舊念法。
-RULES_VERSION = 7
+RULES_VERSION = 8
 
 _DIGITS = "零一二三四五六七八九"
 _Match = re.Match[str]
@@ -849,7 +849,17 @@ def _say_hao(match: _Match) -> str:
     return re.sub(r"(?<=[一二三四五六七八九十])日", "號", match[0])
 
 
-_TAIWANESE_RULES = (*_rules(_TAIWANESE), (_LINKED_DATES, _say_hao), (_WEEKDAY_DATE, _say_hao))
+# 「食至少一粒閣半粒」CosyVoice 會把「至少」念到後面去（4 段錯 3 段），「至少食」才穩（2026-12-31 Breeze 聽寫）。
+# 只動 _dose_range 念出來的「幾粒閣半粒」，而且「食」要自己是一個詞（睏前食、逐擺食）；
+# 禁食、餵食、進食這種詞列不完，前面不是停頓或時間就不動。
+_EAT_AT_LEAST = re.compile(
+    rf"(?<![^\s，。、；：:前後時擺次遍工日天頓餐請])(食|吃|服用)至少(?=[兩{_DIGITS}十]{{1,3}}({_PILLS})閣半\2，上濟)"
+)
+
+_TAIWANESE_RULES = (
+    *_rules(_TAIWANESE), (_LINKED_DATES, _say_hao), (_WEEKDAY_DATE, _say_hao),
+    (_EAT_AT_LEAST, lambda m: f"至少{m[1]}"),
+)
 _MANDARIN_RULES = _rules(_MANDARIN)
 
 
