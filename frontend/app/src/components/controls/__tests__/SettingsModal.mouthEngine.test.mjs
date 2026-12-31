@@ -23,6 +23,16 @@ test("choosing v2 for a character without v2 data says what will be shown", () =
   assert.equal(hint("", ["original"]), "");
 });
 
+test("v2 is listed only for characters that have it, or while it is the saved choice", () => {
+  const [, body] = modal.match(/const mouthEngineOptions = computed\(\(\) => ([\s\S]*?)\)\n(?=\/\/|const)/);
+  const values = (value, choices) => new Function("draftMouthEngine", "mouthEngineChoices", `return ${body}`)(
+    { value }, { value: choices },
+  ).map((option) => option.value);
+  assert.deepEqual(values("", ["original", "v2"]), ["", "original", "v2"]);
+  assert.deepEqual(values("", ["original"]), ["", "original"]);
+  assert.deepEqual(values("v2", ["original"]), ["", "original", "v2"]);
+});
+
 test("a character with its own motions is never offered an engine", () => {
   assert.match(
     read("../../../composables/useAvatarBootstrap.ts"),
