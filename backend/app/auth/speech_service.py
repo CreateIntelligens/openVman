@@ -17,6 +17,8 @@ SPEECH_API_PREFIX = "/api/speech/v1"
 SPEECH_API_PATHS = frozenset({
     f"{SPEECH_API_PREFIX}/audio/transcriptions",
     f"{SPEECH_API_PREFIX}/audio/speech",
+    f"{SPEECH_API_PREFIX}/models",
+    f"{SPEECH_API_PREFIX}/voices",
 })
 
 

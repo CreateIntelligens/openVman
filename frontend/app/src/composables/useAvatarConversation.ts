@@ -218,9 +218,9 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
     replySpeech.collect(text);
   }
 
-  /** 設定選了台語；專案沒開台語，或在「可以使用的語言」關掉了，就當作沒選。 */
+  /** 設定選了用台語回答；專案沒開台語就當作沒選。 */
   function repliesInTaiwanese(): boolean {
-    return languageRoutes.taiwaneseOn.value
+    return languageRoutes.taiwaneseAvailable.value
       && choosesTaiwanese(window.location.search, settings.lockedLanguage);
   }
 
@@ -237,7 +237,7 @@ export function useAvatarConversation({ settings, stage, languageRoutes, turnTim
       reuse: false,
       extraBody: {
         project_id: settings.projectId,
-        language_routes: languageRoutes.active.value.join(","),
+        language_routes: languageRoutes.ttsRoutes(speechLanguage).join(","),
         speech_language: speechLanguage ?? "",
       },
     };

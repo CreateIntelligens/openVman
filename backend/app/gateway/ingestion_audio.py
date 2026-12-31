@@ -479,7 +479,7 @@ def _provider_ready(cfg, name: str, project_id: str = "") -> bool:
 
 
 # 內網語音 API 可以指定的引擎。
-SINGLE_ENGINES = ("breeze", GEMINI_LIVE_BATCH)
+SINGLE_ENGINES = ("breeze", GEMINI_LIVE_BATCH, "openai")
 _VOCABULARY_SEPARATORS = re.compile(r"[,，、;；\n]+")
 
 
@@ -490,7 +490,7 @@ async def transcribe_with(
 
     對話用的 transcribe() 會清空可疑段落、收掉重複句、失敗換下一家；批次呼叫端要的是
     引擎原本的結果，自己決定用不用。Breeze 的回應原樣交回（text、suspect、reasons、
-    avg_logprob、compression_ratio、duration）；Gemini 只有 text。失敗直接丟例外。
+    avg_logprob、compression_ratio、duration）；Gemini、OpenAI 只有 text。失敗直接丟例外。
     """
     cfg = get_tts_config()
     seconds = asr_node_seconds(cfg, audio_seconds)
@@ -513,12 +513,14 @@ async def transcribe_with(
             file_path, "speech-api", vocabulary_loader=vocabulary,
         )}
 
+    async def openai() -> dict:
+        return {"text": await _transcribe_openai(file_path, "speech-api", prompt)}
+
+    run = {"breeze": breeze, GEMINI_LIVE_BATCH: gemini_live, "openai": openai}[engine]
     started = time.monotonic()
     try:
         try:
-            result = await asyncio.wait_for(
-                breeze() if engine == "breeze" else gemini_live(), seconds,
-            )
+            result = await asyncio.wait_for(run(), seconds)
         except TimeoutError:
             raise HopTimeout("total", seconds, engine) from None
     except Exception as exc:

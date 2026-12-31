@@ -26,6 +26,8 @@ class SynthesizeRequest:
     timeout_seconds: float = 0.0
     #: 整段音檔的快取鍵與 VoxCPM 必須使用同一份讀音表。
     pronunciation: PronunciationTable | None = None
+    #: text 已經是要念的台語用字，台語引擎不要再查一次詞表。
+    taiwanese_ready: bool = False
 
 
 @dataclass(frozen=True, slots=True)

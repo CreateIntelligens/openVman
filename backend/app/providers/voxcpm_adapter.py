@@ -203,13 +203,12 @@ class VoxCPMAdapter:
             table = request.pronunciation or project_pronunciation(project_id, self._config)
             text = apply_pronunciation(text, list(table.entries))
         # Vox 的聲音全是台語，不管這一輪標成什麼語言都先查詞表，跟 CosyVoice 一樣。
-        try:
-            request = replace(
-                request,
-                text=self._hanji.convert(text, self._hanji_version),
-            )
-        except (httpx.HTTPError, RuntimeError) as exc:
-            raise exempt(VoxCPMHTTPError(503, "Taiwanese word table unavailable")) from exc
+        if not request.taiwanese_ready:
+            try:
+                text = self._hanji.convert(text, self._hanji_version)
+            except (httpx.HTTPError, RuntimeError) as exc:
+                raise exempt(VoxCPMHTTPError(503, "Taiwanese word table unavailable")) from exc
+        request = replace(request, text=text)
         payload = self._build_payload(request)
 
         t0 = monotonic()
