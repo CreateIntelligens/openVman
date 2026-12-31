@@ -22,6 +22,7 @@ from app.auth.dependencies import authenticate_websocket
 from app.auth.models import AccountRole, ResourceType
 from app.auth.runtime import get_auth_runtime
 from app.gateway import ingestion_audio
+from app.providers import voice_catalog
 from app.providers.base import NormalizedTTSResult
 from app.routes import speech_api
 from app.routes import tts as tts_routes
@@ -366,6 +367,24 @@ def test_shared_account_never_sends_content_outside_even_when_granted(api, other
     api.headers["Authorization"] = f"Bearer {api.key_for('emily')}"
     assert api.post(TTS, json={"model": "edge-tts", "input": "你好"}).status_code == 200
     assert [engine for engine, _, _ in tts["sent"]] == ["cosyvoice", "edge-tts"]
+
+
+def test_voices_the_engine_no_longer_has_are_not_listed(api, other_voices, monkeypatch):
+    runtime = get_auth_runtime()
+    runtime.resources.upsert_system_resource(
+        resource_type=ResourceType.CUSTOM_VOICE, resource_id="child-female-02",
+        metadata={"provider": "cosyvoice"},
+    )
+    api.grants.append((ResourceType.CUSTOM_VOICE, "child-female-02"))
+    api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
+
+    async def on_the_engine(*_):
+        return [("young-female-02", "青年女聲 02")]
+
+    monkeypatch.setattr(voice_catalog, "fetch_cosyvoice_voices", on_the_engine)
+    monkeypatch.setattr(voice_catalog, "_live_voices", {})
+    listed = api.get(f"{BASE}/voices?model=cosyvoice").json()["data"]
+    assert [v["id"] for v in listed] == ["young-female-02"]
 
 
 def test_lists_say_exactly_what_can_be_called(api, other_voices, tts):

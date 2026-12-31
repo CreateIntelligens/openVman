@@ -43,6 +43,7 @@ from app.gateway import ingestion_audio
 from app.providers.base import SynthesizeRequest
 from app.providers.cosyvoice_adapter import COSYVOICE_PROVIDER_NAME
 from app.providers.indextts_adapter import INDEXTTS_NURSE_PROVIDER_NAME
+from app.providers.voice_catalog import hide_missing_voices
 from app.providers.voxcpm_adapter import VOXCPM_PROVIDER_NAME
 from app.routes import asr as asr_routes
 from app.routes import tts as tts_routes
@@ -353,13 +354,13 @@ class SpeechVoiceList(BaseModel):
 
 
 @router.get("/models", response_model=SpeechModelList, summary="可以用哪些語音模型")
-def list_speech_models(
+async def list_speech_models(
     current: Annotated[CurrentAccount, Depends(get_current_account)],
     runtime: Annotated[AuthRuntime, Depends(get_auth_runtime)],
 ) -> SpeechModelList:
     cfg = get_tts_config()
     shared = is_speech_service(current.user, cfg)
-    voices = _voices_by_engine(current, runtime)
+    voices = await _callable_voices(current, runtime)
     listed = [
         SpeechModel(
             id=engine, name=info.name, endpoint="audio/speech",
@@ -386,7 +387,7 @@ def list_speech_models(
 
 
 @router.get("/voices", response_model=SpeechVoiceList, summary="可以用哪些聲音")
-def list_speech_voices(
+async def list_speech_voices(
     current: Annotated[CurrentAccount, Depends(get_current_account)],
     runtime: Annotated[AuthRuntime, Depends(get_auth_runtime)],
     model: Annotated[str, Query(description="只列這個模型的聲音，例如 cosyvoice")] = "",
@@ -395,7 +396,7 @@ def list_speech_voices(
         _require_choice(model, tuple(SPEECH_ENGINES), "model")
     cfg = get_tts_config()
     shared = is_speech_service(current.user, cfg)
-    voices = _voices_by_engine(current, runtime)
+    voices = await _callable_voices(current, runtime)
     return SpeechVoiceList(data=[
         SpeechVoice(
             id=str(voice["id"]), name=str(voice.get("label") or voice["id"]), model=engine,
@@ -425,15 +426,23 @@ class IntranetSpeechRequest(BaseModel):
     speed: float = Field(1.0, ge=1, le=1, description="相容欄位，只接受 1")
 
 
-def _voices_by_engine(
-    current: CurrentAccount, runtime: AuthRuntime,
-) -> dict[str, list[dict[str, Any]]]:
-    """The voices this account may use, grouped by engine."""
+def _by_engine(providers: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     return {
         str(provider["id"]): list(provider.get("voice_items") or [])
-        for provider in voice_access.scoped_tts_providers(current, runtime)
-        if provider["id"] in SPEECH_ENGINES
+        for provider in providers if provider["id"] in SPEECH_ENGINES
     }
+
+
+async def _callable_voices(
+    current: CurrentAccount, runtime: AuthRuntime,
+) -> dict[str, list[dict[str, Any]]]:
+    """The voices this account may use and the engines still have, grouped by engine.
+
+    登錄過但引擎上已經沒有的聲音不列（CosyVoice 換機器時少了 6 個）：照清單打要打得通。
+    """
+    return _by_engine(await hide_missing_voices(
+        voice_access.scoped_tts_providers(current, runtime), get_tts_config(),
+    ))
 
 
 def _default_voice(engine: str, voices: list[dict[str, Any]]) -> str:
@@ -448,7 +457,9 @@ def _speech_voice(
 ) -> str:
     """The engine's own voice name, once the account is known to be allowed it."""
     if not voice:
-        voice = _default_voice(engine, _voices_by_engine(current, runtime).get(engine, []))
+        voice = _default_voice(
+            engine, _by_engine(voice_access.scoped_tts_providers(current, runtime)).get(engine, []),
+        )
         if not voice:
             raise HTTPException(status_code=403, detail=f"這個帳號沒有 {engine} 的聲音可用")
     try:
