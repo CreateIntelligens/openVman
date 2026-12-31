@@ -18,6 +18,7 @@ from fastapi import HTTPException, WebSocket
 from fastapi.testclient import TestClient
 
 from app import speech_slots
+from app.auth import voice_access
 from app.auth.dependencies import authenticate_websocket
 from app.auth.models import AccountRole, ResourceType
 from app.auth.runtime import get_auth_runtime
@@ -369,7 +370,9 @@ def test_shared_account_never_sends_content_outside_even_when_granted(api, other
     assert [engine for engine, _, _ in tts["sent"]] == ["cosyvoice", "edge-tts"]
 
 
-def test_voices_the_engine_no_longer_has_are_not_listed(api, other_voices, monkeypatch):
+def test_voices_the_engine_no_longer_has_are_neither_listed_nor_the_default(
+    api, other_voices, tts, monkeypatch,
+):
     runtime = get_auth_runtime()
     runtime.resources.upsert_system_resource(
         resource_type=ResourceType.CUSTOM_VOICE, resource_id="child-female-02",
@@ -383,8 +386,11 @@ def test_voices_the_engine_no_longer_has_are_not_listed(api, other_voices, monke
 
     monkeypatch.setattr(voice_catalog, "fetch_cosyvoice_voices", on_the_engine)
     monkeypatch.setattr(voice_catalog, "_live_voices", {})
+    monkeypatch.setattr(voice_access, "deployment_default_voice", lambda _: "child-female-02")
     listed = api.get(f"{BASE}/voices?model=cosyvoice").json()["data"]
-    assert [v["id"] for v in listed] == ["young-female-02"]
+    assert [(v["id"], v["default"]) for v in listed] == [("young-female-02", True)]
+    assert api.post(TTS, json={"model": "cosyvoice", "input": "你好"}).status_code == 200
+    assert tts["sent"][-1][2] == "young-female-02"
 
 
 def test_lists_say_exactly_what_can_be_called(api, other_voices, tts):

@@ -426,13 +426,6 @@ class IntranetSpeechRequest(BaseModel):
     speed: float = Field(1.0, ge=1, le=1, description="相容欄位，只接受 1")
 
 
-def _by_engine(providers: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    return {
-        str(provider["id"]): list(provider.get("voice_items") or [])
-        for provider in providers if provider["id"] in SPEECH_ENGINES
-    }
-
-
 async def _callable_voices(
     current: CurrentAccount, runtime: AuthRuntime,
 ) -> dict[str, list[dict[str, Any]]]:
@@ -440,9 +433,13 @@ async def _callable_voices(
 
     登錄過但引擎上已經沒有的聲音不列（CosyVoice 換機器時少了 6 個）：照清單打要打得通。
     """
-    return _by_engine(await hide_missing_voices(
+    providers = await hide_missing_voices(
         voice_access.scoped_tts_providers(current, runtime), get_tts_config(),
-    ))
+    )
+    return {
+        str(provider["id"]): list(provider.get("voice_items") or [])
+        for provider in providers if provider["id"] in SPEECH_ENGINES
+    }
 
 
 def _default_voice(engine: str, voices: list[dict[str, Any]]) -> str:
@@ -452,14 +449,13 @@ def _default_voice(engine: str, voices: list[dict[str, Any]]) -> str:
     return preferred if preferred in ids or not ids else ids[0]
 
 
-def _speech_voice(
+async def _speech_voice(
     current: CurrentAccount, runtime: AuthRuntime, engine: str, voice: str,
 ) -> str:
     """The engine's own voice name, once the account is known to be allowed it."""
     if not voice:
-        voice = _default_voice(
-            engine, _by_engine(voice_access.scoped_tts_providers(current, runtime)).get(engine, []),
-        )
+        # 跟 /voices 標的 default 同一個來源，查到什麼就念什麼。
+        voice = _default_voice(engine, (await _callable_voices(current, runtime)).get(engine, []))
         if not voice:
             raise HTTPException(status_code=403, detail=f"這個帳號沒有 {engine} 的聲音可用")
     try:
@@ -504,7 +500,7 @@ async def create_intranet_speech(
         cfg = get_tts_config()
         if not tts_routes._stream_engine_running(engine, cfg):
             raise HTTPException(status_code=503, detail=f"{engine} 尚未設定")
-        voice = _speech_voice(current, runtime, engine, body.voice.strip())
+        voice = await _speech_voice(current, runtime, engine, body.voice.strip())
         locale = tts_routes._tts_locale(engine, "")
         text = spoken_text(body.input, engine, taiwanese=locale == "nan")
         if not text:
