@@ -20,6 +20,23 @@ export interface AvatarCharacter {
        in_project_scope?: boolean
        /** Set by applyMouthEngines from `GET /api/v1/avatar/mouth-engines`; the catalog list itself never carries it. */
        mouth_engine?: 'v2' | 'gnm'
+       /** The engines this account may pick for itself; absent when it may not choose. */
+       mouth_engine_choices?: MouthEngineChoice[]
+}
+
+export type MouthEngineChoice = 'original' | 'v2'
+
+export function isMouthEngineChoice(value: unknown): value is MouthEngineChoice {
+       return value === 'original' || value === 'v2'
+}
+
+/**
+ * The engine a character is shown with: the account's own choice where the
+ * backend offers it for this character, else what an admin set.
+ */
+export function mouthEngineFor(character: Pick<AvatarCharacter, 'mouth_engine' | 'mouth_engine_choices'> | undefined, choice: string) {
+       if (isMouthEngineChoice(choice) && character?.mouth_engine_choices?.includes(choice)) return choice
+       return character?.mouth_engine ?? 'original'
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -64,6 +81,7 @@ export function applyMouthEngines(characters: AvatarCharacter[], body: unknown):
        const engines = asRecord(asRecord(body).engines)
        return characters.map((character) => {
               const info = asRecord(engines[character.char_id])
+              if (Array.isArray(info.choices)) character = { ...character, mouth_engine_choices: info.choices.filter(isMouthEngineChoice) }
               if (info.mouth_engine === 'v2' && info.has_render_data === true) return { ...character, mouth_engine: 'v2' as const }
               if (info.mouth_engine === 'gnm' && info.has_gnm_data === true) return { ...character, mouth_engine: 'gnm' as const }
               return character

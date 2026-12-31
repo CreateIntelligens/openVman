@@ -52,6 +52,7 @@ class CreateTemporaryBatchRequest(_StrictModel):
     # 活動用的整批帳號可以直接開成展示機台。
     kiosk: bool = False
     ai_cleanup_access: bool = False
+    mouth_engine_access: bool = False
     web_search_access: bool = False
 
 
@@ -72,6 +73,7 @@ class TemporaryBatchCreated(_StrictModel):
     admin_portal_access: bool
     kiosk: bool = False
     ai_cleanup_access: bool = False
+    mouth_engine_access: bool = False
     web_search_access: bool = False
 
 
@@ -89,6 +91,7 @@ class TemporaryAccountAudit(_StrictModel):
     admin_portal_access: bool
     kiosk: bool = False
     ai_cleanup_access: bool = False
+    mouth_engine_access: bool = False
     web_search_access: bool = False
 
 
@@ -107,6 +110,7 @@ class TemporaryBatchAudit(_StrictModel):
     admin_portal_access: bool
     kiosk: bool = False
     ai_cleanup_access: bool = False
+    mouth_engine_access: bool = False
     web_search_access: bool = False
 
 
@@ -195,6 +199,7 @@ def _temporary_account_audit(
         admin_portal_access=account.user.admin_portal_access,
         kiosk=account.user.kiosk,
         ai_cleanup_access=account.user.ai_cleanup_access,
+        mouth_engine_access=account.user.mouth_engine_access,
         web_search_access=account.user.web_search_access,
     )
 
@@ -244,6 +249,7 @@ def _temporary_batch_audit(
         admin_portal_access=first_account.user.admin_portal_access,
         kiosk=first_account.user.kiosk,
         ai_cleanup_access=first_account.user.ai_cleanup_access,
+        mouth_engine_access=first_account.user.mouth_engine_access,
         web_search_access=first_account.user.web_search_access,
     )
 
@@ -272,6 +278,7 @@ def create_temporary_batch(
             admin_portal_access=body.admin_portal_access,
             kiosk=body.kiosk,
             ai_cleanup_access=body.ai_cleanup_access,
+            mouth_engine_access=body.mouth_engine_access,
             web_search_access=body.web_search_access,
         )
     except AccountPolicyError as exc:
@@ -295,6 +302,7 @@ def create_temporary_batch(
         admin_portal_access=body.admin_portal_access,
         kiosk=body.kiosk,
         ai_cleanup_access=body.ai_cleanup_access,
+        mouth_engine_access=body.mouth_engine_access,
         web_search_access=body.web_search_access,
     )
 

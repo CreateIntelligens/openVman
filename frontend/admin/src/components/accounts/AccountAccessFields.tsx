@@ -37,6 +37,7 @@ const EMPTY_ACCESS: AccountAccessInput = {
   admin_portal_access: false,
   kiosk: false,
   ai_cleanup_access: false,
+  mouth_engine_access: false,
 };
 
 const GROUPS: Array<{
@@ -219,6 +220,7 @@ export function accessFromOptions(
     admin_portal_access: current?.admin_portal_access ?? false,
     kiosk: current?.kiosk ?? false,
     ai_cleanup_access: current?.ai_cleanup_access ?? false,
+    mouth_engine_access: current?.mouth_engine_access ?? false,
     ...(current?.web_search_access !== undefined && { web_search_access: current.web_search_access }),
   };
 }
@@ -291,6 +293,10 @@ export function useAccountAccessForm(
 
   function setAiCleanupAccess(enabled: boolean) {
     setAccess((current) => ({ ...current, ai_cleanup_access: enabled }));
+  }
+
+  function setMouthEngineAccess(enabled: boolean) {
+    setAccess((current) => ({ ...current, mouth_engine_access: enabled }));
   }
 
   function setWebSearchAccess(enabled: boolean) {
@@ -431,6 +437,7 @@ export function useAccountAccessForm(
     setAdminPortalAccess,
     setKiosk,
     setAiCleanupAccess,
+    setMouthEngineAccess,
     setWebSearchAccess,
     setProjectPermission,
     vendorName,
@@ -541,6 +548,27 @@ export default function AccountAccessFields({
             {unrestricted
               ? "管理員一律可以用，不能關閉。"
               : "預設不開放；開啟後，上傳文件時可以選擇先讓 AI 整理排版，文件頁也會出現「AI 整理排版」。這會使用 AI 額度。"}
+          </span>
+        </span>
+      </label>
+      <label
+        className={`flex items-start gap-3 border-b border-border bg-surface-sunken px-5 py-4 ${
+          unrestricted ? "" : "cursor-pointer"
+        }`}
+      >
+        <input
+          className="mt-1 h-4 w-4 accent-primary"
+          type="checkbox"
+          checked={unrestricted || (form.access.mouth_engine_access ?? false)}
+          disabled={unrestricted}
+          onChange={(event) => form.setMouthEngineAccess(event.target.checked)}
+        />
+        <span>
+          <span className="block text-sm font-semibold">可以在前台切換嘴型引擎</span>
+          <span className="mt-1 block text-xs leading-5 text-content-muted">
+            {unrestricted
+              ? "管理員一律可以用，不能關閉。"
+              : "預設不開放；開啟後，前台設定可以選原版或 v2，只影響這個帳號看到的畫面，不改人物的設定。"}
           </span>
         </span>
       </label>

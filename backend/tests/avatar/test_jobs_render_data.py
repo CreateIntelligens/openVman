@@ -29,6 +29,7 @@ def test_job_with_sidecar_stores_it_and_stays_on_the_original_engine(env):  # no
     engines = client.get("/api/v1/avatar/mouth-engines").json()["engines"]
     assert engines["hero"] == {
         "has_render_data": True, "has_gnm_data": False, "mouth_engine": "original",
+        "choices": ["original", "v2"],
     }
     assert (tmp_path / "avatar" / "hero" / "render_data.json.gz").is_file()
 

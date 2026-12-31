@@ -24,6 +24,7 @@ const fakeModules = {
 const { outputFiles } = await build({
   stdin: {
     contents: `export { useAvatarStage } from "../useAvatarStage";
+      export { useSettingsStore } from "../../stores/useSettingsStore";
       export { AvatarLoadError } from "../avatarLoadFailure";
       export { createRenderer, reactive, ref } from "vue";`,
     resolveDir: __dirname,
@@ -34,7 +35,7 @@ const { outputFiles } = await build({
   external: ["@ricky0123/vad-web"],
   plugins: [fakeModules],
 });
-const { useAvatarStage, AvatarLoadError, createRenderer, reactive, ref } = await import(
+const { useAvatarStage, useSettingsStore, AvatarLoadError, createRenderer, reactive, ref } = await import(
   `data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString("base64")}`
 );
 
@@ -82,12 +83,11 @@ function createFakeWasm({ initFailures = 0, loadFailures = [] } = {}) {
   return wasm;
 }
 
-function createStage(wasm) {
+function createStage(wasm, settings = reactive({
+  projectId: "", characterId: "",
+  backgroundId: "dark", backgroundUrl: "", backgroundFit: "cover",
+})) {
   globalThis.__fakeWasm = wasm;
-  const settings = reactive({
-    projectId: "", characterId: "",
-    backgroundId: "dark", backgroundUrl: "", backgroundFit: "cover",
-  });
   const catalogLoads = [];
   const characters = ref([{ id: "0713" }, { id: "1014" }]);
   const bootstrap = {
@@ -245,6 +245,25 @@ test("switching project loads the character the new project picked", async () =>
   settings.characterId = "1014";
   stage.syncCharacter();
   assert.deepEqual(wasm.loads, ["0713", "1014"]);
+});
+
+test("changing the character and the mouth engine together loads once, with the new engine saved", async () => {
+  const wasm = createFakeWasm();
+  const settings = Object.assign(useSettingsStore(), { projectId: "", characterId: "", mouthEngine: "" });
+  const { stage } = createStage(wasm, settings);
+  await stage.bootstrapRenderer(Promise.resolve());
+  const enginesAtLoad = [];
+  const load = wasm.loadCharacter;
+  wasm.loadCharacter = (...args) => (enginesAtLoad.push(settings.mouthEngine), load(...args));
+
+  // 設定視窗一次套用兩項時送出的順序。
+  await Promise.all([stage.handleMouthEngineChange("v2"), stage.handleCharChange("1014")]);
+  assert.deepEqual(wasm.loads, ["0713", "1014"]);
+  assert.deepEqual(enginesAtLoad, ["v2"]);
+
+  await stage.handleMouthEngineChange("original");
+  assert.deepEqual(wasm.loads, ["0713", "1014", "1014"], "只換嘴型時，同一個人物重新載入");
+  assert.deepEqual(enginesAtLoad, ["v2", "original"]);
 });
 
 test("the same character is reloaded when its project motion scope changes", async () => {

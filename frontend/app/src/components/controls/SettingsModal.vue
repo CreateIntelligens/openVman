@@ -30,6 +30,8 @@ interface Character {
   id: string
   name: string
   in_project_scope?: boolean
+  /** 這個帳號可以自己改用的嘴型引擎；沒有就是不能選。 */
+  mouth_engine_choices?: string[]
 }
 
 export interface PersonaSummary {
@@ -58,6 +60,8 @@ const props = defineProps<{
   open: boolean
   characters: Character[]
   currentCharId: string | null
+  /** 自己選的嘴型引擎；空字串是照人物設定。 */
+  mouthEngine: string
   ttsProvider: string
   ttsVoice: string
   ttsProviders: TtsProvider[]
@@ -92,6 +96,7 @@ const emit = defineEmits<{
   'update:open': [boolean]
   languageRoutesChange: [routes: string[]]
   charChange: [charId: string]
+  mouthEngineChange: [engine: string]
   ttsProviderChange: [provider: string]
   asrProviderChange: [provider: string]
   ttsVoiceChange: [voice: string]
@@ -129,6 +134,7 @@ type DraftFields = {
   projectId: string
   personaId: string
   charId: string
+  mouthEngine: string
   ttsProvider: string
   ttsVoice: string
   asrProvider: string
@@ -165,6 +171,7 @@ function forget(...keys: (keyof DraftFields)[]): void {
 
 const draftProjectId = draftField('projectId', () => props.currentProjectId)
 const draftCharId = draftField('charId', () => props.currentCharId ?? '')
+const draftMouthEngine = draftField('mouthEngine', () => props.mouthEngine)
 const draftTtsProvider = draftField('ttsProvider', () => props.ttsProvider)
 const draftAsrProvider = draftField('asrProvider', () => props.asrProvider)
 const draftTtsVoice = draftField('ttsVoice', () => props.ttsVoice)
@@ -287,6 +294,22 @@ const characterOptions = computed(() =>
   buildCharacterOptions(props.characters)
 )
 
+const mouthEngineChoices = computed(() =>
+  props.characters.find((character) => character.id === draftCharId.value)?.mouth_engine_choices
+)
+// 沒有 v2 素材的人物不列 v2；已經選著的留著，才看得到、也改得掉。
+const mouthEngineOptions = computed(() => [
+  { value: '', label: '照人物設定' },
+  { value: 'original', label: '原版' },
+  { value: 'v2', label: 'v2' },
+].filter(({ value }) =>
+  value === '' || value === draftMouthEngine.value || mouthEngineChoices.value?.includes(value)))
+// 選擇跟著帳號、不跟著人物：換到沒有 v2 素材的人物時要說清楚看到的是什麼。
+const mouthEngineHint = computed(() =>
+  draftMouthEngine.value === 'v2' && !mouthEngineChoices.value?.includes('v2')
+    ? '這個人物沒有 v2 素材，會照人物設定顯示。' : ''
+)
+
 const ttsProviderOptions = computed(() => buildTtsProviderOptions(props.ttsProviders))
 const selectedTtsOffline = computed(() =>
   isSelectedOptionOffline(ttsProviderOptions.value, draftTtsProvider.value)
@@ -315,6 +338,7 @@ const needsReconnect = computed(() =>
   draftProjectId.value !== props.currentProjectId ||
   draftPersonaId.value !== props.currentPersonaId ||
   draftCharId.value !== (props.currentCharId ?? '') ||
+  draftMouthEngine.value !== props.mouthEngine ||
   draftTtsProvider.value !== props.ttsProvider ||
   draftAsrProvider.value !== props.asrProvider ||
   draftTtsVoice.value !== props.ttsVoice ||
@@ -379,6 +403,10 @@ function applyAndClose(): void {
   }
   if (draftPersonaId.value !== props.currentPersonaId) {
     emit('personaChange', draftPersonaId.value)
+  }
+  // 要在換人物之前送：新人物載入時才讀得到這次選的引擎。
+  if (draftMouthEngine.value !== props.mouthEngine) {
+    emit('mouthEngineChange', draftMouthEngine.value)
   }
   if (draftCharId.value !== (props.currentCharId ?? '')) {
     emit('charChange', draftCharId.value)
@@ -499,7 +527,18 @@ function handleDialogClick(event: MouseEvent): void {
                 />
               </div>
 
-              <div v-if="showEnginePicker" class="field-card">
+              <div v-if="mouthEngineChoices" class="field-card">
+                <span class="field-card__label">嘴型</span>
+                <CustomSelect
+                  v-model="draftMouthEngine"
+                  aria-label="嘴型"
+                  :options="mouthEngineOptions"
+                  :disabled="disabled"
+                />
+                <small v-if="mouthEngineHint" class="field-card__hint">{{ mouthEngineHint }}</small>
+              </div>
+
+              <div v-if="showEnginePicker" class="field-card" :class="{ 'field-card--full': mouthEngineChoices }">
                 <span class="field-card__label">語音引擎</span>
                 <CustomSelect
                   v-model="draftTtsProvider"
@@ -510,7 +549,7 @@ function handleDialogClick(event: MouseEvent): void {
                 />
               </div>
 
-              <div v-if="ttsProviders.length" class="field-card" :class="{ 'field-card--full': showEnginePicker }">
+              <div v-if="ttsProviders.length" class="field-card" :class="{ 'field-card--full': showEnginePicker || mouthEngineChoices }">
                 <span class="field-card__label">聲音</span>
                 <CustomSelect
                   v-model="draftTtsVoice"

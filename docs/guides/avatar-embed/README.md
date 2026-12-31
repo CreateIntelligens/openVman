@@ -21,7 +21,7 @@ SDK 有兩種使用方式。預設是**播放模式**：只做角色渲染、音
 3. 讓嵌入網站的來源通過金鑰白名單，並依下方 CSP 說明允許 Worker，再重新載入嵌入頁面。後台切回「原版」也在下一次載入生效。
 4. 在瀏覽器確認初始化有請求 `GET /api/v1/public/avatar/mouth-engines`。例如 `{"engines":{"demo":{"mouth_engine":"v2","has_render_data":true}}}` 表示人物 demo 使用 v2。若有 `embedKey`，查詢會帶 `X-Embed-Key`，適用與公開人物清單相同的來源、專案與人物限制，但不計入金鑰的每分鐘與每日次數，另有每把金鑰每分鐘 600 次的上限。未帶金鑰只看得到全域公開人物。
 
-`engines` 寫了 v2，但查詢失敗、超過 2 秒、沒有對應設定、缺少 v2 嘴型資料或下載人物檔失敗時，SDK 走原版載入流程。後端暫時沒有回答（逾時或 5xx，例如換版重啟）而瀏覽器存有 v2 的人物檔時，照樣用 v2 顯示。引擎程式不存在瀏覽器裡，所以整個 openVman 都連不上時，v2 人物無法顯示，這點與原版不同。iOS 關閉「自動播放影片預覽」時，v2 人物改用原版，並照原版的方式等使用者點一下。若模組、Worker 或模型無法啟動，或人物檔在這個瀏覽器播不出來（例如宿主網站的 CSP 沒有允許 `worker-src blob:` 或 `media-src blob:`），SDK 會在 console 留下警告並改用原版，嵌入頁照常可用。`audioOutput: "silent"` 一律使用原版，因為 v2 需要使用者手勢才能啟動時鐘。v2 成功載入時只將 `render_data.json.gz` 和 `01.webm` 成組存入 Cache Storage，模組與模型使用 HTTP 快取，無須下載原版 runtime。此時 `assetsFromCache` 只描述人物檔。
+`engines` 寫了 v2，但查詢失敗、超過 2 秒、沒有對應設定、缺少 v2 嘴型資料或下載人物檔失敗時，SDK 走原版載入流程。後端暫時沒有回答（逾時或 5xx，例如換版重啟）而瀏覽器存有 v2 的人物檔時，照樣用 v2 顯示。引擎程式不存在瀏覽器裡，所以整個 openVman 都連不上時，v2 人物無法顯示，這點與原版不同。iOS 關閉「自動播放影片預覽」時，v2 人物改用原版，並照原版的方式等使用者點一下。若模組、Worker 或模型無法啟動，或人物檔在這個瀏覽器播不出來（例如宿主網站的 CSP 沒有允許 `worker-src blob:` 或 `media-src blob:`），SDK 會在 console 留下警告並改用原版，嵌入頁照常可用。`audioOutput: "silent"` 一律使用原版，因為 v2 需要使用者手勢才能啟動時鐘。v2 成功載入時只將 `render_data.json.gz` 和 `01.webm` 成組存入 Cache Storage，模組與模型使用 HTTP 快取，無須下載原版 runtime。此時 `assetsFromCache` 只描述人物檔。 嘴型程式或模型載入失敗時，SDK 隔半秒再試一次，仍失敗才退回原版。
 
 ### gnm（一張照片做成的人物）
 

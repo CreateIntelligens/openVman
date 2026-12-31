@@ -20,6 +20,7 @@ export const STORAGE_KEYS = {
   CAMERA_PREVIEW_SCALE: "avatar.camera_preview_scale",
   REPLY_MODE: "avatar.reply_mode",
   LOCKED_LANGUAGE: "avatar.locked_language",
+  MOUTH_ENGINE: "avatar.mouth_engine",
   LOGIN_MODE: "avatar.login_mode",
   // 前台臨時關掉的語言分流，依專案分開存：{"proj-x": ["es"]}。
   LANGUAGE_ROUTES_OFF: "avatar.language_routes_off",

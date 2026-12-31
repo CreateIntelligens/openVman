@@ -133,6 +133,7 @@
       v-model:open="showSettings"
       :characters="characters"
       :current-char-id="settings.characterId"
+      :mouth-engine="settings.mouthEngine"
       :tts-provider="settings.ttsProvider"
       :tts-voice="settings.ttsVoice"
       :tts-providers="ttsProviders"
@@ -158,6 +159,7 @@
       :language-routes-active="languageRoutes.active.value"
       @language-routes-change="languageRoutes.setActive"
       @char-change="handleCharChange"
+      @mouth-engine-change="handleMouthEngineChange"
       @tts-provider-change="handleTtsChange"
       @asr-provider-change="handleAsrProviderChange"
       @tts-voice-change="handleTtsVoiceChange"
@@ -273,7 +275,7 @@ const { mediaPrompt } = stage.media;
 const { wasm, fatalError, rendererBootstrapState, rendererDisabled,
   rendererErrorMessage, loadingText, chatPlaceholder,
   stageBackgroundClass, stageBackgroundStyle,
-  handleCharChange, handleBackgroundChange } = stage;
+  handleCharChange, handleMouthEngineChange, handleBackgroundChange } = stage;
 const turnTiming = useTurnTiming({ context: () => ({
   project_id: settings.projectId,
   session_id: conversation.chat.sessionId.value ?? "",

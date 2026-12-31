@@ -13,6 +13,7 @@ import json
 import math
 import tempfile
 import zlib
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -217,6 +218,31 @@ def validate_render_data(payload: Any) -> dict:
     if not isinstance(payload, dict) or payload.get("schema") != RENDER_SCHEMA:
         raise RenderDataError(ERROR_MESSAGE)
     return _validate_video_geometry(payload)
+
+
+_HEAD_BYTES = 4096
+
+
+@lru_cache(maxsize=1024)
+def _head_has_schema(path: Path, _mtime_ns: int, _size: int) -> bool:
+    try:
+        with gzip.open(path) as stream:
+            head = stream.read(_HEAD_BYTES)
+    except (EOFError, OSError, zlib.error):
+        return False
+    return f'"{RENDER_SCHEMA}"'.encode() in head
+
+
+def is_current_render_data(path: Path) -> bool:
+    """Whether the sidecar is in the format the v2 engine reads (older ones it refuses).
+
+    只看檔頭，不做完整驗證：人物清單每次開頁都會問，一份解開要處理幾 MB。
+    """
+    try:
+        stat = path.stat()
+    except OSError:
+        return False
+    return _head_has_schema(path, stat.st_mtime_ns, stat.st_size)
 
 
 def normalize_render_data(data: bytes, *, limit: int) -> bytes:

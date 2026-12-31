@@ -7,11 +7,18 @@ import logging
 from pathlib import Path
 
 import httpx
+from typing import Any
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import CurrentAccount, get_current_account, require_admin
-from app.auth.models import AccountRole, ResourceType, ResourceVisibility
+from app.auth.models import (
+    AccountRole,
+    ResourceType,
+    ResourceVisibility,
+    has_mouth_engine_access,
+)
 from app.auth.project_resources import (
     effective_project_resources,
     unscoped_resource_sources,
@@ -29,6 +36,8 @@ from app.auth.runtime import AuthRuntime, get_auth_runtime
 from app.avatar import jobs as avatar_jobs
 from app.avatar.gnm_sidecar import GnmDataError
 from app.avatar.store import (
+    MOUTH_ENGINE_ORIGINAL,
+    MOUTH_ENGINE_V2,
     MOUTH_ENGINES,
     AvatarStore,
     CharacterExists,
@@ -538,6 +547,11 @@ def _visible_character_ids(
     return set(unscoped_resource_sources(runtime, current.user, ResourceType.AVATAR_CHARACTER))
 
 
+def _mouth_engine_choices(info: dict[str, Any]) -> list[str]:
+    # gnm 還沒開放給前台自己選；人物本來就設成 gnm 時照人物設定即可。
+    return [MOUTH_ENGINE_ORIGINAL, *([MOUTH_ENGINE_V2] if info["has_render_data"] else [])]
+
+
 @router.get("/api/v1/avatar/mouth-engines", summary="列出各 Avatar 角色的嘴型引擎設定")
 async def list_mouth_engines(
     project_id: str | None = None,
@@ -547,11 +561,14 @@ async def list_mouth_engines(
     """每個看得到的角色用哪個嘴型引擎。
 
     獨立端點：`GET /api/v1/avatar` 的回應格式不變，舊的呼叫方不受影響。
+    `mouth_engine` 是管理員替人物設的；有切換權限的帳號另外拿到 `choices`，是這個人物
+    可以自己改用的引擎。沒有 `choices` 就只能照人物設定。
     """
     visible = _visible_character_ids(runtime, current, project_id)
+    can_choose = current.embed_key is None and has_mouth_engine_access(current.user)
     return {
         "engines": {
-            char_id: info
+            char_id: {**info, "choices": _mouth_engine_choices(info)} if can_choose else info
             for char_id, info in get_store().list_mouth_info().items()
             if char_id in visible
         }

@@ -48,6 +48,15 @@ def has_ai_cleanup_access(user: UserRecord) -> bool:
     return is_at_least_admin(user.role) or user.ai_cleanup_access
 
 
+def has_mouth_engine_access(user: UserRecord) -> bool:
+    """Whether the account may pick the mouth engine (original or v2) for its own front end.
+
+    人物預設用哪個引擎由管理員在人物頁決定；這個權限只讓帳號改自己看到的畫面。
+    壓測帳號是掃 QR 的人輪流共用的，一律照人物設定。
+    """
+    return is_at_least_admin(user.role) or (user.mouth_engine_access and not user.loadtest)
+
+
 def has_web_search_access(user: UserRecord) -> bool:
     # ROOT 不能經由帳號管理改自己的權限；不讓它一律可用，全新安裝的 ROOT 就永遠關著。
     return user.role is AccountRole.ROOT or user.web_search_access
@@ -101,6 +110,8 @@ class UserRecord:
     kiosk: bool = False
     # 可以用「AI 整理排版」；生效值看 has_ai_cleanup_access（管理員以上一律可以）。
     ai_cleanup_access: bool = False
+    # 可以在前台自己切換人物的嘴型引擎；生效值看 has_mouth_engine_access。
+    mouth_engine_access: bool = False
     # None 表示升級後還沒登入過；只在登入成功時寫，不代表 API key 的使用。
     last_login_at: str | None = None
     vendor_name: str | None = None

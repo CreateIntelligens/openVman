@@ -94,6 +94,25 @@ test("applyMouthEngines marks only characters switched to v2 with render data", 
   assert.deepEqual(applyMouthEngines(list, null).map((c) => c.mouth_engine), [undefined, undefined, undefined]);
 });
 
+test("an account's own engine counts only where the backend offers it", async () => {
+  const { applyMouthEngines, mouthEngineFor } = await import("../useAvatarCatalogCore.ts");
+  const list = parseAvatarCatalog({ characters: [{ char_id: "both" }, { char_id: "old" }, { char_id: "locked" }] });
+  const [both, old, locked] = applyMouthEngines(list, {
+    engines: {
+      both: { mouth_engine: "original", has_render_data: true, choices: ["original", "v2", "gnm"] },
+      old: { mouth_engine: "original", has_render_data: false, choices: ["original"] },
+      locked: { mouth_engine: "v2", has_render_data: true },
+    },
+  });
+  assert.deepEqual(both.mouth_engine_choices, ["original", "v2"]);
+  assert.equal(mouthEngineFor(both, "v2"), "v2");
+  assert.equal(mouthEngineFor(both, ""), "original");
+  assert.equal(mouthEngineFor(old, "v2"), "original");
+  // 沒有權限的帳號：瀏覽器裡留著以前選的值也不算數，照管理員設的。
+  assert.equal(mouthEngineFor(locked, "original"), "v2");
+  assert.equal(mouthEngineFor(undefined, "v2"), "original");
+});
+
 test("the catalog list body alone never switches a character to the v2 engine", () => {
   const list = parseAvatarCatalog({ characters: [{ char_id: "a", mouth_engine: "v2" }] });
   assert.equal(list[0].mouth_engine, undefined);

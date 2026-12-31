@@ -75,6 +75,7 @@ class UserRepository:
         admin_portal_access: bool = False,
         kiosk: bool = False,
         ai_cleanup_access: bool = False,
+        mouth_engine_access: bool = False,
         vendor_name: str | None = None,
         project_permissions: Mapping[str, ProjectWritePermissions] | None = None,
         web_search_access: bool = False,
@@ -163,8 +164,8 @@ class UserRepository:
                         account_type, disabled, token_version, created_at,
                         updated_at, created_by, admin_portal_access, kiosk,
                         ai_cleanup_access, vendor_name, web_search_access,
-                        account_management_access
-                    ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        account_management_access, mouth_engine_access
+                    ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user_id,
@@ -182,6 +183,7 @@ class UserRepository:
                         vendor_name,
                         int(web_search_access),
                         int(account_management_access),
+                        int(mouth_engine_access),
                     ),
                 )
                 if normalized_access is not None:
@@ -218,6 +220,7 @@ class UserRepository:
                             "admin_portal_access": admin_portal_access,
                             "kiosk": kiosk,
                             "ai_cleanup_access": ai_cleanup_access,
+                            "mouth_engine_access": mouth_engine_access,
                             "role": role.value,
                             "vendor_name": vendor_name,
                             "web_search_access": web_search_access,
@@ -588,6 +591,7 @@ class UserRepository:
         admin_portal_access: bool = False,
         kiosk: bool | None = None,
         ai_cleanup_access: bool | None = None,
+        mouth_engine_access: bool | None = None,
         project_permissions: Mapping[str, ProjectWritePermissions] | None = None,
         web_search_access: bool | None = None,
     ) -> UserRecord:
@@ -659,6 +663,11 @@ class UserRepository:
                 connection.execute(
                     "UPDATE users SET ai_cleanup_access = ? WHERE id = ?",
                     (int(ai_cleanup_access), user_id),
+                )
+            if mouth_engine_access is not None:
+                connection.execute(
+                    "UPDATE users SET mouth_engine_access = ? WHERE id = ?",
+                    (int(mouth_engine_access), user_id),
                 )
             if web_search_access is not None:
                 connection.execute(

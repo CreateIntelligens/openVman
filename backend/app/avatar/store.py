@@ -24,6 +24,7 @@ from app.avatar.gnm_sidecar import GNM_FILENAME, GnmDataError, normalize_gnm_dat
 from app.avatar.render_sidecar import (
     RENDER_FILENAME,
     RenderDataError,
+    is_current_render_data,
     normalize_render_data,
     write_render_data,
 )
@@ -298,7 +299,8 @@ class AvatarStore:
 
     def _mouth_info(self, path: Path) -> dict[str, Any]:
         ready = {
-            MOUTH_ENGINE_V2: (path / RENDER_FILENAME).is_file(),
+            # 舊格式的檔案 v2 引擎會拒收，當作沒有。
+            MOUTH_ENGINE_V2: is_current_render_data(path / RENDER_FILENAME),
             MOUTH_ENGINE_GNM: (path / GNM_FILENAME).is_file(),
         }
         engine = current_mouth_engine(self._read_meta(path).get("mouth_engine"))

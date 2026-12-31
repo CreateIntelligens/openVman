@@ -23,6 +23,11 @@ function normalizeCameraPreviewScale(value: string): number {
   return Math.min(1.35, Math.max(0.85, scale))
 }
 
+/** The account's own mouth engine; "" follows what an admin set for the character. */
+export function normalizeMouthEngine(value: string): "" | "original" | "v2" {
+  return value === "original" || value === "v2" ? value : ""
+}
+
 function loadState() {
   return {
     ttsProvider: readPref(STORAGE_KEYS.TTS_ENGINE, "auto"),
@@ -37,6 +42,7 @@ function loadState() {
     cameraPreviewScale: normalizeCameraPreviewScale(readPref(STORAGE_KEYS.CAMERA_PREVIEW_SCALE, "1")),
     replyMode: normalizeReplyMode(readPref(STORAGE_KEYS.REPLY_MODE, "fast")),
     lockedLanguage: normalizeReplyLanguage(readPref(STORAGE_KEYS.LOCKED_LANGUAGE, "")),
+    mouthEngine: normalizeMouthEngine(readPref(STORAGE_KEYS.MOUTH_ENGINE, "")),
   }
 }
 
@@ -55,6 +61,7 @@ const PREF_KEYS: Record<keyof SettingsState, string> = {
   cameraPreviewScale: STORAGE_KEYS.CAMERA_PREVIEW_SCALE,
   replyMode: STORAGE_KEYS.REPLY_MODE,
   lockedLanguage: STORAGE_KEYS.LOCKED_LANGUAGE,
+  mouthEngine: STORAGE_KEYS.MOUTH_ENGINE,
 }
 
 /*

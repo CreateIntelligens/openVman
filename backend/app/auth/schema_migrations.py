@@ -409,6 +409,9 @@ _PROJECT_ENGINE_ORDER_MIGRATION_NAME = "add_project_engine_order"
 # 「AI 整理排版」逐帳號開放；既有帳號一律從關閉開始，管理員以上不看這個欄位。
 _AI_CLEANUP_ACCESS_SCHEMA_VERSION = 27
 _AI_CLEANUP_ACCESS_MIGRATION_NAME = "add_users_ai_cleanup_access"
+# 前台切換嘴型引擎逐帳號開放；既有帳號一律從關閉開始，管理員以上不看這個欄位。
+_MOUTH_ENGINE_ACCESS_SCHEMA_VERSION = 35
+_MOUTH_ENGINE_ACCESS_MIGRATION_NAME = "add_users_mouth_engine_access"
 _WEB_SEARCH_ACCESS_SCHEMA_VERSION = 29
 _WEB_SEARCH_ACCESS_MIGRATION_NAME = "add_web_search_access"
 # 壓測暫時開放：同事掃 QR 免登入進官方前台，用的是開放時建的那批臨時帳號。

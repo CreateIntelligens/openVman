@@ -23,6 +23,7 @@ import { useAvatarCatalog } from './useAvatarCatalog'
 import { resolveTtsVoiceSelection } from '@shared/speech'
 import type { TtsProvider } from './useTtsStreamer'
 import { bindSettingsToAccount, savedSettings } from '../stores/useSettingsStore'
+import { hasAvatarMotionProfile } from './avatarMotionProfile'
 import { hasPref, readProjectPref, STORAGE_KEYS } from '../utils/storageUtils'
 import {
   AVATAR_BACKGROUND_IDS,
@@ -104,6 +105,9 @@ export function useAvatarBootstrap({ settings, chat: getChat }: AvatarBootstrapO
         id: c.char_id,
         name: c.label && c.label !== c.char_id ? c.label : `角色 ${c.char_id}`,
         in_project_scope: c.in_project_scope,
+        // 有專屬動作的人物固定用原版（見 useAvatarRenderer），不給選。
+        mouth_engine_choices: hasAvatarMotionProfile(c.char_id, settings.projectId)
+          ? undefined : c.mouth_engine_choices,
       }));
     return loaded;
   });
