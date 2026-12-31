@@ -170,8 +170,12 @@ class FailClosedAuthMiddleware(BaseHTTPMiddleware):
 
         if not _is_embed_principal(current):
             response = await call_next(request)
-            if is_vendor_account(current.user) and response.status_code == 403:
-                response.headers["X-OpenVMan-Operation-Denied"] = "1"
+            if is_vendor_account(current.user):
+                if response.status_code == 403:
+                    response.headers["X-OpenVMan-Operation-Denied"] = "1"
+                # 內容是上游引擎的錯誤原文，可能帶內網位址。
+                if "X-TTS-Fallback-Reason" in response.headers:
+                    del response.headers["X-TTS-Fallback-Reason"]
             return response
 
         origin = request.headers.get("origin", "")

@@ -92,6 +92,9 @@ def vendor_request_allowed(current: CurrentAccount, method: str, path: str) -> b
         return True
     if current.transport not in _SIGNED_IN:
         return False
+    # 前台沒有用到，會列出引擎設定與專案限制。
+    if path == "/api/v1/me/capabilities":
+        return False
     # 離開展示模式要再輸入一次自己的密碼（src/api/auth.ts）。
     return (method, path) == ("POST", "/api/v1/auth/verify-password") or frontend_route(method, path)
 

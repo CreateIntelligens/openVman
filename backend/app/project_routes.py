@@ -631,7 +631,7 @@ def get_project_resources(
                 "is_default": e.resource_id == default_id,
                 "in_project_scope": e.in_project_scope,
             }
-            if e.resource_id in assignments:
+            if e.resource_id in assignments and not is_vendor_account(current.user):
                 a = assignments[e.resource_id]
                 item["assigned_at"] = a.assigned_at
                 item["assigned_by"] = a.assigned_by
