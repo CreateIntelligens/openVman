@@ -8,6 +8,7 @@ import {
 } from "../../hooks/useKnowledgeImport";
 import Select from "../Select";
 import { URL_IMPORT_AVAILABLE } from "../../features";
+import { isImeComposing } from "../../utils/imeComposing";
 
 interface SourcePanelProps {
   vendor?: boolean;
@@ -206,7 +207,7 @@ export default function SourcePanel({
               value={crawlUrlValue}
               onChange={(event) => setCrawlUrlValue(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !crawling) onCrawl();
+                if (event.key === "Enter" && !crawling && !isImeComposing(event)) onCrawl();
               }}
               disabled={crawling}
             />

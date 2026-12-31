@@ -151,6 +151,7 @@ describe("SourcePanel", () => {
     expect(setCrawlUrlValue).toHaveBeenCalledWith("https://example.com/a");
 
     fireEvent.click(screen.getByRole("button", { name: "匯入" }));
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onCrawl).toHaveBeenCalledTimes(2);
   });
