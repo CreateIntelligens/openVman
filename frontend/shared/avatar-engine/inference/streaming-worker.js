@@ -27,7 +27,10 @@ async function initSession(modelPath) {
     10, 9, 1, 7, 0, 65, 0, 253, 15, 26, 11,
   );
   if (!globalThis.WebAssembly?.validate?.(simd)) {
-    throw new Error('This browser does not support WebAssembly SIMD, required by the experimental mouth engine.');
+    throw Object.assign(
+      new Error('This browser does not support WebAssembly SIMD, required by the experimental mouth engine.'),
+      { permanent: true },
+    );
   }
   const started = performance.now();
   // The model may be cached for a day, while this worker is always current: ask whether it still matches.
@@ -136,7 +139,9 @@ if (typeof self !== 'undefined') {
           const loadMs = await initSession(data.modelPath);
           self.postMessage({ type: 'INIT_READY', loadMs });
         } catch (err) {
-          self.postMessage({ type: 'ERROR', error: `Init error: ${err.message || String(err)}` });
+          self.postMessage({
+            type: 'ERROR', permanent: err.permanent === true, error: `Init error: ${err.message || String(err)}`,
+          });
         }
         break;
       }

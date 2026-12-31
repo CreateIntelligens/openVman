@@ -25,7 +25,7 @@
 
 部署資源由 `frontend/app/scripts/prepare-avatar-engine.mjs` 組裝，含逐檔雜湊。網頁的 `assets/models/mouth-model.wasm` 包含 [Rust 核心](../../../native/mouth-core/README.md) 與加密權重。Worker 初始化時檢查 WebAssembly SIMD，瀏覽器不支援時會回報初始化錯誤，前台與 SDK 會改用原版引擎。
 
-Worker 把 16 kHz 單聲道 Int16 PCM 分批寫入 `pcmPtr()`，每批最多 `pcmCapacity()` 個取樣（目前 16,000）。`append(n)` 在模組內計算 80 維 log-mel 特徵並執行推論，回傳完成的步數。Worker 從 `stepsPtr()` 讀取每步六個控制值，輸出對應三步之前的聲音。`inferDurationMs` 是該批處理時間除以步數。模組保留跨批次的聲音與模型狀態，每段話開始時由 `reset()` 清空。`inference/streaming-fbank.mjs` 只供測試比對，不隨網頁部署。
+Worker 把 16 kHz 單聲道 Int16 PCM 分批寫入 `pcmPtr()`，每批最多 `pcmCapacity()` 個取樣（目前 16,000）。`append(n)` 在模組內計算 80 維 log-mel 特徵並執行推論，回傳完成的步數。Worker 從 `stepsPtr()` 讀取每步六個控制值，輸出對應三步之前的聲音。`inferDurationMs` 是該批處理時間除以步數。模組保留跨批次的聲音與模型狀態，每段話開始時由 `reset()` 清空。`inference/streaming-fbank.mjs` 只供測試比對，不隨網頁部署。Worker 或模型載入失敗時重試一次；瀏覽器不支援或等待逾時不重試。
 
 `init()` 在模組記憶體內還原權重。明文模型、金鑰與建置工具不放在這個公開repo；`.gitignore` 排除 `*.onnx`，`tests/mouth-model.test.mjs` 比對參考輸出並確認沒有ONNX檔隨引擎發布。加密只防止直接下載取用，執行時權重仍在瀏覽器記憶體中，擋不住逆向。Worker 一律經 Blob bootstrap 建立（同源時也一樣）；之後若有頁面設 CSP，需允許 `worker-src blob:`。
 
