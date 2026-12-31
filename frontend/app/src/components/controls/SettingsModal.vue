@@ -404,11 +404,12 @@ function applyAndClose(): void {
   if (draftPersonaId.value !== props.currentPersonaId) {
     emit('personaChange', draftPersonaId.value)
   }
-  if (draftCharId.value !== (props.currentCharId ?? '')) {
-    emit('charChange', draftCharId.value)
-  }
+  // 要在換人物之前送：新人物載入時才讀得到這次選的引擎。
   if (draftMouthEngine.value !== props.mouthEngine) {
     emit('mouthEngineChange', draftMouthEngine.value)
+  }
+  if (draftCharId.value !== (props.currentCharId ?? '')) {
+    emit('charChange', draftCharId.value)
   }
   if (draftAsrProvider.value !== props.asrProvider) {
     emit('asrProviderChange', draftAsrProvider.value)

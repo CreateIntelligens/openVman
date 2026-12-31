@@ -39,3 +39,7 @@ test("a character with its own motions is never offered an engine", () => {
     /mouth_engine_choices: hasAvatarMotionProfile\(c\.char_id, settings\.projectId\)\s*\? undefined/,
   );
 });
+
+test("the engine choice is sent before the character, whose load reads it", () => {
+  assert.ok(modal.indexOf("emit('mouthEngineChange'") < modal.indexOf("emit('charChange'"));
+});

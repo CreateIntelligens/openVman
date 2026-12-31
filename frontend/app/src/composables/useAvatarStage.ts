@@ -105,10 +105,17 @@ export function useAvatarStage(
       await loadCharacter(charId);
     }
   }
-  /** 換嘴型引擎：同一個人物用另一個引擎重新載入。 */
+  /**
+   * 換嘴型引擎：同一個人物用另一個引擎重新載入。
+   *
+   * 同一次套用也換了人物時，設定視窗會先送這個再送換人物：這裡只存選擇，
+   * 由換人物那邊載入一次，新人物才會直接用選好的引擎。
+   */
   async function handleMouthEngineChange(mouthEngine: string): Promise<void> {
+    const characterId = settings.characterId;
     saveSettings({ mouthEngine: normalizeMouthEngine(mouthEngine) });
-    if (!wasm.isReady.value || !settings.characterId) return;
+    await Promise.resolve();
+    if (!wasm.isReady.value || !characterId || settings.characterId !== characterId) return;
     wasm.clearAudio();
     wasm.resetSpeaking();
     await loadCharacter(settings.characterId);
