@@ -132,3 +132,23 @@ test("answering in Taiwanese works even when the user does not speak it", (t) =>
   assert.deepEqual(routes.ttsRoutes("nan"), ["zh", "en"]);
   assert.equal(routes.ttsProviderFor("gemini-tts", "nan").switched, false);
 });
+
+test("a slow answer for the previous project never replaces the current project's languages", async (t) => {
+  const previousFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const pending = [];
+  globalThis.fetch = (url) => new Promise((resolve) => {
+    pending.push((available) => resolve({ json: async () => ({ available }) }));
+  });
+  let project = "old";
+  const routes = useLanguageRoutes(() => project);
+  pending.length = 0;
+  const slow = routes.load();
+  project = "new";
+  const fast = routes.load();
+  pending[1](["zh", "en"]);
+  await fast;
+  pending[0](["zh", "nan"]);
+  await slow;
+  assert.deepEqual(routes.available.value, ["zh", "en"]);
+});

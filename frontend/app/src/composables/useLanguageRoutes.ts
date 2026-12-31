@@ -40,16 +40,20 @@ export function useLanguageRoutes(projectId: () => string) {
   const offMap = ref<Record<string, string[]>>(readOffMap())
 
   async function load(): Promise<void> {
+    const project = projectId()
+    // 讀不到就當只有中文，不該因此不能講話。
+    let languages = ['zh']
     try {
       const res = await apiFetch(
-        `/api/v1/language-routes?project_id=${encodeURIComponent(projectId())}`,
+        `/api/v1/language-routes?project_id=${encodeURIComponent(project)}`,
       )
       const data = await parseJson<{ available?: string[] }>(res)
-      available.value = data.available?.length ? data.available : ['zh']
+      if (data.available?.length) languages = data.available
     } catch {
-      // 讀不到就當只有中文，不該因此不能講話。
-      available.value = ['zh']
+      // 用上面的預設。
     }
+    // 等回應的時候又換了專案：這份是舊的，不能蓋掉新專案的。
+    if (project === projectId()) available.value = languages
   }
 
   watch(projectId, () => void load(), { immediate: true })

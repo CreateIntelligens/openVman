@@ -626,7 +626,7 @@ function handleDialogClick(event: MouseEvent): void {
                         {{ languageLabel(route) }}
                       </label>
                     </div>
-                    <small class="field-card__hint">可以選好幾種。只勾會用到的，比較不會聽錯。</small>
+                    <small class="field-card__hint">可以選好幾種，至少留一種。只勾會用到的，比較不會聽錯。</small>
                   </fieldset>
                 </div>
 
