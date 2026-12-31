@@ -8,11 +8,13 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from fastapi import FastAPI, WebSocketDisconnect
+from fastapi import FastAPI, Response, WebSocketDisconnect
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from app import brain_proxy, project_routes
 from app.auth import api_key_routes
+from app.auth.dependencies import AuthTransport, CurrentAccount
 from app.auth.middleware import FailClosedAuthMiddleware
 from app.auth.models import AccountRole, AccountType, ResourceType
 from app.auth.routes import auth_router
@@ -20,6 +22,7 @@ from app.auth.runtime import get_auth_runtime
 from app.auth.users_routes import account_presets_router, users_router
 from app.gateway import asr_stream
 from app.gateway import routes as gateway_routes
+from app.gateway import routes_vision
 from app.gateway import websocket as websocket_routes
 
 
@@ -842,16 +845,11 @@ def test_vendor_cannot_read_or_write_core_files_through_document_apis(env, vendo
     ("POST", "personas/avatar", {"persona_id": "default", "avatar_char_id": None}),
     ("GET", "personas/language-settings", None),
     ("PUT", "personas/language-settings", {"persona_id": "default", "greetings": {}, "voices": {}}),
-    ("GET", "personas/greeting", None),
     ("PUT", "personas/label", {"persona_id": "default", "label": "x"}),
     ("POST", "search", {"query": "工作區", "table": "knowledge"}),
     ("GET", "identity", None),
     ("GET", "memories", None),
-    ("GET", "avatar", None),
-    ("GET", "backgrounds", None),
-    ("GET", "tts/providers", None),
     ("GET", "tools", None),
-    ("GET", "settings/my-asr-provider", None),
     ("GET", "settings/model-providers", None),
     ("GET", "users", None),
     ("GET", "embed-keys", None),
@@ -921,6 +919,78 @@ def test_delegated_vendor_key_has_the_same_route_limit(env, vendor_accounts):
     assert env.client.get("/api/v1/personas/soul", headers=headers, params=params).status_code == 200
     assert env.client.get("/api/v1/personas", headers=headers, params=params).status_code == 200
     assert env.client.get("/api/v1/knowledge/documents", headers=headers, params=params).status_code == 403
+
+
+# 2026-12-31：鶴記的廠商帳號登入前台，密碼對了卻整頁「權限不足」，因為白名單只列了後台四頁。
+_FRONTEND_ROUTES = [
+    ("GET", "/api/v1/settings/my-preferences"), ("GET", "/api/v1/settings/my-asr-provider"),
+    ("GET", "/api/v1/language-routes"), ("GET", "/api/v1/personas/greeting"),
+    ("GET", "/api/v1/avatar"), ("GET", "/api/v1/avatar/mouth-engines"), ("GET", "/api/v1/backgrounds"),
+    ("GET", "/api/v1/tts/providers"), ("POST", "/api/v1/tts/stream"), ("POST", "/v1/audio/speech"),
+    ("POST", "/api/v1/asr/transcribe"), ("POST", "/api/v1/voice/interrupt"),
+    ("GET", "/api/v1/vision/health"), ("POST", "/api/v1/vision/describe"), ("POST", "/api/v1/vision/reset"),
+    ("POST", "/api/v1/metrics/client-event"), ("POST", "/api/v1/metrics/turn"),
+    ("GET", f"/api/v1/projects/{_PROJECT}/resources"), ("POST", "/api/v1/auth/verify-password"),
+]
+
+
+@pytest.mark.parametrize(("method", "route"), _FRONTEND_ROUTES)
+def test_signed_in_vendor_can_use_the_frontend_but_a_key_cannot(env, vendor_accounts, method, route):
+    denied = {"detail": "沒有權限使用這個功能。"}
+    # 空的請求內容：只看有沒有被白名單擋下，不讓它真的合成或辨識。
+    signed_in = env.client.request(
+        method, route, params={"project_id": _PROJECT}, headers=env.headers(vendor_accounts["vendor-reader"]),
+    )
+    assert signed_in.status_code != 403 or signed_in.json() != denied
+    key = env.client.post(
+        "/api/v1/api-keys", headers=env.headers(env.root.id),
+        json={"label": "vendor-integration", "user_id": vendor_accounts["vendor-reader"]},
+    ).json()["key"]
+    with_key = env.client.request(
+        method, route, params={"project_id": _PROJECT}, headers={"Authorization": f"Bearer {key}"},
+    )
+    assert (with_key.status_code, with_key.json()) == (403, denied)
+
+
+def test_signed_in_vendor_cannot_list_engine_settings(env, vendor_accounts):
+    response = env.client.get(
+        "/api/v1/me/capabilities", headers=env.headers(vendor_accounts["vendor-editor"]),
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(("account", "flag"), [("vendor-editor", "1"), ("internal-editor", None)])
+def test_camera_replies_carry_the_vendor_limits(env, vendor_accounts, monkeypatch, account, flag):
+    """沒帶標記時 Brain 當內部帳號，記憶、訂單、對外動作的工具都會打開。"""
+    sent = []
+
+    async def brain(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json={"reply": "你好"})
+
+    monkeypatch.setattr(
+        routes_vision._http, "get", lambda: httpx.AsyncClient(transport=httpx.MockTransport(brain)),
+    )
+    current = CurrentAccount(
+        user=env.runtime.users.get_by_id(vendor_accounts[account]), transport=AuthTransport.BEARER,
+    )
+    payload = routes_vision.VisionDescribeRequest(frame_base64="x", project_id=_PROJECT)
+    assert asyncio.run(routes_vision._generate_reply(payload, "有人", "s1", current)) == "你好"
+    assert sent[0].headers.get("X-OpenVMan-Vendor") == flag
+
+
+@pytest.mark.parametrize(("account", "shown"), [("vendor-editor", False), ("internal-editor", True)])
+def test_engine_errors_stay_out_of_vendor_responses(env, vendor_accounts, account, shown):
+    # 排在 Brain 代理的萬用路由前面。
+    env.client.app.router.routes.insert(0, APIRoute(
+        "/api/v1/tts/stream", methods=["POST"],
+        endpoint=lambda: Response(headers={
+            "X-TTS-Fallback": "true", "X-TTS-Fallback-Reason": "http://10.0.0.1:50010 refused",
+        }),
+    ))
+    response = env.client.post("/api/v1/tts/stream", headers=env.headers(vendor_accounts[account]))
+    assert response.headers["X-TTS-Fallback"] == "true"
+    assert ("X-TTS-Fallback-Reason" in response.headers) is shown
 
 
 @pytest.mark.parametrize("path", [" knowledge/guide.md", "knowledge/guide.md ", "knowledge/guide.md\t"])

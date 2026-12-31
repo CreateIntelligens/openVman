@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.auth.dependencies import (
@@ -20,8 +20,10 @@ from app.auth.dependencies import (
     web_search_header_value,
 )
 from app.auth.models import ResourceType
+from app.auth.policy import is_vendor_account
 from app.auth.resources import ResourceNotFoundError, resolve_resource
 from app.auth.runtime import AuthRuntime, get_auth_runtime
+from app.auth.vendor_access import VENDOR_HEADER
 from app.config import get_tts_config
 from app.gateway.plugins.camera_live import InvalidFrameError, decode_frame_base64
 from app.gateway.vision_clef import probe_clef_health
@@ -121,7 +123,7 @@ async def vision_describe(
 
 
 @router.get("/api/v1/vision/health", summary="視覺管道健康狀態")
-async def vision_health() -> dict[str, object]:
+async def vision_health(request: Request) -> dict[str, object]:
     """回報視覺判讀可用性（Clef 優先、VLM 備援），供前端決定是否開放攝影機 UI。"""
     cfg = get_tts_config()
     probe = await probe_clef_health(client=_http.get(), cfg=cfg)
@@ -130,6 +132,9 @@ async def vision_health() -> dict[str, object]:
         if vlm_probe.get("status") != "disabled" or probe.get("status") == "disabled":
             probe = vlm_probe
     status = str(probe.get("status", "unknown"))
+    current = getattr(request.state, "current_account", None)
+    if current is not None and is_vendor_account(current.user):
+        return {"available": status == "ready", "status": status}
     return {
         "available": status == "ready",
         "status": status,
@@ -175,6 +180,8 @@ async def _generate_reply(
                 "X-OpenVMan-Role": current.user.role.value,
                 "X-OpenVMan-Project-ID": payload.project_id,
                 WEB_SEARCH_HEADER: web_search_header_value(current),
+                # Brain 看這個標頭只給廠商查知識庫的工具，跟一般對話同一套限制。
+                **({VENDOR_HEADER: "1"} if is_vendor_account(current.user) else {}),
             },
         )
         resp.raise_for_status()

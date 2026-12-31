@@ -4,7 +4,13 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from .dependencies import AuthTransport, CurrentAccount
+from .frontend_access import frontend_route
+
 VENDOR_HEADER = "X-OpenVMan-Vendor"
+
+#: 用帳密登入的工作階段；API 金鑰不算。
+_SIGNED_IN = frozenset({AuthTransport.COOKIE, AuthTransport.BEARER})
 
 # File operations from the knowledge page use a separate URL namespace.
 # The upstream can share its implementation because it also checks the resolved path.
@@ -75,6 +81,22 @@ def vendor_route_allowed(method: str, path: str) -> bool:
         return False
     kind, identifier, action = match.groups()
     return identifier not in {".", ".."} and method in _QA_METHODS.get((kind, action), ())
+
+
+def vendor_request_allowed(current: CurrentAccount, method: str, path: str) -> bool:
+    """The vendor's admin pages, plus the frontend for a person who signed in.
+
+    代發的 API 金鑰只有後台四頁的端點：語音合成、辨識這些會花資源的端點不能跟著金鑰流出去。
+    """
+    if vendor_route_allowed(method, path):
+        return True
+    if current.transport not in _SIGNED_IN:
+        return False
+    # 前台沒有用到，會列出引擎設定與專案限制。
+    if path == "/api/v1/me/capabilities":
+        return False
+    # 離開展示模式要再輸入一次自己的密碼（src/api/auth.ts）。
+    return (method, path) == ("POST", "/api/v1/auth/verify-password") or frontend_route(method, path)
 
 
 def is_vendor_knowledge_path(value: Any) -> bool:

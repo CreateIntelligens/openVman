@@ -78,7 +78,7 @@ Clef-Flash 決策 API 使用獨立網域 `https://decision-primary.example.com`�
 
 可信任的後端程式可使用帳號 API key，以 `Authorization: Bearer ovk_<key_id>.<secret>` 呼叫 ASR、TTS、Chat 與其他應用 API。一般帳號的金鑰由有權管理的管理員代發，使用時沿用帳號當下的授權。完整金鑰只在建立時顯示一次，資料庫只存雜湊，管理仍需登入 session。操作、契約與 ASR 範例見 [API key 整合指南](docs/guides/account-api-keys.md)。
 
-正式帳號的專案授權可分別開啟「改知識庫與人設」與「改其他設定」。讀取授權包含查看、匯出對話紀錄，刪除需要「改其他設定」。廠商帳號須明確授權到所屬廠商相同的專案。最高管理員可指定專人管理正式廠商一般帳號。廠商後台只開放知識庫、角色管理（只有表格模式）、對話測試、對話紀錄，人設的文件存取限該角色的 `SOUL.md`（個性與說話方式）與 `AGENTS.md`（工作規則），專案的保護規則（`GUARDRAILS.md`）只能看。角色組合與操作方式見 [Backend 規格](docs/specs/01_BACKEND_SPEC.md) 與 [帳號管理手冊](docs/operations/account-administration.md)。
+正式帳號的專案授權可分別開啟「改知識庫與人設」與「改其他設定」。讀取授權包含查看、匯出對話紀錄，刪除需要「改其他設定」。廠商帳號須明確授權到所屬廠商相同的專案。廠商帳號也能登入前台對話，範圍是授權給它的專案、人物、聲音與背景。最高管理員可指定專人管理正式廠商一般帳號。廠商後台只開放知識庫、角色管理（只有表格模式）、對話測試、對話紀錄，人設的文件存取限該角色的 `SOUL.md`（個性與說話方式）與 `AGENTS.md`（工作規則），專案的保護規則（`GUARDRAILS.md`）只能看。角色組合與操作方式見 [Backend 規格](docs/specs/01_BACKEND_SPEC.md) 與 [帳號管理手冊](docs/operations/account-administration.md)。
 
 建立正式帳號可套用創智研發、BD、廠商編輯預設，也可自訂。自訂資源權限時，專案、2D 人物與聲音各須指定預設值，舞台背景可選「不指定」。BD 與廠商編輯逐一授權專案。網路搜尋可在正式帳號的「資源權限」與各把網站嵌入金鑰獨立開關，帳號 API 金鑰沿用所屬帳號權限。設定同時適用文字與 Gemini Live 對話，並受 Brain 全站工具開關限制。操作方式見 [帳號管理手冊](docs/operations/account-administration.md#網路搜尋)。
 
