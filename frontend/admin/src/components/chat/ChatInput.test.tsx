@@ -183,3 +183,34 @@ describe("ChatInput layout", () => {
     expect(textarea.className).not.toMatch(/\bpb-12\b/);
   });
 });
+
+// isComposing：一般瀏覽器選字中；229：Safari 在組字結束後才送來的確認鍵。
+describe.each([
+  ["composing", { isComposing: true }],
+  ["Safari's late confirm key", { keyCode: 229 }],
+])("ChatInput while an input method owns the key (%s)", (_name, ime) => {
+  it("does not send the half-typed text", () => {
+    const { onSubmit } = renderChatInput({ input: "ㄋㄧˇ" });
+    const textarea = screen.getByRole("textbox");
+
+    fireEvent.keyDown(textarea, { key: "Enter", ...ime });
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not pick a slash command or walk the history", () => {
+    const onHistoryKeyDown = vi.fn(() => true);
+    const { onPickSlash } = renderChatInput({
+      input: "/ㄋ", slashOpen: true, onHistoryKeyDown,
+      slashMatches: [{ id: "help", name: "help", description: "" }] as never,
+    });
+    const textarea = screen.getByRole("textbox");
+
+    fireEvent.keyDown(textarea, { key: "Enter", ...ime });
+    fireEvent.keyDown(textarea, { key: "ArrowUp", ...ime });
+    expect(onPickSlash).not.toHaveBeenCalled();
+    expect(onHistoryKeyDown).not.toHaveBeenCalled();
+  });
+});

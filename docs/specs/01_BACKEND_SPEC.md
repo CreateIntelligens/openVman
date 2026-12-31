@@ -42,12 +42,18 @@ Proxy 以完整路徑與 HTTP method 配對，不以 `chat` 前綴分流；外�
 
 ### 台語 TTS 詞表（2026-10-28）
 
-`TTS_HANJI_CONVERT_URL` 可覆寫文字轉換服務網址；留空時從 `TTS_COSYVOICE_URL` 移除尾端 `/v1` 並接上 `/api/convert`，保留反向代理路徑前綴。`TTS_HANJI_CONVERT_ENABLED` 預設 true，設 false 可獨立停用詞表（即使填了覆寫網址也停用）。Backend 以免權杖的 `GET` 送 `text`、`version`、`log_unknown=false`，只接受同版且 `converted` 為非空字串的回應；其餘欄位為 `text`、`changed`、`unknown`。此 API 只查表，不合成、不使用 GPU、不呼叫 LLM，不把未知詞寫進上游補表清單。每次轉換逾時為 3 秒。
+`TTS_HANJI_CONVERT_URL` 可覆寫文字轉換服務網址；留空時從 `TTS_COSYVOICE_URL` 移除尾端 `/v1` 並接上 `/api/convert`，保留反向代理路徑前綴。`TTS_HANJI_CONVERT_ENABLED` 預設 true，設 false 可獨立停用詞表（即使填了覆寫網址也停用）。Backend 以免權杖的 `GET` 送 `text`、`version`、`log_unknown=false`，只接受同版且 `converted` 為非空字串的回應；其餘欄位為 `text`、`changed`、`unknown`。此 API 只查表，不合成、不使用 GPU、不呼叫 LLM，不把未知詞寫進上游補表清單。每次轉換的時限見 `TTS_HANJI_TIMEOUT_SECONDS`。
+
+`TTS_HANJI_LOCAL=true` 時改在 backend 裡查同一份詞表（`app.taigi_words`），不再打 `/api/convert`；預設 false。前後處理與選版不變。
+
+- 檔案放在 `TAIGI_WORDS_DATA`（預設 `/app/data/taigi-words`，即主機的 `backend/data/taigi-words`）：`base_v1.json`、`base_v5.json`、`base_v6.json`、`words.json`、`overrides.json`、`overrides_v6.json`，選用的 v7 另有 `v7.py` 與 `v7_stat.json`。這些檔都不進程式庫也不進映像（兩者都是公開的），新機器要另外放。
+- 換檔要先寫暫存檔再改名；下一次查詢就生效，不用重啟，整段音檔快取也會跟著失效。例外是 v7 的兩個檔，換了要重啟。新檔壞掉時沿用舊的並記一筆錯誤；啟動時就讀不到，台語那一站失敗、照順位換下一家。
+- `v7` 看前後文選詞，沒放 `v7.py` 就沒有這一版。實驗用，不可給病人或客戶聽：不能設成 `TTS_*_HANJI_VERSION`，只有內網免金鑰的語音 API 能用 `table=v7` 指定。
 
 - VoxCPM 與 CosyVoice 都只講台語（VoxCPM 的聲音全標 `nan-TW`），送給它們的文字一律查表，不看請求帶的語言；VoxCPM 依 `TTS_VOXCPM_HANJI_VERSION` 選版，整段與串流一致。指定這兩家時，`/v1/audio/speech` 與 `/api/v1/tts/stream` 的文字前處理與快取一律當台語。
 - CosyVoice 為台語引擎，依 `TTS_COSYVOICE_HANJI_VERSION` 選版，再向 `/v1/synthesize` 帶 `annotate=none`，避免上游預設詞表二次改寫。
 - `/v1/audio/speech` 與 `/api/v1/tts/stream` 都傳遞語言，台語前處理保留字形。備援各自從正規化原文轉換；上一家轉過的文字不會變成另一家或 Edge 的輸入。轉換逾時、HTTP 失敗、錯版或無效回應使該 hop 失敗，照既有專案／部署順位備援，不默默套錯版。
-- 整段音檔快取加入語言、轉換 URL 與各引擎版本設定，啟用後不命中舊策略音檔。詞表內容若在同版更新，既有音檔仍依 `TTS_CACHE_TTL_SECONDS` 到期；需立即生效時由維運清除相關 TTS 快取。
+- 整段音檔快取加入語言、轉換 URL 與各引擎版本設定，啟用後不命中舊策略音檔。打 `/api/convert` 時，詞表內容若在同版更新，既有音檔仍依 `TTS_CACHE_TTL_SECONDS` 到期，需立即生效時由維運清除相關 TTS 快取；在 backend 裡查表時，快取鍵用詞表內容的指紋，換檔就失效。
 
 前台與後台透過既有 TTS 入口生效，不新增 UI；Brain 與 chat JSON／SSE 的 `tts_text` 仍提供引擎中立的華語念法（當時尚未確定實際合成／備援引擎），整合方應將它送 Backend TTS 並附 `speech_language=nan`。本地部署需一併更新 backend 與共用映像的 gateway-worker。
 
@@ -125,7 +131,9 @@ Backend 支援 `Authorization: Bearer ovk_<key_id>.<secret>`，與 JWT／登入 
 | 對話測試 | `/admin/chat` | 文字測試、快速問題及對話歷史 |
 | 對話紀錄 | `/admin/sessions` | 清單、單段歷史及匯出 |
 
-Backend 依憑證所屬帳號判斷廠商身分，登入 session 與代發 API 金鑰共用 HTTP 路由及方法允許清單。隱藏功能及通用工作區文件 API 回 403。允許的專案端點仍需查核專案讀取或寫入權，未獲授權的專案回 404。
+廠商帳號用帳密登入後也可以使用前台對話，範圍是授權給它的專案、人物、聲音與背景；前台會打的路徑列在 `app/auth/frontend_access.py`，與壓測帳號共用。代發的 API 金鑰不含前台的路徑（語音合成、辨識等），只有上表四頁的端點。前台的回應不帶內部資訊：語音備援原因（`X-TTS-Fallback-Reason`）、鏡頭模型名稱、資源指派者都拿掉，`/me/capabilities` 不開放；鏡頭觸發的回答跟一般對話一樣帶 `X-OpenVMan-Vendor`，只能查知識庫。
+
+Backend 依憑證所屬帳號判斷廠商身分，登入 session 與代發 API 金鑰共用上表四頁的 HTTP 路由及方法允許清單。隱藏功能及通用工作區文件 API 回 403。允許的專案端點仍需查核專案讀取或寫入權，未獲授權的專案回 404。
 
 - 人設清單 `GET /api/v1/personas?project_id=…` 只回角色代號、名稱與預設狀態。`GET /api/v1/personas/soul?project_id=…&persona_id=…` 回 `{content, content_hash}`，`PUT /api/v1/personas/soul` 接受 `{project_id, persona_id, content, base_hash?}`，成功回 `{status: "ok", content_hash}`。帶 `base_hash`（載入時的 `content_hash`；檔案還不存在時是空字串的雜湊）且檔案已被改過時回 409，不帶則照舊覆寫。後者需「改知識庫與人設」。預設人設對應工作區根目錄 `SOUL.md`，其餘對應 `personas/<persona_id>/SOUL.md`。指定人設沒有自己的檔案時回 404。角色建立、複製、刪除及虛擬人綁定由內部人員處理。
 - `GET`／`PUT /api/v1/personas/agents` 的欄位與權限和 `soul` 相同，對應 `AGENTS.md`。角色有自己的 `SOUL.md` 但還沒有 `AGENTS.md` 時，讀取回 404、儲存會建立該角色自己的 `AGENTS.md`。
@@ -405,11 +413,15 @@ Breeze 1.6 起 `/transcribe` 多回 `suspect`、`reasons`（`replacement_char`�
 `app/tts_spoken_numbers.py` 把阿拉伯數字改成讀法再送引擎，畫面文字不變。華語與台語用同一套規則，只差「下午／下晡」「元／箍」這幾個詞。
 
 - 台語（CosyVoice、VoxCPM）：查完台語詞表（`/api/convert`）後才改。
-- 華語：只有 `TTS_NORMALIZE_PROVIDERS` 列的引擎（預設 IndexTTS）與沒指定引擎時才改，並轉成簡體；Edge、Gemini 自己會念數字。沒有漢字的句子原樣送出。
+- 華語：只有 `TTS_NORMALIZE_PROVIDERS` 列的引擎（預設 IndexTTS）與沒指定引擎時才整句改，並轉成簡體。Edge 只改它會念錯的日期、括號裡的星期、119 這類專線、血壓、「第2/3劑」與「1/4-1/2」這種分數範圍（`speak_edge_numbers`），其餘數字它念得對；Gemini 原樣送。沒有漢字的句子原樣送出。
 
+- 台語的斜線日期在查表**之前**先寫成「1月5日」（`write_out_dates`）：判斷是不是日期要看旁邊的「休診、回診」，而詞表會換掉這些字。其他數字仍在查表之後改。
+- 「1/5」是日期還是分數：旁邊有日期用字，或同一句後面講到休診、停診、代診、門診異動，就念日期（1/5王醫師休診）；前面是「約、佔、每次」這類字，或後面接人數、份量，念分數（約1/3醫師休診）。範圍先看數值：日期要往後走、分數要由小到大（1/5-1/9 是日期，1/4-1/2 是分數），兩種都說得通的（1/2-2/3）才看緊鄰的「比例為、剩餘」。
 - 台語的順序不能反：國字數字過詞表會被換壞（一一零→數個仔空、十一點半→十點半），阿拉伯數字則原樣通過。
 - 時間補時段（14:00→下晡兩點），前面已經講過就不重複，跨時段才再講一次（17:30-21:00→下晡五點半到暗時九點）；台語金額的「元」念「箍」；電話、分機、診間號逐字念；110 這類專線要附近有打電話或求助的字才逐字念。
 - 括號裡的星期只有接在日期或「每週、本週」後面才念（12/30（三）、每週（一）（三））；同一行前面有（一），後面的（二）就當編號，不念成星期。台語星期日念「禮拜日」，其他天念「拜一」到「拜六」。
+- 台語日期的「日」念「號」（十二月三十號），「日」會黏到數字、聽成別天；天數（三日後、住院三日）不改。
+- 藥量範圍有半顆時兩邊都帶單位念（1.5-2顆→一顆半到兩顆）。台語「閣半粒」後面的「到」會聽成「再」、藥量變多，所以前面有「每次、每日」時念「一粒閣半粒，上濟兩粒」，沒有時念「抑是兩粒」，範圍超過半顆的念「至少一粒閣半粒，上濟三粒」（前面有「食」就念「至少食…」）；時間範圍不套用。
 - 兩邊單位相同就是範圍（1粒-2粒→一粒到兩粒）。不列單位：詞表會換字，列了會漏。
 - 認不出來的寫法、英文型號、網址與 `{字|讀音}` 標記原樣保留。
 - 改規則時把 `RULES_VERSION` 加一，它在 TTS 快取鍵裡；不加的話台語舊念法會再播 24 小時（華語的快取鍵用改寫後的文字，不受影響）。

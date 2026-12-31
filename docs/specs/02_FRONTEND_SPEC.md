@@ -283,7 +283,7 @@ VAD 模型與 worklet 由 `/admin/vad/` 提供，ONNX Runtime WASM 由 `vad-reco
 | `auto`，且 provider 清單有 IndexTTS 或 VoxCPM | `POST /api/v1/tts/stream` | 同上；由 Backend 挑鏈上第一個能串流的 provider |
 | 其他（Edge、GCP、AWS、CosyVoice 等）及沒有可串流 provider 的 `auto` | `POST /v1/audio/speech` | 整檔音訊；編碼格式以 `decodeAudioData` 解成 16 kHz PCM |
 
-串流請求的 body：`gemini-tts`、`voxcpm`、`indextts-nurse` 帶 `provider` 與 `voice`；`auto` 且沒有 IndexTTS 時只帶 `voice`；其餘以 IndexTTS 角色名 `character` 送出。兩種端點都併入 `project_id`、`language_routes`、`speech_language`：使用者實際講台語，或設定的「回答語言」選了台語，而且有台語分流時，`useLanguageRoutes.ttsProviderFor()` 改用台語 provider，Backend 會再核對一次。「回答語言」選台語不鎖定文字語言（不送 `language`），對話改帶 `preferred_language: "nan"`，先查台語文件、文字仍是中文。設定存到帳號時，同時改的欄位併成一筆，一次只送一筆，後改的才不會被先送的蓋掉。
+串流請求的 body：`gemini-tts`、`voxcpm`、`indextts-nurse` 帶 `provider` 與 `voice`；`auto` 且沒有 IndexTTS 時只帶 `voice`；其餘以 IndexTTS 角色名 `character` 送出。兩種端點都併入 `project_id`、`language_routes`、`speech_language`：使用者實際講台語，或設定的「用哪種語言回答」選了台語，而且有台語分流時，`useLanguageRoutes.ttsProviderFor()` 改用台語 provider，Backend 會再核對一次。「回答語言」選台語不鎖定文字語言（不送 `language`），對話改帶 `preferred_language: "nan"`，先查台語文件、文字仍是中文。設定存到帳號時，同時改的欄位併成一筆，一次只送一筆，後改的才不會被先送的蓋掉。
 
 #### 7.2 逾時與備援
 
@@ -391,7 +391,7 @@ Live 模式的行為（`useAvatarTransport.ts`、`useAvatarChat.ts`）：
 
 #### 11.5 設定視窗
 
-基本區是知識庫、個性、人物、聲音、背景；語音引擎、語音辨識、語言與回答方式收在「進階設定」；帳號固定為展示機台時，這裡說明現場人員怎麼解鎖。沒有改動時底部只有「關閉」。套用時重新取得人設、更新專案與模式並重新連線。
+基本區依序是知識庫與個性、用哪種語言回答、人物、語音引擎、聲音、背景。「用哪種語言回答」預設跟著提問的語言，只列知識庫有開的語言（已存著的例外），只有一種語言又沒指定時不顯示；網址指定語言時顯示該語言且不能改。聲音清單由引擎決定，所以緊接在引擎後面，換引擎就帶出它的預設聲音；只有一個引擎的帳號只顯示聲音，選「自動」時聲音顯示「由系統挑選」。聲音清單先列專案範圍內的，再把引擎的預設聲音排第一。語音辨識（引擎，以及「麥克風要聽哪些語言」）與回答方式收在「進階設定」。聽哪些語言只影響語音辨識，跟用哪種語言回答互不影響：沒勾台語也能選台語回答。除了知識庫，所有欄位都是按套用才生效；帳號固定為展示機台時，這裡說明現場人員怎麼解鎖。沒有改動時底部只有「關閉」。套用時重新取得人設、更新專案與模式並重新連線。
 
 知識庫、個性、人物、聲音、語音引擎與語音辨識的自訂選單都提供各自的無障礙名稱，不以目前選取值或共用的「選擇選項」代替欄位名稱。
 

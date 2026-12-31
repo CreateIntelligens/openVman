@@ -3,9 +3,28 @@
 給公司內部程式用的語音轉文字與文字轉語音。格式照 OpenAI 的語音 API，用 OpenAI 的 SDK 只要換網址與標頭。
 
 - 網址：`https://<站台網址>/api/speech/v1`
-- 公司內網不用金鑰；從外網或雲端服務呼叫，要帶自己的[帳號 API key](account-api-keys.md)。
-- 每個請求都要帶標頭 `X-Client`，值是你的程式名稱，例如 `meeting-worker`（英數字與 `.`、`_`、`-`，最多 64 字）。沒帶會回 400。它只用來統計誰在用，不是身分驗證。
+- 公司內網用自架的模型不用金鑰。從外網呼叫，或要用會把內容送到公司外部的模型（Edge、Gemini、OpenAI），要帶自己的[帳號 API key](account-api-keys.md)。
+- 標頭 `X-Client` 選填，值是你的程式名稱，例如 `meeting-worker`（英數字與 `.`、`_`、`-`，最多 64 字）。隨手測試可以省略；長期跑的程式請帶，公司網路出來的 IP 多半相同，沒有名字查不出是哪一支。它不是身分驗證。
 - 請不要再直接連 GPU 主機：直連的流量沒有上限，會拖慢正式站的對話。
+
+## 有哪些模型和聲音
+
+```sh
+curl https://<站台網址>/api/speech/v1/models
+curl "https://<站台網址>/api/speech/v1/voices?model=cosyvoice"
+```
+
+- `models`：`id` 就是打 API 時 `model` 要填的值，`endpoint` 是用在合成還是辨識，`available` 為 `false` 代表你現在的身分不能用，`external` 為 `true` 代表內容會送到公司外部、要自己的金鑰。
+- `voices`：`id` 就是 `voice` 要填的值，`default` 為 `true` 的是沒指定時用的聲音。省略 `model` 會全部列出。
+
+| 模型 | 用途 | 語言 | 內網免金鑰 |
+|---|---|---|---|
+| `indextts` | 合成 | 國語、英文 | 可以 |
+| `indextts-nurse` | 合成 | 國語、英文 | 可以 |
+| `cosyvoice`、`voxcpm` | 合成 | 台語（直接寫一般中文） | 可以 |
+| `breeze` | 辨識 | 國語、台語、英文 | 可以 |
+| `edge-tts`、`gemini-tts` | 合成 | 多語 | 要自己的金鑰 |
+| `gemini-live-batch`、`openai` | 辨識 | 多語 | 要自己的金鑰 |
 
 ## 語音轉文字
 
@@ -20,7 +39,7 @@ curl https://<站台網址>/api/speech/v1/audio/transcriptions \
 | 欄位 | 說明 |
 |---|---|
 | `file` | 必填。一段錄音，最大 25 MB、5 分鐘。長錄音請先切成一句一句 |
-| `model` | 預設 `breeze`（自架）。`gemini-live-batch` 會把錄音送到 Google，要明確指定，而且帳號要有權限 |
+| `model` | 預設 `breeze`（自架）。`gemini-live-batch`、`openai` 會把錄音送到公司外部，要用自己的金鑰，而且帳號要有權限 |
 | `prompt` | 這次請求的詞彙表，用頓號或逗號分隔。Breeze 只吃前 223 個 token |
 | `response_format` | `json`（預設）只回 `text`；`verbose_json` 另回引擎的判斷 |
 
@@ -54,10 +73,13 @@ curl https://<站台網址>/api/speech/v1/audio/speech \
 | 欄位 | 說明 |
 |---|---|
 | `input` | 必填，最多 4096 字 |
-| `model` | `indextts`（預設，國語與英文，出 wav）、`cosyvoice`（台語，出 mp3）、`voxcpm`（台語，出 mp3） |
-| `voice` | 聲音 ID，省略時用該引擎的預設聲音 |
+| `model` | 預設 `indextts`；其他見上面的表。音檔格式看 `models` 的 `response_format` |
+| `voice` | 聲音 ID，見 `voices`；省略時用該引擎的預設聲音 |
+| `table` | 只給 `cosyvoice`、`voxcpm`：用哪一版詞表把華語換成台語用詞。省略時用該模型的預設（`models` 的 `default_table`）。`none` 代表 `input` 已經是台語用字，照念不換，數字也不改 |
 
-- 全部是自架引擎。文字不會送到 Edge 或 Gemini，引擎失敗就回 502。
+- 沒有的詞表版本回 400，錯誤訊息會列出目前有哪些版本。
+- 部署改在後端查詞表、也放了 `v7` 的檔案時，多一版 `v7`：實驗用，不可給病人聽，只能從內網不帶金鑰測試。
+- 只跑你指定的引擎，失敗就回 502，不會換別家；自架模型的文字不會送到公司外部。
 - 不轉檔：`response_format` 只能省略，或填該引擎原生的格式。`speed` 只接受 1。
 
 ## 用 OpenAI 的 Python SDK
@@ -91,7 +113,7 @@ speech.write_to_file("speech.wav")
 
 | 狀態碼 | 原因 |
 |---|---|
-| 400 | 沒帶 `X-Client`，或 `model`、`response_format` 不支援 |
+| 400 | `model`、`response_format` 不支援，或 `X-Client` 有不能用的字 |
 | 401 | 從外網呼叫沒帶金鑰，或金鑰錯誤 |
 | 403 | 帳號不能用這個引擎或聲音 |
 | 413／415 | 音檔太大或太長／讀不出音訊 |

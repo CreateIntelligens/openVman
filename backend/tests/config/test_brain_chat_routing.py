@@ -18,7 +18,7 @@ from app import (
 )
 from app.auth import brain_project_access
 from app.auth.dependencies import AuthTransport, CurrentAccount
-from app.auth.models import AccountRole
+from app.auth.models import AccountRole, AccountType
 from app.config import TTSRouterConfig
 from app.gateway import asr_stream, routes_vision
 from app.gateway.a2a_bridge import A2ABridgeDaemon
@@ -176,7 +176,10 @@ async def test_vision_reply_uses_chat_target_and_preserves_identity(
     monkeypatch.setattr(routes_vision, "get_tts_config", lambda: routing_config)
     monkeypatch.setattr(routes_vision._http, "get", lambda: client)
     current = CurrentAccount(
-        user=SimpleNamespace(id="caller", role=AccountRole.USER, web_search_access=True),
+        user=SimpleNamespace(
+            id="caller", role=AccountRole.USER, web_search_access=True,
+            account_type=AccountType.FORMAL, vendor_name=None,
+        ),
         transport=AuthTransport.BEARER,
     )
     result = await routes_vision._generate_reply(

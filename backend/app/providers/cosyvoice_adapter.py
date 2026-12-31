@@ -97,7 +97,9 @@ class CosyVoiceAdapter:
             "voice_id": request.voice_hint or self._default_voice,
             "format": "mp3",
         }
-        if self._hanji.url:
+        if request.taiwanese_ready:
+            payload["annotate"] = "none"
+        elif self._hanji.enabled:
             try:
                 payload["text"] = self._hanji.convert(
                     request.text, self._hanji_version,

@@ -323,3 +323,23 @@ def test_partner_and_edge_each_receive_original_text(monkeypatch):
     assert cosy_post.call_args.kwargs["json"]["text"] == _CONVERTED["v1"]
     assert vox_post.call_args.kwargs["json"]["text"] == _CONVERTED["v6"]
     assert edge.call_args.args[0].text == _SOURCE
+
+
+def test_text_already_in_taiwanese_is_not_looked_up_again(monkeypatch):
+    """內網語音 API 可以自選詞表版本；換好的字再查一次會被換壞。"""
+    calls = _dictionary(monkeypatch)
+    request = SynthesizeRequest(text=_CONVERTED["v6"], locale="nan", taiwanese_ready=True)
+
+    cosy = CosyVoiceAdapter(_config())
+    post = MagicMock(return_value=httpx.Response(200, content=b"audio"))
+    monkeypatch.setattr(cosy._client, "post", post)
+    cosy.synthesize(request)
+    payload = post.call_args.kwargs["json"]
+    assert (payload["text"], payload["annotate"]) == (_CONVERTED["v6"], "none")
+
+    vox = VoxCPMAdapter(_config())
+    post = MagicMock(return_value=httpx.Response(200, content=b"audio"))
+    monkeypatch.setattr(vox._client, "post", post)
+    vox.synthesize(request)
+    assert _CONVERTED["v6"] in str(post.call_args.kwargs)
+    assert calls == []

@@ -13,10 +13,10 @@ import {
   parseOpenVmanCharacterValue,
   toOpenVmanCharacterValue,
 } from '../../utils/settingsOptions'
-import { LANGUAGE_ROUTE_LABELS, TAIWANESE_ROUTE } from "../../composables/useLanguageRoutes";
+import { LANGUAGE_ROUTE_LABELS } from "../../composables/useLanguageRoutes";
 import type { AvatarState } from "../../composables/useAvatarChat";
 import type { TtsProvider } from "../../composables/useTtsStreamer";
-import { LOCKED_LANGUAGES, TAIWANESE_REPLY } from "../../types/lockedLanguage";
+import { TAIWANESE_REPLY } from "../../types/lockedLanguage";
 import { REPLY_MODES, type ReplyMode } from "../../types/replyMode";
 import { LIVE_VOICE_MODE_AVAILABLE } from "../../types/voiceMode";
 import {
@@ -72,7 +72,7 @@ const props = defineProps<{
   personasLoading?: boolean
   voiceMode?: 'live' | 'text'
   replyMode: ReplyMode
-  /** 設定裡選的回答語言；空字串是不指定。 */
+  /** 設定裡選的回答語言；空字串是跟著提問的語言。 */
   lockedLanguage?: string
   /** 網址 ?lang= 指定的語言；有的話優先於上面的設定，這裡不能改。 */
   urlLockedLanguage?: string
@@ -90,7 +90,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:open': [boolean]
-  languageRouteToggle: [route: string]
+  languageRoutesChange: [routes: string[]]
   charChange: [charId: string]
   ttsProviderChange: [provider: string]
   asrProviderChange: [provider: string]
@@ -135,6 +135,7 @@ type DraftFields = {
   voiceMode: 'live' | 'text'
   replyMode: ReplyMode
   lockedLanguage: string
+  spokenLanguages: string[]
   backgroundId: AvatarBackgroundId
   backgroundUrl: string
   backgroundFit: AvatarBackgroundFit
@@ -170,6 +171,7 @@ const draftTtsVoice = draftField('ttsVoice', () => props.ttsVoice)
 const draftVoiceMode = draftField('voiceMode', () => props.voiceMode ?? 'text')
 const draftReplyMode = draftField('replyMode', () => props.replyMode)
 const draftLockedLanguage = draftField('lockedLanguage', () => props.lockedLanguage ?? '')
+const draftSpokenLanguages = draftField('spokenLanguages', () => props.languageRoutesActive ?? [])
 const draftBackgroundId = draftField('backgroundId', () => props.backgroundId)
 const draftBackgroundUrl = draftField('backgroundUrl', () => props.backgroundUrl)
 const draftBackgroundFit = draftField('backgroundFit', () => props.backgroundFit)
@@ -227,30 +229,52 @@ function handleTtsProviderDraftChange(id: string): void {
 const activeTtsProvider = computed(() =>
   props.ttsProviders.find(p => p.id === draftTtsProvider.value)
 )
-const showVoicePicker = computed(() =>
-  draftTtsProvider.value !== 'auto' && Boolean(activeTtsProvider.value?.voices.length)
+// 只有一個引擎的人沒得選，不要多出一個看不懂的欄位；但存著的引擎已不在清單裡時要能換過去。
+const showEnginePicker = computed(() =>
+  props.ttsProviders.some((provider) => provider.id !== props.ttsProvider)
 )
 
 const projectOptions = computed(() =>
   props.projects.map((p) => ({ value: p.project_id, label: p.label || p.project_id }))
 )
 
-const taiwaneseAllowed = computed(() => props.languageRoutesActive?.includes(TAIWANESE_ROUTE) ?? false)
-const lockedLanguageOptions = computed(() => [
-  { value: '', label: '不指定' },
-  ...LOCKED_LANGUAGES,
-  // 專案沒開台語就不列；已經選著的留著，畫面才不會變空白。
-  ...(taiwaneseAllowed.value || draftLockedLanguage.value === TAIWANESE_REPLY
-    ? [{ value: TAIWANESE_REPLY, label: '台語' }]
-    : []),
-])
-const lockedLanguageHint = computed(() => {
-  if (props.urlLockedLanguage) return `網址已指定語言（${props.urlLockedLanguage}），優先於這個設定。`
-  if (draftLockedLanguage.value !== TAIWANESE_REPLY) return '指定後，虛擬人只用這個語言回答，也只查這個語言的知識。'
-  return taiwaneseAllowed.value
-    ? '每一句都用台語念，畫面上的文字仍是中文。'
-    : '這個專案沒有開台語，或上面的「可以使用的語言」把它關掉了，目前不會用台語回答。'
+const projectLanguages = computed(() => props.languageRoutesAvailable ?? [])
+const languageLabel = (code: string) => LANGUAGE_ROUTE_LABELS[code] ?? code
+/** 夾在中文句子裡的英文、西文名稱前後空一格。 */
+const inSentence = (code: string) => (/^\p{Script=Latin}/u.test(languageLabel(code)) ? ` ${languageLabel(code)} ` : languageLabel(code))
+
+/** 至少留一種；只剩一種時那一格不能再取消。 */
+function isOnlySpokenLanguage(route: string): boolean {
+  return draftSpokenLanguages.value.length === 1 && draftSpokenLanguages.value[0] === route
+}
+
+// 知識庫沒開的語言不列；已經存著的留著，才看得到、也改得掉。
+const answerLanguages = computed(() => {
+  const saved = props.lockedLanguage
+  return saved && !projectLanguages.value.includes(saved) ? [...projectLanguages.value, saved] : projectLanguages.value
 })
+const lockedLanguageOptions = computed(() =>
+  props.urlLockedLanguage
+    ? [{ value: draftLockedLanguage.value, label: languageLabel(props.urlLockedLanguage) }]
+    : [{ value: '', label: '跟著提問的語言' }, ...answerLanguages.value.map((code) => ({ value: code, label: languageLabel(code) }))]
+)
+const lockedLanguageHint = computed(() => {
+  if (props.urlLockedLanguage) return '這個網址已經指定回答語言，這裡不能改。'
+  const code = draftLockedLanguage.value
+  if (!code) return ''
+  if (!projectLanguages.value.includes(code)) {
+    return code === TAIWANESE_REPLY
+      ? '這個知識庫沒有開台語，目前不會用台語回答。'
+      : `這個知識庫沒有開${inSentence(code)}，可能查不到資料。`
+  }
+  return code === TAIWANESE_REPLY
+    ? '每一句都用台語念，畫面上的文字仍是中文。'
+    : `不管用什麼語言問，都用${inSentence(code)}回答，也只查${inSentence(code)}的資料。`
+})
+// 只有一種語言的知識庫沒得選就不顯示；看存著的設定而不是草稿，改回「跟著提問的語言」時欄位才不會先消失。
+const showAnswerLanguage = computed(() =>
+  projectLanguages.value.length > 1 || Boolean(props.lockedLanguage) || Boolean(props.urlLockedLanguage)
+)
 
 const personaOptions = computed(() =>
   props.personas.map((p) => ({
@@ -277,7 +301,11 @@ const selectedAsrOffline = computed(() =>
   isSelectedOptionOffline(asrProviderOptions.value, draftAsrProvider.value)
 )
 
-const ttsVoiceOptions = computed(() => buildTtsVoiceOptions(activeTtsProvider.value))
+// 「自動」與沒有聲音可挑的引擎也留著這一格：換引擎時欄位忽然消失，會以為壞掉。
+const ttsVoiceOptions = computed(() => {
+  const options = buildTtsVoiceOptions(activeTtsProvider.value)
+  return options.length ? options : [{ value: draftTtsVoice.value, label: '由系統挑選' }]
+})
 const projectDisabled = computed(() => Boolean(props.disabled) || props.projects.length === 0)
 const personaDisabled = computed(() =>
   Boolean(props.disabled) || Boolean(props.personasLoading) || !draftProjectId.value
@@ -299,7 +327,14 @@ const isBackgroundDirty = computed(() =>
   resolvedDraftBackgroundUrl.value !== props.backgroundUrl.trim() ||
   draftBackgroundFit.value !== props.backgroundFit
 )
-const isDirty = computed(() => needsReconnect.value || isBackgroundDirty.value)
+const isSpokenLanguagesDirty = computed(() => {
+  const current = props.languageRoutesActive ?? []
+  return draftSpokenLanguages.value.length !== current.length
+    || draftSpokenLanguages.value.some((route) => !current.includes(route))
+})
+const isDirty = computed(() =>
+  needsReconnect.value || isBackgroundDirty.value || isSpokenLanguagesDirty.value
+)
 const applyDisabled = computed(() =>
   Boolean(props.personasLoading) || Boolean(props.disabled)
 )
@@ -333,7 +368,7 @@ function handleProjectDraftChange(): void {
   if (projectId !== props.currentProjectId) emit('projectChange', projectId)
   forget(
     'projectId', 'personaId', 'charId',
-    'ttsProvider', 'ttsVoice', 'asrProvider',
+    'ttsProvider', 'ttsVoice', 'asrProvider', 'spokenLanguages', 'lockedLanguage',
     'backgroundId', 'backgroundUrl', 'backgroundFit',
   )
 }
@@ -365,6 +400,9 @@ function applyAndClose(): void {
   }
   if (draftLockedLanguage.value !== (props.lockedLanguage ?? '')) {
     emit('lockedLanguageChange', draftLockedLanguage.value)
+  }
+  if (isSpokenLanguagesDirty.value) {
+    emit('languageRoutesChange', draftSpokenLanguages.value)
   }
   if (isBackgroundDirty.value) {
     emit(
@@ -436,6 +474,21 @@ function handleDialogClick(event: MouseEvent): void {
               </div>
             </div>
 
+            <div v-if="showAnswerLanguage" class="field-card field-card--full">
+              <span class="field-card__label">用哪種語言回答</span>
+              <CustomSelect
+                v-model="draftLockedLanguage"
+                aria-label="用哪種語言回答"
+                :options="lockedLanguageOptions"
+                :disabled="disabled || Boolean(urlLockedLanguage)"
+              />
+              <small v-if="lockedLanguageHint" class="field-card__hint">
+                {{ lockedLanguageHint }}
+              </small>
+            </div>
+
+            <!-- 聲音的清單由引擎決定，所以緊接在引擎後面；名稱長（例如「Hayley · 青年女聲 02（臺灣台語）」），
+                 有引擎可選時獨佔一列才放得下。 -->
             <div class="field-row">
               <div class="field-card">
                 <span class="field-card__label">人物</span>
@@ -446,7 +499,18 @@ function handleDialogClick(event: MouseEvent): void {
                 />
               </div>
 
-              <div v-if="showVoicePicker" class="field-card">
+              <div v-if="showEnginePicker" class="field-card">
+                <span class="field-card__label">語音引擎</span>
+                <CustomSelect
+                  v-model="draftTtsProvider"
+                  aria-label="語音引擎"
+                  :options="ttsProviderOptions"
+                  :disabled="disabled"
+                  @change="handleTtsProviderDraftChange"
+                />
+              </div>
+
+              <div v-if="ttsProviders.length" class="field-card" :class="{ 'field-card--full': showEnginePicker }">
                 <span class="field-card__label">聲音</span>
                 <CustomSelect
                   v-model="draftTtsVoice"
@@ -456,6 +520,9 @@ function handleDialogClick(event: MouseEvent): void {
                 />
               </div>
 
+              <small v-if="selectedTtsOffline" class="field-card__hint field-card__hint--warn field-card--full">
+                {{ OFFLINE_ENGINE_NOTICE }}
+              </small>
             </div>
 
             <div class="field-card field-card--full">
@@ -522,65 +589,46 @@ function handleDialogClick(event: MouseEvent): void {
               </div>
             </div>
 
-            <!-- 一般人只需要上面那幾項；引擎名稱這些工作人員才看得懂，收起來。 -->
+            <!-- 一般人只需要上面那幾項；辨識引擎這些工作人員才看得懂，收起來。 -->
             <details class="settings-advanced">
               <summary>進階設定</summary>
               <div class="settings-advanced__body">
-                <div class="field-row">
-                <div class="field-card">
-                  <span class="field-card__label">語音引擎</span>
-                  <CustomSelect
-                    v-model="draftTtsProvider"
-                    aria-label="語音引擎"
-                    :options="ttsProviderOptions"
-                    :disabled="disabled"
-                    @change="handleTtsProviderDraftChange"
-                  />
-                  <small v-if="selectedTtsOffline" class="field-card__hint field-card__hint--warn">
-                    {{ OFFLINE_ENGINE_NOTICE }}
-                  </small>
-                </div>
-
-                <!-- 沒有被授權任何引擎就不顯示：給一個只有「預設」的選單，
-                     看起來像壞掉。 -->
-                <div v-if="asrEngines.length" class="field-card">
+                <!-- 聽哪些語言是語音辨識的事，跟引擎放一起；放在「用哪種語言回答」旁邊會分不清。
+                     沒有被授權任何引擎就不列引擎：只有「預設」的選單看起來像壞掉。 -->
+                <div v-if="asrEngines.length || projectLanguages.length > 1" class="field-card field-card--full">
                   <span class="field-card__label">語音辨識</span>
-                  <CustomSelect
-                    v-model="draftAsrProvider"
-                    aria-label="語音辨識"
-                    :options="asrProviderOptions"
-                    :disabled="disabled"
-                  />
-                  <small v-if="selectedAsrOffline" class="field-card__hint field-card__hint--warn">
-                    {{ OFFLINE_ENGINE_NOTICE }}
-                  </small>
+                  <template v-if="asrEngines.length">
+                    <CustomSelect
+                      v-model="draftAsrProvider"
+                      aria-label="語音辨識"
+                      :options="asrProviderOptions"
+                      :disabled="disabled"
+                    />
+                    <small v-if="selectedAsrOffline" class="field-card__hint field-card__hint--warn">
+                      {{ OFFLINE_ENGINE_NOTICE }}
+                    </small>
+                  </template>
+                  <fieldset v-if="projectLanguages.length > 1" class="language-group" :disabled="disabled">
+                    <legend class="field-card__sublabel">麥克風要聽哪些語言</legend>
+                    <div class="language-options">
+                      <label
+                        v-for="route in projectLanguages"
+                        :key="route"
+                        class="language-option"
+                        :class="{ 'language-option--active': draftSpokenLanguages.includes(route) }"
+                      >
+                        <input
+                          v-model="draftSpokenLanguages"
+                          type="checkbox"
+                          :value="route"
+                          :disabled="isOnlySpokenLanguage(route)"
+                        />
+                        {{ languageLabel(route) }}
+                      </label>
+                    </div>
+                    <small class="field-card__hint">可以選好幾種，至少留一種。只勾會用到的，比較不會聽錯。</small>
+                  </fieldset>
                 </div>
-                </div>
-
-            <div
-              v-if="(languageRoutesAvailable?.length ?? 0) > 1"
-              class="field-card field-card--full"
-            >
-              <span class="field-card__label">可以使用的語言</span>
-              <div class="route-toggles">
-                <label
-                  v-for="route in languageRoutesAvailable"
-                  :key="route"
-                  class="route-toggle"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="languageRoutesActive?.includes(route)"
-                    :disabled="disabled || ((languageRoutesActive?.length ?? 0) <= 1 && languageRoutesActive?.includes(route))"
-                    @change="emit('languageRouteToggle', route)"
-                  />
-                  {{ LANGUAGE_ROUTE_LABELS[route] ?? route }}
-                </label>
-              </div>
-              <small class="field-card__hint">
-                至少留一種語言，改了馬上生效。
-              </small>
-            </div>
 
             <div v-if="LIVE_VOICE_MODE_AVAILABLE" class="field-card field-card--full">
               <span class="field-card__label">對話模式</span>
@@ -626,19 +674,6 @@ function handleDialogClick(event: MouseEvent): void {
                   </span>
                 </label>
               </div>
-            </div>
-
-            <div class="field-card field-card--full">
-              <span class="field-card__label">回答語言</span>
-              <CustomSelect
-                v-model="draftLockedLanguage"
-                aria-label="回答語言"
-                :options="lockedLanguageOptions"
-                :disabled="disabled || Boolean(urlLockedLanguage)"
-              />
-              <small class="field-card__hint">
-                {{ lockedLanguageHint }}
-              </small>
             </div>
 
             <div class="field-card field-card--full">

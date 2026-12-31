@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { QaQuestionRow } from "../../../api/knowledge";
 import { languageKey, languageLabel } from "./allQuestions";
+import { isImeComposing } from "../../../utils/imeComposing";
 
 interface Props {
   value: string;
@@ -23,11 +24,12 @@ export default function QuestionSearch({ value, rows, onChange, onOpen }: Props)
         aria-label="搜尋問題或答案" value={value} onFocus={() => setShowResults(true)}
         onChange={(event) => { onChange(event.target.value); setShowResults(true); }}
         onKeyDown={(event) => {
+          if (isImeComposing(event)) return;
           if (event.key === "Escape" && value) {
             event.stopPropagation();
             onChange("");
           }
-          if (event.key === "Enter" && matching.length === 1 && !event.nativeEvent.isComposing) {
+          if (event.key === "Enter" && matching.length === 1) {
             onOpen(matching[0]);
           }
         }} />

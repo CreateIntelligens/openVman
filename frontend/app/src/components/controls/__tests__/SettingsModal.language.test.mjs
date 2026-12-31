@@ -8,12 +8,26 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const read = (p) => readFileSync(resolve(__dirname, p), "utf8");
 const modal = read("../SettingsModal.vue");
 
-test("the settings modal offers an answer-language select with no-lock and the five languages", () => {
-  assert.match(modal, />回答語言</);
-  assert.match(modal, /v-model="draftLockedLanguage"/);
-  assert.match(modal, /\{ value: '', label: '不指定' \}/);
-  const types = read("../../../types/lockedLanguage.ts");
-  for (const label of ["中文", "English", "Español", "日本語", "한국어"]) assert.match(types, new RegExp(label));
+// 2026-12-31 使用者回報：「可以使用的語言」和「回答語言」擺在一起，看不出差別。
+test("the answer language is a basic setting; what the microphone listens for sits with speech recognition", () => {
+  const answered = modal.indexOf(">用哪種語言回答<");
+  const advanced = modal.indexOf('class="settings-advanced"');
+  const recognition = modal.indexOf(">語音辨識<");
+  const listens = modal.indexOf(">麥克風要聽哪些語言<");
+  assert.ok(answered > 0 && answered < advanced && advanced < recognition && recognition < listens);
+  assert.match(modal, /\{ value: '', label: '跟著提問的語言' \}/);
+  assert.doesNotMatch(modal, />可以使用的語言<|>回答語言<|label: '不指定'/);
+});
+
+test("the spoken languages wait for 套用 like every other field", () => {
+  assert.match(modal, /v-model="draftSpokenLanguages"/);
+  assert.match(modal, /if \(isSpokenLanguagesDirty\.value\) \{\s*emit\('languageRoutesChange', draftSpokenLanguages\.value\)/);
+  assert.match(read("../../../App.vue"), /@language-routes-change="languageRoutes\.setActive"/);
+});
+
+test("a saved language the project does not offer stays visible, and clearing it does not hide the field", () => {
+  assert.match(modal, /saved && !projectLanguages\.value\.includes\(saved\) \? \[\.\.\.projectLanguages\.value, saved\]/);
+  assert.match(modal, /showAnswerLanguage = computed\(\(\) =>\s*projectLanguages\.value\.length > 1 \|\| Boolean\(props\.lockedLanguage\)/);
 });
 
 test("changing only the language still applies and reconnects, and a URL language locks the select", () => {

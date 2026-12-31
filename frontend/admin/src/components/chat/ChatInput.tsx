@@ -10,6 +10,7 @@ import { SlashDropdown } from "./SlashDropdown";
 import { AsrButton } from "./AsrButton";
 import PrivacyWarningToggle from "./PrivacyWarningToggle";
 import QuickQaPanel from "./QuickQaPanel";
+import { isImeComposing } from "../../utils/imeComposing";
 
 interface ChatInputProps {
   mode: "text" | "live";
@@ -181,6 +182,8 @@ export default function ChatInput(props: ChatInputProps) {
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Enter、上下鍵都可能是在選字，全部留給輸入法。
+    if (isImeComposing(event)) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (hasSlashMatches) {

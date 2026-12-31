@@ -171,6 +171,7 @@ export type SpeechSynthesisRequest = {
   "input": string;
   "model"?: string;
   "voice"?: string;
+  "table"?: string;
   "response_format"?: string;
   "speed"?: number;
   [key: string]: unknown;
