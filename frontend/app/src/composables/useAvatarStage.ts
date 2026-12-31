@@ -6,7 +6,8 @@ import { useOpenVmanAvatarRuntime } from "./useOpenVmanAvatarRuntime";
 import { classifyLoadFailure, clearLoadFailures, loadFailureAdvice, recordLoadFailure,
   type LoadFailureType } from "./avatarLoadFailure";
 import type { useAvatarBootstrap } from "./useAvatarBootstrap";
-import { savedSettings, saveSettings, type useSettingsStore } from "../stores/useSettingsStore";
+import { normalizeMouthEngine, savedSettings, saveSettings, type useSettingsStore } from "../stores/useSettingsStore";
+import { mouthEngineFor } from "./useAvatarCatalogCore";
 import { isUploadedAvatarBackgroundId, type AvatarBackgroundId,
   type AvatarBackgroundFit } from "../types/avatarBackground";
 import { activeAvatarVideo } from "./activeAvatarVideo"
@@ -49,8 +50,8 @@ export function useAvatarStage(
     };
   });
   const wasm = useAvatarRenderer(useOpenVmanAvatarRuntime(), (charId) =>
-    (avatarCatalog.characters?.value ?? []).find((character) => character.char_id === charId)
-      ?.mouth_engine ?? "original");
+    mouthEngineFor((avatarCatalog.characters?.value ?? []).find((character) => character.char_id === charId),
+      settings.mouthEngine));
   const rendererDisabled = computed(() =>
     rendererBootstrapState.value !== "ready"
     || !wasm.isReady.value
@@ -103,6 +104,14 @@ export function useAvatarStage(
     if (wasm.isReady.value) {
       await loadCharacter(charId);
     }
+  }
+  /** 換嘴型引擎：同一個人物用另一個引擎重新載入。 */
+  async function handleMouthEngineChange(mouthEngine: string): Promise<void> {
+    saveSettings({ mouthEngine: normalizeMouthEngine(mouthEngine) });
+    if (!wasm.isReady.value || !settings.characterId) return;
+    wasm.clearAudio();
+    wasm.resetSpeaking();
+    await loadCharacter(settings.characterId);
   }
   function handleBackgroundChange(
     backgroundId: AvatarBackgroundId,
@@ -298,5 +307,5 @@ export function useAvatarStage(
     });
   }
 
-  return { wasm, fatalError, rendererBootstrapState, rendererDisabled, rendererErrorMessage, loadingText, chatPlaceholder, stageBackgroundClass, stageBackgroundStyle, handleCharChange, handleBackgroundChange, bootstrapRenderer, syncCharacter, media, showAutoplayPrompt, autoplayUnlocked };
+  return { wasm, fatalError, rendererBootstrapState, rendererDisabled, rendererErrorMessage, loadingText, chatPlaceholder, stageBackgroundClass, stageBackgroundStyle, handleCharChange, handleMouthEngineChange, handleBackgroundChange, bootstrapRenderer, syncCharacter, media, showAutoplayPrompt, autoplayUnlocked };
 }

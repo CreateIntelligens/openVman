@@ -224,6 +224,7 @@ def test_v3_migration_promotes_ai360_in_place_and_preserves_related_data(
         "vendor_name": None,
         "account_management_access": 0,
         "web_search_access": 1,
+        "mouth_engine_access": 0,
         "loadtest": 0,
     }
     assert ai360["updated_at"] != "2025-02-02T00:00:00+00:00"

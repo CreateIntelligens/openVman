@@ -6,6 +6,8 @@
 
 - **[2026-12-31]** **內網語音 API 可以查模型與聲音，也串齊了所有引擎**：`GET /api/speech/v1/models`、`/voices` 列出能用的模型與聲音。自架的多了 `indextts-nurse`，內網免金鑰；Edge、Gemini、OpenAI 會把內容送到公司外部，要帶自己的帳號金鑰。台語模型可以用 `table` 指定詞表版本。`X-Client` 改成選填。用法見[內網語音 API](docs/guides/intranet-speech-api.md)。
 
+- **[2026-12-31]** **前台可以自己切換嘴型引擎**：設定的「人物」旁多了「嘴型」，可選原版或 v2，只影響自己看到的畫面。管理員一律可用，其他帳號要在後台帳號頁開啟「可以在前台切換嘴型引擎」，預設關閉。舊格式的 v2 資料現在當作沒有，不會再列成可用。見[人物素材](docs/guides/avatar-character-assets.md)與[帳號管理](docs/operations/account-administration.md#切換嘴型引擎)。
+
 ### Changed
 
 - **[2026-12-31]** **v2 人物張嘴時，下唇會跟著變薄**：以前下唇張到多大都差不多厚，看起來嘴唇太厚。現在[一張嘴就開始變薄](frontend/shared/avatar-engine/README.md)，張很大時約剩原本厚度的六成；開口大小與閉嘴不變。

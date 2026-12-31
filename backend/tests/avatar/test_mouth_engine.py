@@ -195,6 +195,7 @@ def client(tmp_path, monkeypatch):
 def test_route_lists_the_engine_and_refuses_v2_without_sidecar(client, tmp_path):
     assert client.get("/api/v1/avatar/mouth-engines").json()["engines"]["008"] == {
         "has_render_data": False, "has_gnm_data": False, "mouth_engine": "original",
+        "choices": ["original"],
     }
     r = client.put("/api/v1/avatar/008/mouth-engine", json={"engine": "v2"})
     assert r.status_code == 409

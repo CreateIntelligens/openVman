@@ -131,6 +131,7 @@ class TemporaryAccountRepository:
         admin_portal_access: bool = False,
         kiosk: bool = False,
         ai_cleanup_access: bool = False,
+        mouth_engine_access: bool = False,
         web_search_access: bool = False,
         loadtest: bool = False,
         activate_at: datetime | None = None,
@@ -207,9 +208,9 @@ class TemporaryAccountRepository:
                             role, account_type, disabled, token_version,
                             created_at, updated_at, created_by,
                             admin_portal_access, kiosk, ai_cleanup_access,
-                            web_search_access, loadtest
+                            web_search_access, loadtest, mouth_engine_access
                         ) VALUES (
-                            ?, ?, ?, ?, 'user', 'temporary', 0, 0, ?, ?, ?, ?, ?, ?, ?, ?
+                            ?, ?, ?, ?, 'user', 'temporary', 0, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?
                         )
                         """,
                         (
@@ -225,6 +226,7 @@ class TemporaryAccountRepository:
                             int(ai_cleanup_access),
                             int(web_search_access),
                             int(loadtest),
+                            int(mouth_engine_access),
                         ),
                     )
                     connection.execute(
@@ -265,6 +267,7 @@ class TemporaryAccountRepository:
                         "batch_id": batch_id,
                         "kiosk": kiosk,
                         "ai_cleanup_access": ai_cleanup_access,
+                        "mouth_engine_access": mouth_engine_access,
                         "web_search_access": web_search_access,
                         "loadtest": loadtest,
                     },

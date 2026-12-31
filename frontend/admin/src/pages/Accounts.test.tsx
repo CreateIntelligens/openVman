@@ -315,6 +315,7 @@ describe("Accounts", () => {
         admin_portal_access: false,
         kiosk: false,
         ai_cleanup_access: false,
+        mouth_engine_access: false,
       },
     }));
     await waitFor(() => {
@@ -754,6 +755,7 @@ describe("Accounts", () => {
           admin_portal_access: false,
           kiosk: false,
           ai_cleanup_access: false,
+          mouth_engine_access: false,
           web_search_access: true,
         },
       },

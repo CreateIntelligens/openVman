@@ -23,6 +23,7 @@ from .asr_selection import (
     permitted_asr_preference,
 )
 from .dependencies import CurrentAccount, get_current_account
+from .models import has_mouth_engine_access
 from .runtime import AuthRuntime, get_auth_runtime
 
 settings_router = APIRouter(prefix="/api/v1/settings", tags=["Settings"])
@@ -92,10 +93,13 @@ def set_my_asr_provider(
 
 # 前台設定視窗能存的欄位，對應 frontend/app/src/stores/useSettingsStore.ts 的 SettingsState。
 # 只收這些：這張表每個帳號都能寫，不能變成任意資料的儲存空間。
+MOUTH_ENGINE_PREFERENCE = "mouthEngine"
+#: 空字串是照人物設定。
+MOUTH_ENGINE_PREFERENCES = frozenset({"", "original", "v2"})
 PREFERENCE_KEYS = frozenset({
     "ttsProvider", "characterId", "projectId", "personaId", "voiceMode",
     "ttsVoice", "backgroundId", "backgroundUrl", "backgroundFit",
-    "cameraPreviewScale", "replyMode", "lockedLanguage",
+    "cameraPreviewScale", "replyMode", "lockedLanguage", MOUTH_ENGINE_PREFERENCE,
 })
 # 前台拿掉 3D 模式後不再用的欄位。舊版前台快取可能還會送，寫入時直接丟掉，
 # 不回 422，免得整份設定存不進去。
@@ -127,7 +131,9 @@ def get_my_preferences(
     stored = runtime.account_access.get_preferences(account.user.id)
     # 白名單縮過的欄位可能還留在舊資料裡，回傳時一併濾掉。
     return MyPreferences(values={
-        key: str(value) for key, value in stored.items() if key in PREFERENCE_KEYS
+        key: str(value) for key, value in stored.items()
+        # 權限收回後，以前存的嘴型引擎不能繼續生效。
+        if key in PREFERENCE_KEYS and (key != MOUTH_ENGINE_PREFERENCE or has_mouth_engine_access(account.user))
     })
 
 
@@ -147,6 +153,12 @@ def update_my_preferences(
     unknown = sorted(set(values) - PREFERENCE_KEYS)
     if unknown:
         raise HTTPException(status_code=422, detail=f"unknown preference keys: {', '.join(unknown)}")
+    engine = values.get(MOUTH_ENGINE_PREFERENCE, "")
+    if engine not in MOUTH_ENGINE_PREFERENCES:
+        raise HTTPException(status_code=422, detail="mouthEngine must be original, v2 or empty")
+    if engine and not has_mouth_engine_access(account.user):
+        # 不回 403：前台遇到 403 會把整頁換成「權限不足」。不存就不會生效，其他欄位照存。
+        del values[MOUTH_ENGINE_PREFERENCE]
     too_long = sorted(k for k, v in values.items() if len(v) > _PREFERENCE_VALUE_MAX_CHARS)
     if too_long:
         raise HTTPException(status_code=422, detail=f"preference values too long: {', '.join(too_long)}")

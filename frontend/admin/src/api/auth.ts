@@ -43,6 +43,7 @@ export interface AccountProfile {
   kiosk?: boolean;
   /** 可以用「AI 整理排版」的生效值：管理員以上一律為真。 */
   ai_cleanup_access?: boolean;
+  mouth_engine_access?: boolean;
   web_search_access?: boolean;
   vendor_name?: string | null;
   account_management_access?: boolean;
@@ -105,6 +106,7 @@ function safeAccountProfile(account: AccountProfile): AccountProfile {
     admin_portal_access: account.admin_portal_access,
     kiosk: account.kiosk,
     ai_cleanup_access: account.ai_cleanup_access,
+    mouth_engine_access: account.mouth_engine_access,
     web_search_access: account.web_search_access,
     vendor_name: account.vendor_name,
     account_management_access: account.account_management_access,
@@ -207,6 +209,7 @@ export interface AccountAccessInput {
   admin_portal_access: boolean;
   kiosk?: boolean;
   ai_cleanup_access?: boolean;
+  mouth_engine_access?: boolean;
   web_search_access?: boolean;
 }
 

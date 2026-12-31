@@ -50,6 +50,7 @@ function formWith(grants: Partial<AccountAccessForm["access"]["grants"]>): Accou
     setAdminPortalAccess: vi.fn(),
     setKiosk: vi.fn(),
     setAiCleanupAccess: vi.fn(),
+    setMouthEngineAccess: vi.fn(),
     setDefault: vi.fn(),
     toggle: vi.fn(),
     setSelection: vi.fn(),
@@ -115,6 +116,22 @@ describe("AccountAccessFields 管理員帳號", () => {
   });
 });
 
+describe("AccountAccessFields 嘴型引擎", () => {
+  it("一般帳號預設沒勾，勾了會交給表單；管理員固定勾著", () => {
+    const form = formWith({});
+    const { unmount } = render(<AccountAccessFields form={form} role="user" />);
+    const box = screen.getByLabelText(/可以在前台切換嘴型引擎/) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(form.setMouthEngineAccess).toHaveBeenCalledWith(true);
+    unmount();
+
+    render(<AccountAccessFields form={formWith({})} role="admin" />);
+    const locked = screen.getByLabelText(/可以在前台切換嘴型引擎/) as HTMLInputElement;
+    expect(locked.checked && locked.disabled).toBe(true);
+  });
+});
+
 describe("AccountAccessFields AI 整理排版", () => {
   it("一般帳號預設沒勾，勾了會交給表單", () => {
     const form = formWith({});
@@ -131,7 +148,7 @@ describe("AccountAccessFields AI 整理排版", () => {
     const box = screen.getByLabelText(/可以用 AI 整理排版/) as HTMLInputElement;
     expect(box.checked).toBe(true);
     expect(box.disabled).toBe(true);
-    expect(screen.getByText("管理員一律可以用，不能關閉。")).toBeTruthy();
+    expect(screen.getAllByText("管理員一律可以用，不能關閉。").length).toBeGreaterThan(0);
   });
 });
 

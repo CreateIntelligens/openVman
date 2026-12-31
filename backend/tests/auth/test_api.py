@@ -126,6 +126,7 @@ def test_login_me_bearer_cookie_logout_and_generic_failures(client, runtime):
         "loadtest": False,
         "ai_cleanup_access": True,
         "web_search_access": False,
+        "mouth_engine_access": True,
         "vendor_name": None,
         "account_management_access": False,
     }
