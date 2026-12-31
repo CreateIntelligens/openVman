@@ -18,10 +18,12 @@ from fastapi import HTTPException, WebSocket
 from fastapi.testclient import TestClient
 
 from app import speech_slots
+from app.auth import voice_access
 from app.auth.dependencies import authenticate_websocket
 from app.auth.models import AccountRole, ResourceType
 from app.auth.runtime import get_auth_runtime
 from app.gateway import ingestion_audio
+from app.providers import voice_catalog
 from app.providers.base import NormalizedTTSResult
 from app.routes import speech_api
 from app.routes import tts as tts_routes
@@ -33,8 +35,9 @@ from app.upstream_guard import (
 )
 from tests.api.test_main import _load_main
 
-ASR = "/api/speech/v1/audio/transcriptions"
-TTS = "/api/speech/v1/audio/speech"
+BASE = "/api/speech/v1"
+ASR = f"{BASE}/audio/transcriptions"
+TTS = f"{BASE}/audio/speech"
 CLIENT = {"X-Client": "meeting-worker"}
 SECRET_TEXT = "董事會決議內容"
 SECRET_PROMPT = "機密專案代號"
@@ -109,6 +112,20 @@ def api(monkeypatch, scratch):
     client = TestClient(module.app)
     client.headers.update({"Authorization": f"Bearer {key_for('intranet-speech')}"})
     client.key_for = key_for
+    client.grants = grants
+
+    def regrant(username: str) -> str:
+        """The same account name again, now with everything in ``grants``."""
+        old = runtime.users.get_by_username(username)
+        with runtime.database.connect() as connection:
+            connection.execute(
+                "UPDATE users SET username=?, username_normalized=? WHERE id=?",
+                (f"{username}-old", f"{username}-old", old.id),
+            )
+            connection.commit()
+        return key_for(username)
+
+    client.regrant = regrant
     yield client
     ASR_BREAKER.reset()
     TTS_BREAKER.reset()
@@ -154,14 +171,18 @@ def test_json_format_is_text_only(api, breeze):
     assert _transcribe(api).json() == {"text": SUSPECT["text"]}
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-Client": "  "}, {"X-Client": "a b"}])
-def test_missing_client_name_says_how_to_send_it(api, breeze, headers):
-    for response in (
-        _transcribe(api, headers=headers),
-        api.post(TTS, headers=headers, json={"input": "你好"}),
-    ):
-        assert response.status_code == 400
-        assert "X-Client: meeting-worker" in response.json()["detail"]
+def test_client_name_is_optional_and_falls_back_to_the_address(api, breeze, tts, log_lines):
+    """2026-12-31：同事只是想打打看，沒帶名字就被擋。"""
+    assert _transcribe(api, headers={}).status_code == 200
+    assert api.post(TTS, headers={"X-Client": "  "}, json={"input": "你好"}).status_code == 200
+    clients = [json.loads(x)["client"] for x in log_lines if '"speech_api"' in x]
+    assert clients == ["unnamed-testclient"] * 2
+
+
+def test_malformed_client_name_says_how_to_fix_it(api, breeze):
+    response = _transcribe(api, headers={"X-Client": "a b"})
+    assert response.status_code == 400
+    assert "meeting-worker" in response.json()["detail"]
     assert breeze["calls"] == []
 
 
@@ -315,11 +336,84 @@ def test_speech_failure_does_not_move_to_another_engine(api, tts, log_lines):
     assert "你好" not in "\n".join(log_lines)
 
 
-@pytest.mark.parametrize("model", ["edge-tts", "gemini-tts", "gcp-tts", "auto", ""])
-def test_only_self_hosted_engines(api, tts, model):
+@pytest.mark.parametrize("model", ["gcp-tts", "auto", ""])
+def test_unknown_engines_are_refused(api, tts, model):
     response = api.post(TTS, headers=CLIENT, json={"model": model, "input": "你好"})
     assert response.status_code == 400
     assert tts["sent"] == []
+
+
+@pytest.fixture
+def other_voices(api):
+    """A second in-house engine and one that sends text outside the company."""
+    runtime = get_auth_runtime()
+    for voice, provider in (("young-female-02", "cosyvoice"), ("zh-TW-HsiaoChenNeural", "edge-tts")):
+        runtime.resources.upsert_system_resource(
+            resource_type=ResourceType.CUSTOM_VOICE, resource_id=voice,
+            metadata={"provider": provider, "label": f"{provider} 的聲音"},
+        )
+        api.grants.append((ResourceType.CUSTOM_VOICE, voice))
+
+
+def test_shared_account_never_sends_content_outside_even_when_granted(api, other_voices, tts, breeze):
+    """免金鑰誰都能打，出了事查不到是誰；外部引擎要用自己的金鑰。"""
+    api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
+    refused = api.post(TTS, json={"model": "edge-tts", "input": "你好"})
+    assert refused.status_code == 403
+    assert "金鑰" in refused.json()["detail"]
+    assert _transcribe(api, model="openai").status_code == 403
+    assert tts["sent"] == []
+    assert api.post(TTS, json={"model": "cosyvoice", "input": "你好"}).status_code == 200
+
+    api.headers["Authorization"] = f"Bearer {api.key_for('emily')}"
+    assert api.post(TTS, json={"model": "edge-tts", "input": "你好"}).status_code == 200
+    assert [engine for engine, _, _ in tts["sent"]] == ["cosyvoice", "edge-tts"]
+
+
+def test_voices_the_engine_no_longer_has_are_neither_listed_nor_the_default(
+    api, other_voices, tts, monkeypatch,
+):
+    runtime = get_auth_runtime()
+    runtime.resources.upsert_system_resource(
+        resource_type=ResourceType.CUSTOM_VOICE, resource_id="child-female-02",
+        metadata={"provider": "cosyvoice"},
+    )
+    api.grants.append((ResourceType.CUSTOM_VOICE, "child-female-02"))
+    api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
+
+    async def on_the_engine(*_):
+        return [("young-female-02", "青年女聲 02")]
+
+    monkeypatch.setattr(voice_catalog, "fetch_cosyvoice_voices", on_the_engine)
+    monkeypatch.setattr(voice_catalog, "_live_voices", {})
+    monkeypatch.setattr(voice_access, "deployment_default_voice", lambda _: "child-female-02")
+    listed = api.get(f"{BASE}/voices?model=cosyvoice").json()["data"]
+    assert [(v["id"], v["default"]) for v in listed] == [("young-female-02", True)]
+    assert api.post(TTS, json={"model": "cosyvoice", "input": "你好"}).status_code == 200
+    assert tts["sent"][-1][2] == "young-female-02"
+
+
+def test_lists_say_exactly_what_can_be_called(api, other_voices, tts):
+    api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
+    models = {m["id"]: m for m in api.get(f"{BASE}/models").json()["data"]}
+    assert models["cosyvoice"] == {
+        "id": "cosyvoice", "object": "model", "name": "CosyVoice", "endpoint": "audio/speech",
+        "languages": ["nan"], "response_format": "mp3", "default_voice": "young-female-02",
+        "external": False, "available": True,
+    }
+    assert models["edge-tts"]["external"] and not models["edge-tts"]["available"]
+    assert models["breeze"]["endpoint"] == "audio/transcriptions" and models["breeze"]["available"]
+
+    voices = api.get(f"{BASE}/voices").json()["data"]
+    assert {(v["model"], v["id"]) for v in voices} == {
+        ("indextts", "hayley"), ("cosyvoice", "young-female-02"),
+    }
+    # 列出來的每一個都真的打得通。
+    for voice in voices:
+        response = api.post(TTS, json={"model": voice["model"], "voice": voice["id"], "input": "你好"})
+        assert response.status_code == 200, response.text
+    assert [v["id"] for v in api.get(f"{BASE}/voices?model=cosyvoice").json()["data"]] == ["young-female-02"]
+    assert api.get(f"{BASE}/voices?model=nope").status_code == 400
 
 
 def test_voice_must_be_granted(api, tts):
