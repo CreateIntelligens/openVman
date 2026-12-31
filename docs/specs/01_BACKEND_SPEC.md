@@ -42,12 +42,18 @@ Proxy 以完整路徑與 HTTP method 配對，不以 `chat` 前綴分流；外�
 
 ### 台語 TTS 詞表（2026-10-28）
 
-`TTS_HANJI_CONVERT_URL` 可覆寫文字轉換服務網址；留空時從 `TTS_COSYVOICE_URL` 移除尾端 `/v1` 並接上 `/api/convert`，保留反向代理路徑前綴。`TTS_HANJI_CONVERT_ENABLED` 預設 true，設 false 可獨立停用詞表（即使填了覆寫網址也停用）。Backend 以免權杖的 `GET` 送 `text`、`version`、`log_unknown=false`，只接受同版且 `converted` 為非空字串的回應；其餘欄位為 `text`、`changed`、`unknown`。此 API 只查表，不合成、不使用 GPU、不呼叫 LLM，不把未知詞寫進上游補表清單。每次轉換逾時為 3 秒。
+`TTS_HANJI_CONVERT_URL` 可覆寫文字轉換服務網址；留空時從 `TTS_COSYVOICE_URL` 移除尾端 `/v1` 並接上 `/api/convert`，保留反向代理路徑前綴。`TTS_HANJI_CONVERT_ENABLED` 預設 true，設 false 可獨立停用詞表（即使填了覆寫網址也停用）。Backend 以免權杖的 `GET` 送 `text`、`version`、`log_unknown=false`，只接受同版且 `converted` 為非空字串的回應；其餘欄位為 `text`、`changed`、`unknown`。此 API 只查表，不合成、不使用 GPU、不呼叫 LLM，不把未知詞寫進上游補表清單。每次轉換的時限見 `TTS_HANJI_TIMEOUT_SECONDS`。
+
+`TTS_HANJI_LOCAL=true` 時改在 backend 裡查同一份詞表（`app.taigi_words`），不再打 `/api/convert`；預設 false。前後處理與選版不變。
+
+- 檔案放在 `TAIGI_WORDS_DATA`（預設 `/app/data/taigi-words`，即主機的 `backend/data/taigi-words`）：`base_v1.json`、`base_v5.json`、`base_v6.json`、`words.json`、`overrides.json`、`overrides_v6.json`，選用的 v7 另有 `v7.py` 與 `v7_stat.json`。這些檔都不進程式庫也不進映像（兩者都是公開的），新機器要另外放。
+- 換檔要先寫暫存檔再改名；下一次查詢就生效，不用重啟，整段音檔快取也會跟著失效。例外是 v7 的兩個檔，換了要重啟。新檔壞掉時沿用舊的並記一筆錯誤；啟動時就讀不到，台語那一站失敗、照順位換下一家。
+- `v7` 看前後文選詞，沒放 `v7.py` 就沒有這一版。實驗用，不可給病人或客戶聽：不能設成 `TTS_*_HANJI_VERSION`，只有內網免金鑰的語音 API 能用 `table=v7` 指定。
 
 - VoxCPM 與 CosyVoice 都只講台語（VoxCPM 的聲音全標 `nan-TW`），送給它們的文字一律查表，不看請求帶的語言；VoxCPM 依 `TTS_VOXCPM_HANJI_VERSION` 選版，整段與串流一致。指定這兩家時，`/v1/audio/speech` 與 `/api/v1/tts/stream` 的文字前處理與快取一律當台語。
 - CosyVoice 為台語引擎，依 `TTS_COSYVOICE_HANJI_VERSION` 選版，再向 `/v1/synthesize` 帶 `annotate=none`，避免上游預設詞表二次改寫。
 - `/v1/audio/speech` 與 `/api/v1/tts/stream` 都傳遞語言，台語前處理保留字形。備援各自從正規化原文轉換；上一家轉過的文字不會變成另一家或 Edge 的輸入。轉換逾時、HTTP 失敗、錯版或無效回應使該 hop 失敗，照既有專案／部署順位備援，不默默套錯版。
-- 整段音檔快取加入語言、轉換 URL 與各引擎版本設定，啟用後不命中舊策略音檔。詞表內容若在同版更新，既有音檔仍依 `TTS_CACHE_TTL_SECONDS` 到期；需立即生效時由維運清除相關 TTS 快取。
+- 整段音檔快取加入語言、轉換 URL 與各引擎版本設定，啟用後不命中舊策略音檔。打 `/api/convert` 時，詞表內容若在同版更新，既有音檔仍依 `TTS_CACHE_TTL_SECONDS` 到期，需立即生效時由維運清除相關 TTS 快取；在 backend 裡查表時，快取鍵用詞表內容的指紋，換檔就失效。
 
 前台與後台透過既有 TTS 入口生效，不新增 UI；Brain 與 chat JSON／SSE 的 `tts_text` 仍提供引擎中立的華語念法（當時尚未確定實際合成／備援引擎），整合方應將它送 Backend TTS 並附 `speech_language=nan`。本地部署需一併更新 backend 與共用映像的 gateway-worker。
 

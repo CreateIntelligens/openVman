@@ -420,12 +420,22 @@ def test_caller_picks_the_word_table(api, other_voices, tts, word_table, table, 
 
 def test_unknown_or_pointless_tables_are_explained(api, other_voices, tts, word_table):
     api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
-    unknown = api.post(TTS, json={"model": "cosyvoice", "input": "你好", "table": "v7"})
+    unknown = api.post(TTS, json={"model": "cosyvoice", "input": "你好", "table": "v9"})
     assert unknown.status_code == 400
     assert "v1" in unknown.json()["detail"]
     mandarin = api.post(TTS, json={"model": "indextts", "input": "你好", "table": "v1"})
     assert mandarin.status_code == 400
     assert tts["sent"] == []
+
+
+def test_experimental_table_is_only_for_the_intranet(api, other_voices, tts, word_table):
+    """v7 的語料只供研究：客戶自己的金鑰不能用，內網測試可以。"""
+    body = {"model": "cosyvoice", "input": "你好", "table": "v7"}
+    own = api.post(TTS, json=body, headers={"Authorization": f"Bearer {api.key_for('customer')}"})
+    assert own.status_code == 403
+    assert "實驗用" in own.json()["detail"]
+    api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
+    assert api.post(TTS, json=body).status_code == 400  # 過了身分檢查，由詞表說有沒有這一版
 
 
 def test_lists_say_exactly_what_can_be_called(api, other_voices, tts):
