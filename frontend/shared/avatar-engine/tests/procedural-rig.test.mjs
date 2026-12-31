@@ -387,12 +387,12 @@ test('a smiling frame never folds the skin over its own opening', async () => {
   }
 });
 
-const smiling = (lift) => {
+const smiling = (lift, lips = 8) => {
   const ring = (a, b) => Array.from({ length: 20 }, (_, i) => {
     const angle = i * Math.PI / 10, x = -Math.cos(angle) * a;
     return [90 + x, 85 - Math.sin(angle) * b - lift * (x / 36) ** 2];
   }).flat();
-  return { region: [100, 200, 280, 380], outer: ring(36, 8), inner: ring(31, 0.7) };
+  return { region: [100, 200, 280, 380], outer: ring(36, lips), inner: ring(31, 0.7) };
 };
 /** [upper, lower] at the middle of the mouth, against the lips at rest. */
 const lipThickness = (binding, sound, strength = 1) => {
@@ -412,10 +412,12 @@ test('a vowel thins the lips, and the lower one goes on thinning as the mouth op
     for (const ratio of closed) assert.ok(Math.abs(ratio - 1) < 0.03, `closed ${ratio}`);
     assert.ok(half[0] < closed[0] - 0.1 && plain[0] < half[0] - 0.05, `upper ${half} to ${plain}`);
     assert.ok(plain[0] >= 0.59 && plain[0] <= 0.71, `upper ${plain[0]}`);
-    assert.ok(plain[1] >= 0.7 && plain[1] <= half[1] && half[1] <= closed[1], `lower ${half} to ${plain}`);
+    // On an ordinary opening too: thinned only when wide, speech still read as thick lips.
+    assert.ok(half[1] < closed[1] - 0.06 && plain[1] < half[1] - 0.05, `lower ${closed} to ${half} to ${plain}`);
+    assert.ok(plain[1] >= 0.6 && plain[1] <= 0.72, `lower ${plain[1]}`);
     // The widest: a phone user saw a lower lip that stayed as thick as on a small opening.
     assert.ok(wide[0] >= 0.55 && wide[0] <= 0.71, `upper ${wide[0]}`);
-    assert.ok(wide[1] >= 0.6 && wide[1] <= 0.72 && wide[1] < plain[1] - 0.05, `lower ${plain[1]} to ${wide[1]}`);
+    assert.ok(wide[1] >= 0.55 && wide[1] <= 0.66 && wide[1] < plain[1] - 0.02, `lower ${plain[1]} to ${wide[1]}`);
   }
 });
 
@@ -430,17 +432,27 @@ test('an open mouth never has thicker lips, however rounded the sound', async ()
   }
 });
 
-test('rounding gathers both lips thicker, and never past a quarter', async () => {
+test('a narrow opening never thickens the lips, rounded or not', async () => {
   for (const frame of [(await rig()).frames[0], smiling(8)]) {
     const binding = new CharacterBinding({ ...await loadCharacter(), frames: [frame] });
     const shut = lipThickness(binding, SOUNDS.a, 0);
-    for (const name of ['u', 'y']) for (const strength of [0.4, 0.6]) {
+    for (const name of ['a', 'i', 'o', 'u', 'y']) for (const strength of [0.2, 0.4, 0.6]) {
       const ratio = lipThickness(binding, SOUNDS[name], strength);
-      for (const lip of [0, 1]) assert.ok(ratio[lip] > shut[lip] + 0.07 && ratio[lip] <= 1.251, `${name} x${strength}: ${ratio}`);
+      for (const lip of [0, 1]) assert.ok(ratio[lip] <= shut[lip] + 0.05, `${name} x${strength}: ${ratio} from ${shut}`);
     }
-    const spread = lipThickness(binding, SOUNDS.i);
-    assert.ok(spread[0] < shut[0] && spread[1] <= shut[1] + 0.02, `i is not rounded: ${spread}`);
   }
+});
+
+test('thinner lips do not press the mouth flat: its outline grows as it opens', async () => {
+  // Full lips, as the person who read as flat has: thinning takes the most height from those.
+  const binding = new CharacterBinding({ ...await loadCharacter(), frames: [smiling(0, 14)] }), rest = binding.restFrame(0);
+  const height = strength => {
+    binding.update(0, SOUNDS.a.map((value, k) => k < 6 ? value * strength : value));
+    return (rest.outerLocal[60][1] + binding.outerShift[121] - rest.outerLocal[20][1] - binding.outerShift[41]) / rest.width;
+  };
+  const heights = [0, 0.25, 0.5, 0.75, 1, 1.5, 2].map(height);
+  for (let i = 1; i < heights.length; i++)
+    assert.ok(heights[i] > heights[i - 1] - 0.001, `the outline shrinks while opening: ${heights.map(h => h.toFixed(3))}`);
 });
 
 test('small partings stay shut and real closures seal, as in the original', async () => {
