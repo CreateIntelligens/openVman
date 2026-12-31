@@ -6,8 +6,10 @@ from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.taigi_words import EXPERIMENTAL as EXPERIMENTAL_HANJI_VERSION
 
 _BACKEND_ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 _DEFAULT_SUPPORTED_TYPES = (
@@ -175,6 +177,8 @@ class TTSRouterConfig(BaseSettings):
     tts_hanji_convert_enabled: bool = Field(
         default=True, validation_alias="TTS_HANJI_CONVERT_ENABLED",
     )
+    # 開啟後在 backend 裡查詞表（app.taigi_words），不再打 CosyVoice 的 /api/convert。
+    tts_hanji_local: bool = Field(default=False, validation_alias="TTS_HANJI_LOCAL")
     tts_voxcpm_hanji_version: str = Field(
         default="v6", min_length=1,
         validation_alias="TTS_VOXCPM_HANJI_VERSION",
@@ -183,6 +187,14 @@ class TTSRouterConfig(BaseSettings):
         default="v1", min_length=1,
         validation_alias="TTS_COSYVOICE_HANJI_VERSION",
     )
+
+    @field_validator("tts_voxcpm_hanji_version", "tts_cosyvoice_hanji_version")
+    @classmethod
+    def _no_experimental_table(cls, version: str) -> str:
+        # v7 還沒驗證過，語料也只供研究：只能在內網語音 API 逐次指定，不能變成大家聽到的預設。
+        if version.strip().casefold() == EXPERIMENTAL_HANJI_VERSION:
+            raise ValueError(f"{version} 是實驗用詞表，不能設成預設版本")
+        return version
 
     # --- Edge-TTS (in-process) ---
     edge_tts_enabled: bool = Field(default=True, validation_alias="TTS_EDGE_ENABLED")

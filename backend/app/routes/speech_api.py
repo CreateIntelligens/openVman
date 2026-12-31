@@ -55,7 +55,8 @@ from app.speech_slots import (
     QueueFull,
     speech_slot,
 )
-from app.tts_hanji import HanjiConverter
+from app.taigi_words import EXPERIMENTAL as EXPERIMENTAL_HANJI_VERSION
+from app.tts_hanji import HanjiConverter, UnknownHanjiVersion
 from app.tts_spoken_text import spoken_text
 from app.upstream_guard import (
     as_batch_client,
@@ -425,7 +426,7 @@ class IntranetSpeechRequest(BaseModel):
     )
     voice: str = Field("", description="聲音 ID，省略時用該引擎的預設聲音；清單見 GET /api/speech/v1/voices")
     table: str = Field(
-        "", description="只給台語模型：用哪一版詞表把華語換成台語用詞，例如 v1、v5、v6；"
+        "", description="只給台語模型：用哪一版詞表把華語換成台語用詞，例如 v1、v5、v6（v7 實驗用，只限內網測試）；"
                         "none 代表 input 已經是台語用字，照念不換。省略時用該模型的預設版本",
     )
     response_format: str = Field(
@@ -470,6 +471,8 @@ async def _with_table(text: str, table: str) -> str:
         return text
     try:
         return await HanjiConverter(get_tts_config()).convert_async(text, table)
+    except UnknownHanjiVersion as exc:
+        raise HTTPException(status_code=400, detail=f"table {table}：{exc}") from exc
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code != 404:
             raise HTTPException(status_code=502, detail="台語詞表查詢失敗") from exc
@@ -531,6 +534,10 @@ async def create_intranet_speech(
     table = body.table.strip()
     if table and _default_table(engine, get_tts_config()) is None:
         raise HTTPException(status_code=400, detail=f"{engine} 不用台語詞表，請拿掉 table")
+    if table == EXPERIMENTAL_HANJI_VERSION and not is_speech_service(current.user, get_tts_config()):
+        raise HTTPException(
+            status_code=403, detail=f"table {table} 是實驗用，只能在公司內網不帶金鑰測試",
+        )
     call = _Call(client, "speech", engine, current.user.username)
     async with _tracked(call):
         _require_own_key(current, engine, external=SPEECH_ENGINES[engine].external)

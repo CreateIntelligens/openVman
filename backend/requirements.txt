@@ -23,5 +23,6 @@ PyJWT==2.15.1
 pytest>=8.0.0
 pytest-xdist>=3.5.0
 pytest-asyncio>=0.23.0
+jieba==0.42.1  # 只有選用的 v7 詞表用（程式放在資料目錄，見 app/taigi_words.py）
 opencc-python-reimplemented>=0.1,<1
 prometheus_client>=0.20,<1

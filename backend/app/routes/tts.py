@@ -58,6 +58,7 @@ from app.providers.voxcpm_adapter import (
 )
 from app.service import SynthesisOutput, TTSRouterService
 from app.tts_cache import CachedTTSEntry, cache_get, cache_put, make_cache_key
+from app.tts_hanji import hanji_source_async
 from app.tts_pcm import (
     PCM16K_CONTENT_TYPE,
     PCM16K_FORMAT,
@@ -261,6 +262,7 @@ async def create_speech(
         model_id=model_id,
     )
     cache_key: str | None = None
+    hanji = ""
     order = _project_engine_order(policy)
     auto_provider = provider in ("", "auto")
     may_use_voxcpm = bool(getattr(cfg, "tts_voxcpm_url", "")) and (
@@ -277,14 +279,11 @@ async def create_speech(
     ):
         cache_scope = _cache_scope(project_id, policy, is_root=is_root)
         # 國語與台語即使原文、音色相同也不能共用音檔；啟用詞表後舊快取失效。
-        hanji_url = getattr(
-            cfg, "effective_tts_hanji_convert_url",
-            getattr(cfg, "tts_hanji_convert_url", ""),
-        )
-        if language or hanji_url:
+        hanji = await hanji_source_async(cfg)
+        if language or hanji:
             cache_scope += (
                 f"|language:{locale}|hanji:"
-                f"{hanji_url}:"
+                f"{hanji}:"
                 f"{getattr(cfg, 'tts_voxcpm_hanji_version', 'v6')}:"
                 f"{getattr(cfg, 'tts_cosyvoice_hanji_version', 'v1')}:"
                 f"numbers{TAIWANESE_NUMBERS_VERSION}"
@@ -339,7 +338,8 @@ async def create_speech(
         headers["X-TTS-Fallback"] = "true"
         headers["X-TTS-Fallback-Reason"] = header_safe(output.fallback_reason)
 
-    if cache_key is not None:
+    # 合成途中換了詞表：這段聲音不屬於先前算的鍵，不存。
+    if cache_key is not None and hanji == await hanji_source_async(cfg):
         asyncio.create_task(cache_put(cache_key, _to_cached_tts_entry(output.result), cfg.tts_cache_ttl_seconds))
 
     return Response(content=output.result.audio_bytes, media_type=output.result.content_type, headers=headers)
