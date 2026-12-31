@@ -1560,6 +1560,37 @@ def test_speech_cache_separates_language_and_dictionary_url(monkeypatch):
     assert "http://dictionary-b/api/convert" in scopes[2]
 
 
+@pytest.mark.parametrize(("after", "stored"), [("local-a", 1), ("local-b", 0)])
+def test_audio_made_while_the_word_table_changed_is_not_cached(monkeypatch, after, stored):
+    """鍵在合成前算；途中換了詞表，存進去會讓舊鍵一直命中新表的聲音。"""
+    from app.providers.base import NormalizedTTSResult
+
+    module, _ = _load_main(monkeypatch)
+    cfg = _make_test_config(tts_cache_enabled=True)
+    result = NormalizedTTSResult(
+        audio_bytes=b"audio", content_type="audio/mpeg", sample_rate=24000,
+        provider="cosyvoice", route_kind="node", route_target="t", latency_ms=1.0,
+    )
+    service = types.SimpleNamespace(synthesize=lambda *_a, **_k: types.SimpleNamespace(
+        result=result, fallback=False, fallback_reason="",
+    ))
+    put = AsyncMock()
+    monkeypatch.setattr(module.tts_routes, "get_tts_config", lambda: cfg)
+    monkeypatch.setattr(module.tts_routes, "_get_service", lambda: service)
+    monkeypatch.setattr(module.tts_routes, "cache_get", AsyncMock(return_value=None))
+    monkeypatch.setattr(module.tts_routes, "cache_put", put)
+    monkeypatch.setattr(
+        module.tts_routes, "hanji_source_async", AsyncMock(side_effect=["local-a", after]),
+    )
+    monkeypatch.setattr(module.tts_routes, "plan_tts_voice", AsyncMock(return_value=(
+        module.tts_routes.VoicePlan(provider="cosyvoice", voice="", character="", partners=())
+    )))
+    client, _ = _authenticated_client(module)
+    response = client.post("/v1/audio/speech", json={"input": "你好", "provider": "cosyvoice"})
+    assert response.status_code == 200, response.text
+    assert put.call_count == stored
+
+
 def test_vox_dictionary_timeout_uses_streaming_fallback(monkeypatch):
     import httpx
 

@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app import taigi_words
 from app.auth.runtime import AuthRuntime, get_auth_runtime
 from app.brain_proxy import _http as _brain_proxy_http
 from app.config import get_tts_config
@@ -100,6 +101,8 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     _purge_revoked_api_keys(runtime)
     await sync_system_resources(runtime, get_tts_config())
     cfg = get_tts_config()
+    if getattr(cfg, "tts_hanji_local", False) is True:
+        await asyncio.to_thread(taigi_words.warm_up)
     a2a_daemon = get_a2a_bridge_daemon() if cfg.a2a_enabled else None
     if a2a_daemon:
         a2a_daemon.start()
