@@ -125,7 +125,9 @@ Backend 支援 `Authorization: Bearer ovk_<key_id>.<secret>`，與 JWT／登入 
 | 對話測試 | `/admin/chat` | 文字測試、快速問題及對話歷史 |
 | 對話紀錄 | `/admin/sessions` | 清單、單段歷史及匯出 |
 
-Backend 依憑證所屬帳號判斷廠商身分，登入 session 與代發 API 金鑰共用 HTTP 路由及方法允許清單。隱藏功能及通用工作區文件 API 回 403。允許的專案端點仍需查核專案讀取或寫入權，未獲授權的專案回 404。
+廠商帳號用帳密登入後也可以使用前台對話，範圍是授權給它的專案、人物、聲音與背景；前台會打的路徑列在 `app/auth/frontend_access.py`，與壓測帳號共用。代發的 API 金鑰不含前台的路徑（語音合成、辨識等），只有上表四頁的端點。前台的回應不帶內部資訊：語音備援原因（`X-TTS-Fallback-Reason`）、鏡頭模型名稱、資源指派者都拿掉，`/me/capabilities` 不開放；鏡頭觸發的回答跟一般對話一樣帶 `X-OpenVMan-Vendor`，只能查知識庫。
+
+Backend 依憑證所屬帳號判斷廠商身分，登入 session 與代發 API 金鑰共用上表四頁的 HTTP 路由及方法允許清單。隱藏功能及通用工作區文件 API 回 403。允許的專案端點仍需查核專案讀取或寫入權，未獲授權的專案回 404。
 
 - 人設清單 `GET /api/v1/personas?project_id=…` 只回角色代號、名稱與預設狀態。`GET /api/v1/personas/soul?project_id=…&persona_id=…` 回 `{content, content_hash}`，`PUT /api/v1/personas/soul` 接受 `{project_id, persona_id, content, base_hash?}`，成功回 `{status: "ok", content_hash}`。帶 `base_hash`（載入時的 `content_hash`；檔案還不存在時是空字串的雜湊）且檔案已被改過時回 409，不帶則照舊覆寫。後者需「改知識庫與人設」。預設人設對應工作區根目錄 `SOUL.md`，其餘對應 `personas/<persona_id>/SOUL.md`。指定人設沒有自己的檔案時回 404。角色建立、複製、刪除及虛擬人綁定由內部人員處理。
 - `GET`／`PUT /api/v1/personas/agents` 的欄位與權限和 `soul` 相同，對應 `AGENTS.md`。角色有自己的 `SOUL.md` 但還沒有 `AGENTS.md` 時，讀取回 404、儲存會建立該角色自己的 `AGENTS.md`。

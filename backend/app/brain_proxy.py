@@ -35,7 +35,7 @@ from app.auth.vendor_access import (
     KNOWLEDGE_DOCUMENT_ROUTES,
     VENDOR_HEADER,
     is_vendor_knowledge_path,
-    vendor_route_allowed,
+    vendor_request_allowed,
 )
 from app.chat_tts_text import (
     TTS_TEXT_PATHS,
@@ -472,7 +472,7 @@ async def proxy_to_brain(
 ) -> Response:
     """Forward a request with identity supplied only by trusted Backend state."""
     vendor = current is not None and is_vendor_account(current.user)
-    if vendor and not vendor_route_allowed(request.method, request.scope["path"]):
+    if vendor and not vendor_request_allowed(current, request.method, request.scope["path"]):
         return JSONResponse(status_code=403, content={"detail": "沒有權限使用這個功能。"})
     alias = KNOWLEDGE_DOCUMENT_ROUTES.get(f"/{path}")
     if alias:
