@@ -17,7 +17,7 @@ from .embed import EMBED_KEY_HEADER, cors_headers, is_preflight_target
 from .loadtest_access import LOADTEST_DENIED_DETAIL, loadtest_route_allowed
 from .policy import is_vendor_account
 from .runtime import AuthRuntime, get_auth_runtime
-from .vendor_access import vendor_route_allowed
+from .vendor_access import vendor_request_allowed
 
 _PUBLIC_EXACT_PATHS = frozenset(
     {
@@ -151,8 +151,8 @@ class FailClosedAuthMiddleware(BaseHTTPMiddleware):
                 headers=headers,
             )
 
-        if is_vendor_account(current.user) and not vendor_route_allowed(
-            request.method, request.scope["path"],
+        if is_vendor_account(current.user) and not vendor_request_allowed(
+            current, request.method, request.scope["path"],
         ):
             return JSONResponse(
                 status_code=403,

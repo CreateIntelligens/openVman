@@ -842,16 +842,11 @@ def test_vendor_cannot_read_or_write_core_files_through_document_apis(env, vendo
     ("POST", "personas/avatar", {"persona_id": "default", "avatar_char_id": None}),
     ("GET", "personas/language-settings", None),
     ("PUT", "personas/language-settings", {"persona_id": "default", "greetings": {}, "voices": {}}),
-    ("GET", "personas/greeting", None),
     ("PUT", "personas/label", {"persona_id": "default", "label": "x"}),
     ("POST", "search", {"query": "工作區", "table": "knowledge"}),
     ("GET", "identity", None),
     ("GET", "memories", None),
-    ("GET", "avatar", None),
-    ("GET", "backgrounds", None),
-    ("GET", "tts/providers", None),
     ("GET", "tools", None),
-    ("GET", "settings/my-asr-provider", None),
     ("GET", "settings/model-providers", None),
     ("GET", "users", None),
     ("GET", "embed-keys", None),
@@ -921,6 +916,36 @@ def test_delegated_vendor_key_has_the_same_route_limit(env, vendor_accounts):
     assert env.client.get("/api/v1/personas/soul", headers=headers, params=params).status_code == 200
     assert env.client.get("/api/v1/personas", headers=headers, params=params).status_code == 200
     assert env.client.get("/api/v1/knowledge/documents", headers=headers, params=params).status_code == 403
+
+
+# 2026-12-31：鶴記的廠商帳號登入前台，密碼對了卻整頁「權限不足」，因為白名單只列了後台四頁。
+_FRONTEND_ROUTES = [
+    ("GET", "/api/v1/settings/my-preferences"), ("GET", "/api/v1/settings/my-asr-provider"),
+    ("GET", "/api/v1/language-routes"), ("GET", "/api/v1/personas/greeting"),
+    ("GET", "/api/v1/avatar"), ("GET", "/api/v1/avatar/mouth-engines"), ("GET", "/api/v1/backgrounds"),
+    ("GET", "/api/v1/tts/providers"), ("POST", "/api/v1/tts/stream"), ("POST", "/v1/audio/speech"),
+    ("POST", "/api/v1/asr/transcribe"), ("POST", "/api/v1/voice/interrupt"),
+    ("GET", "/api/v1/vision/health"), ("POST", "/api/v1/metrics/client-event"),
+    ("GET", f"/api/v1/projects/{_PROJECT}/resources"), ("POST", "/api/v1/auth/verify-password"),
+]
+
+
+@pytest.mark.parametrize(("method", "route"), _FRONTEND_ROUTES)
+def test_signed_in_vendor_can_use_the_frontend_but_a_key_cannot(env, vendor_accounts, method, route):
+    denied = {"detail": "沒有權限使用這個功能。"}
+    # 空的請求內容：只看有沒有被白名單擋下，不讓它真的合成或辨識。
+    signed_in = env.client.request(
+        method, route, params={"project_id": _PROJECT}, headers=env.headers(vendor_accounts["vendor-reader"]),
+    )
+    assert signed_in.status_code != 403 or signed_in.json() != denied
+    key = env.client.post(
+        "/api/v1/api-keys", headers=env.headers(env.root.id),
+        json={"label": "vendor-integration", "user_id": vendor_accounts["vendor-reader"]},
+    ).json()["key"]
+    with_key = env.client.request(
+        method, route, params={"project_id": _PROJECT}, headers={"Authorization": f"Bearer {key}"},
+    )
+    assert (with_key.status_code, with_key.json()) == (403, denied)
 
 
 @pytest.mark.parametrize("path", [" knowledge/guide.md", "knowledge/guide.md ", "knowledge/guide.md\t"])
