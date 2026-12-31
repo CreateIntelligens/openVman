@@ -116,8 +116,15 @@ test("a response superseded while parsing JSON cannot publish its language", asy
   assert.equal(replies[0].tts.provider, "gemini-tts");
 });
 
-test("answering in Taiwanese works even when the user does not speak it", (t) => {
-  const { routes } = harness(t);
+test("answering in Taiwanese works even when the user does not speak it", async (t) => {
+  const { routes, requests } = harness(t);
+  // 清單還沒回來：手上可能是上一個專案的，不能拿來寫這個專案的偏好。
+  routes.setActive(["zh"]);
+  assert.deepEqual(routes.active.value, ["zh", "nan"]);
+  const loading = routes.load();
+  requests.at(-1).resolve({ json: async () => ({ available: ["zh", "nan"] }) });
+  await loading;
+  assert.equal(routes.ready.value, true);
   routes.setActive(["zh"]);
   assert.deepEqual(routes.active.value, ["zh"]);
   assert.equal(routes.asrFormFields().language_routes, "zh");
@@ -146,6 +153,7 @@ test("a slow answer for the previous project never replaces the current project'
   const slow = routes.load();
   project = "new";
   const fast = routes.load();
+  assert.equal(routes.ready.value, false);
   pending[1](["zh", "en"]);
   await fast;
   pending[0](["zh", "nan"]);

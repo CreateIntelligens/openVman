@@ -368,7 +368,7 @@ function handleProjectDraftChange(): void {
   if (projectId !== props.currentProjectId) emit('projectChange', projectId)
   forget(
     'projectId', 'personaId', 'charId',
-    'ttsProvider', 'ttsVoice', 'asrProvider', 'spokenLanguages',
+    'ttsProvider', 'ttsVoice', 'asrProvider', 'spokenLanguages', 'lockedLanguage',
     'backgroundId', 'backgroundUrl', 'backgroundFit',
   )
 }

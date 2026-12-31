@@ -101,7 +101,7 @@ test("choosing a project applies it so the other menus load that project's lists
   const emitAt = body.indexOf("emit('projectChange', projectId)");
   assert.notEqual(emitAt, -1, "選了專案要立即送出 projectChange");
   assert.ok(emitAt < body.indexOf("forget("), "先套用專案，再放掉依專案而定的草稿");
-  for (const key of ["charId", "ttsProvider", "ttsVoice", "asrProvider", "personaId", "backgroundId"]) {
+  for (const key of ["charId", "ttsProvider", "ttsVoice", "asrProvider", "personaId", "backgroundId", "spokenLanguages", "lockedLanguage"]) {
     assert.match(body, new RegExp(`'${key}'`), `${key} 要改跟新專案的清單`);
   }
   assert.doesNotMatch(source, /projectPreviewChange/);

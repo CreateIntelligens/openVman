@@ -37,6 +37,9 @@ function readOffMap(): Record<string, string[]> {
 export function useLanguageRoutes(projectId: () => string) {
   // 後台勾的分流，至少一條、不一定是中文。
   const available = ref<string[]>(['zh'])
+  // available 是哪個專案的；換專案後、新清單回來前，手上的還是舊專案的。
+  const loadedFor = ref<string | null>(null)
+  const ready = computed(() => loadedFor.value === projectId())
   const offMap = ref<Record<string, string[]>>(readOffMap())
 
   async function load(): Promise<void> {
@@ -53,7 +56,9 @@ export function useLanguageRoutes(projectId: () => string) {
       // 用上面的預設。
     }
     // 等回應的時候又換了專案：這份是舊的，不能蓋掉新專案的。
-    if (project === projectId()) available.value = languages
+    if (project !== projectId()) return
+    available.value = languages
+    loadedFor.value = project
   }
 
   watch(projectId, () => void load(), { immediate: true })
@@ -67,8 +72,9 @@ export function useLanguageRoutes(projectId: () => string) {
   const taiwaneseOn = computed(() => active.value.includes(TAIWANESE_ROUTE))
   const taiwaneseAvailable = computed(() => available.value.includes(TAIWANESE_ROUTE))
 
-  /** 一次換成這幾種；一種都沒有就不理（至少留一條）。 */
+  /** 一次換成這幾種；一種都沒有就不理（至少留一條），清單還是舊專案的也不寫。 */
   function setActive(routes: string[]): void {
+    if (!ready.value) return
     const off = available.value.filter((route) => !routes.includes(route))
     if (off.length === available.value.length) return
     offMap.value = { ...offMap.value, [projectId()]: off }
@@ -109,6 +115,6 @@ export function useLanguageRoutes(projectId: () => string) {
   }
 
   return {
-    available, active, taiwaneseOn, taiwaneseAvailable, setActive, load, asrFormFields, ttsRoutes, ttsProviderFor,
+    available, active, ready, taiwaneseOn, taiwaneseAvailable, setActive, load, asrFormFields, ttsRoutes, ttsProviderFor,
   }
 }

@@ -154,7 +154,7 @@
       :backgrounds="backgrounds"
       :state="chat.state.value"
       :disabled="rendererDisabled"
-      :language-routes-available="languageRoutes.available.value"
+      :language-routes-available="languageRoutes.ready.value ? languageRoutes.available.value : []"
       :language-routes-active="languageRoutes.active.value"
       @language-routes-change="languageRoutes.setActive"
       @char-change="handleCharChange"
