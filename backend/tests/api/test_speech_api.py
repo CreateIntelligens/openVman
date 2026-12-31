@@ -287,11 +287,13 @@ def tts(monkeypatch):
     """Real router service with fake adapters; records what each engine was sent."""
     sent: list[tuple[str, str, str]] = []
     failing: set[str] = set()
+    ready: list[bool] = []
     service = tts_routes._get_service()
 
     def fake(name: str):
         def synthesize(request):
             sent.append((name, request.text, request.voice_hint))
+            ready.append(request.taiwanese_ready)
             if name in failing:
                 raise RuntimeError(f"cannot read {request.text}")
             return NormalizedTTSResult(
@@ -309,7 +311,7 @@ def tts(monkeypatch):
 
     monkeypatch.setattr(tts_routes, "cache_put", no_cache)
     monkeypatch.setattr(tts_routes, "cache_get", no_cache)
-    return {"sent": sent, "failing": failing}
+    return {"sent": sent, "failing": failing, "ready": ready}
 
 
 def test_speech_uses_the_named_engine(api, tts, log_lines):
@@ -393,14 +395,48 @@ def test_voices_the_engine_no_longer_has_are_neither_listed_nor_the_default(
     assert tts["sent"][-1][2] == "young-female-02"
 
 
+@pytest.fixture
+def word_table(monkeypatch):
+    """The word table service: v1 and v6 exist, and it says so when asked for another."""
+    async def convert(self, text, version):
+        if version not in ("v1", "v6"):
+            response = httpx.Response(
+                404, json={"detail": "沒有這個版本，可用的是 ['v1', 'v6']"}, request=httpx.Request("GET", "http://t"),
+            )
+            response.raise_for_status()
+        return f"{version}:{text}"
+
+    monkeypatch.setattr(speech_api.HanjiConverter, "convert_async", convert)
+
+
+@pytest.mark.parametrize(("table", "spoken"), [("v6", "v6:你好"), ("none", "你好")])
+def test_caller_picks_the_word_table(api, other_voices, tts, word_table, table, spoken):
+    api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
+    response = api.post(TTS, json={"model": "cosyvoice", "input": "你好", "table": table})
+    assert response.status_code == 200, response.text
+    assert tts["sent"][-1][1] == spoken
+    assert tts["ready"][-1] is True
+
+
+def test_unknown_or_pointless_tables_are_explained(api, other_voices, tts, word_table):
+    api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
+    unknown = api.post(TTS, json={"model": "cosyvoice", "input": "你好", "table": "v7"})
+    assert unknown.status_code == 400
+    assert "v1" in unknown.json()["detail"]
+    mandarin = api.post(TTS, json={"model": "indextts", "input": "你好", "table": "v1"})
+    assert mandarin.status_code == 400
+    assert tts["sent"] == []
+
+
 def test_lists_say_exactly_what_can_be_called(api, other_voices, tts):
     api.headers["Authorization"] = f"Bearer {api.regrant('intranet-speech')}"
     models = {m["id"]: m for m in api.get(f"{BASE}/models").json()["data"]}
     assert models["cosyvoice"] == {
         "id": "cosyvoice", "object": "model", "name": "CosyVoice", "endpoint": "audio/speech",
         "languages": ["nan"], "response_format": "mp3", "default_voice": "young-female-02",
-        "external": False, "available": True,
+        "default_table": "v1", "external": False, "available": True,
     }
+    assert models["indextts"]["default_table"] is None
     assert models["edge-tts"]["external"] and not models["edge-tts"]["available"]
     assert models["breeze"]["endpoint"] == "audio/transcriptions" and models["breeze"]["available"]
 

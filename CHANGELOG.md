@@ -4,7 +4,7 @@
 
 ### Added
 
-- **[2026-12-31]** **內網語音 API 可以查模型與聲音，也串齊了所有引擎**：`GET /api/speech/v1/models`、`/voices` 列出能用的模型與聲音。自架的多了 `indextts-nurse`，內網免金鑰；Edge、Gemini、OpenAI 會把內容送到公司外部，要帶自己的帳號金鑰。`X-Client` 改成選填。用法見[內網語音 API](docs/guides/intranet-speech-api.md)。
+- **[2026-12-31]** **內網語音 API 可以查模型與聲音，也串齊了所有引擎**：`GET /api/speech/v1/models`、`/voices` 列出能用的模型與聲音。自架的多了 `indextts-nurse`，內網免金鑰；Edge、Gemini、OpenAI 會把內容送到公司外部，要帶自己的帳號金鑰。台語模型可以用 `table` 指定詞表版本。`X-Client` 改成選填。用法見[內網語音 API](docs/guides/intranet-speech-api.md)。
 
 ### Changed
 

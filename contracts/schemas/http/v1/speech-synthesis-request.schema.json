@@ -21,6 +21,10 @@
       "description": "聲音 ID，省略時用該引擎的預設聲音。",
       "default": ""
     },
+    "table": {
+      "type": "string",
+      "description": "Taiwanese engines only: word table version (v1, v5, v6), or none when the input is already Taiwanese."
+    },
     "response_format": {
       "type": "string",
       "description": "省略，或填該引擎原生的格式：indextts 是 wav，cosyvoice、voxcpm 是 mp3。",

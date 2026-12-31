@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Annotated, Any
 
+import httpx
 from fastapi import (
     APIRouter,
     Depends,
@@ -54,6 +55,7 @@ from app.speech_slots import (
     QueueFull,
     speech_slot,
 )
+from app.tts_hanji import HanjiConverter
 from app.tts_spoken_text import spoken_text
 from app.upstream_guard import (
     as_batch_client,
@@ -332,6 +334,7 @@ class SpeechModel(BaseModel):
     languages: list[str] = Field(description="nan 是台語")
     response_format: str | None = Field(None, description="合成出來的音檔格式")
     default_voice: str | None = Field(None, description="沒指定 voice 時用的聲音")
+    default_table: str | None = Field(None, description="台語模型沒指定 table 時用的詞表版本")
     external: bool = Field(description="內容會送到公司外部，要用自己的帳號金鑰")
     available: bool = Field(description="目前這把金鑰能不能用")
 
@@ -366,6 +369,7 @@ async def list_speech_models(
             id=engine, name=info.name, endpoint="audio/speech",
             languages=list(info.languages), response_format=info.audio, external=info.external,
             default_voice=_default_voice(engine, voices[engine]) if voices.get(engine) else None,
+            default_table=_default_table(engine, cfg),
             available=bool(voices.get(engine)) and not (shared and info.external),
         )
         for engine, info in SPEECH_ENGINES.items()
@@ -420,6 +424,10 @@ class IntranetSpeechRequest(BaseModel):
                     "完整清單見 GET /api/speech/v1/models",
     )
     voice: str = Field("", description="聲音 ID，省略時用該引擎的預設聲音；清單見 GET /api/speech/v1/voices")
+    table: str = Field(
+        "", description="只給台語模型：用哪一版詞表把華語換成台語用詞，例如 v1、v5、v6；"
+                        "none 代表 input 已經是台語用字，照念不換。省略時用該模型的預設版本",
+    )
     response_format: str = Field(
         "", description="省略即可。每個引擎只出自己的格式（見 models 的 response_format），不轉檔",
     )
@@ -447,6 +455,32 @@ def _default_voice(engine: str, voices: list[dict[str, Any]]) -> str:
     ids = [str(voice["id"]) for voice in voices]
     preferred = voice_access.deployment_default_voice(engine)
     return preferred if preferred in ids or not ids else ids[0]
+
+
+def _default_table(engine: str, cfg: Any) -> str | None:
+    return {
+        COSYVOICE_PROVIDER_NAME: cfg.tts_cosyvoice_hanji_version,
+        VOXCPM_PROVIDER_NAME: cfg.tts_voxcpm_hanji_version,
+    }.get(engine)
+
+
+async def _with_table(text: str, table: str) -> str:
+    """``text`` in Taiwanese wording from the table version the caller asked for."""
+    if table == "none":
+        return text
+    try:
+        return await HanjiConverter(get_tts_config()).convert_async(text, table)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code != 404:
+            raise HTTPException(status_code=502, detail="台語詞表查詢失敗") from exc
+        # 有哪些版本由詞表服務決定，照它說的回。
+        try:
+            detail = str(exc.response.json()["detail"])
+        except (KeyError, TypeError, ValueError):
+            detail = "沒有這個版本"
+        raise HTTPException(status_code=400, detail=f"table {table}：{detail}") from exc
+    except (httpx.HTTPError, RuntimeError) as exc:
+        raise HTTPException(status_code=502, detail="台語詞表查詢失敗") from exc
 
 
 async def _speech_voice(
@@ -494,6 +528,9 @@ async def create_intranet_speech(
         _require_choice(
             body.response_format, (SPEECH_ENGINES[engine].audio,), f"{engine} 的 response_format",
         )
+    table = body.table.strip()
+    if table and _default_table(engine, get_tts_config()) is None:
+        raise HTTPException(status_code=400, detail=f"{engine} 不用台語詞表，請拿掉 table")
     call = _Call(client, "speech", engine, current.user.username)
     async with _tracked(call):
         _require_own_key(current, engine, external=SPEECH_ENGINES[engine].external)
@@ -507,12 +544,15 @@ async def create_intranet_speech(
             raise HTTPException(status_code=400, detail="input 沒有可以念的文字")
         call.amount["chars"] = len(text)
         async with _slot(request, call):
+            if table:
+                # 查表也要排在名額裡：大量查表會卡住同一台的合成（2026-12-31 實測）。
+                text = await _with_table(text, table)
             try:
                 # 不帶備援：edge_fallback_voice=None 禁止退到 Edge，也不換別家自架引擎。
                 output = await asyncio.to_thread(
                     tts_routes._get_service().synthesize,
                     SynthesizeRequest(
-                        text=text, locale=locale, voice_hint=voice,
+                        text=text, locale=locale, voice_hint=voice, taiwanese_ready=bool(table),
                         usage_scope=usage_scope_for(current, channel="http"),
                     ),
                     provider=engine, edge_fallback_voice=None,
