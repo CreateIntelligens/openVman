@@ -156,7 +156,7 @@
       :disabled="rendererDisabled"
       :language-routes-available="languageRoutes.available.value"
       :language-routes-active="languageRoutes.active.value"
-      @language-route-toggle="languageRoutes.toggle"
+      @language-routes-change="languageRoutes.setActive"
       @char-change="handleCharChange"
       @tts-provider-change="handleTtsChange"
       @asr-provider-change="handleAsrProviderChange"

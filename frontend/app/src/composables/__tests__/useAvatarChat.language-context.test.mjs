@@ -115,3 +115,20 @@ test("a response superseded while parsing JSON cannot publish its language", asy
   assert.deepEqual(replies[0].context, { source: "text", speechLanguage: null });
   assert.equal(replies[0].tts.provider, "gemini-tts");
 });
+
+test("answering in Taiwanese works even when the user does not speak it", (t) => {
+  const { routes } = harness(t);
+  routes.setActive(["zh"]);
+  assert.deepEqual(routes.active.value, ["zh"]);
+  assert.equal(routes.asrFormFields().language_routes, "zh");
+  assert.deepEqual(routes.ttsRoutes("nan"), ["zh", "nan"]);
+  assert.deepEqual(routes.ttsRoutes("zh"), ["zh"]);
+  assert.equal(routes.ttsProviderFor("gemini-tts", "nan").provider, "cosyvoice");
+
+  // 至少留一種；專案沒有台語時不能憑空補上。
+  routes.setActive([]);
+  assert.deepEqual(routes.active.value, ["zh"]);
+  routes.available.value = ["zh", "en"];
+  assert.deepEqual(routes.ttsRoutes("nan"), ["zh", "en"]);
+  assert.equal(routes.ttsProviderFor("gemini-tts", "nan").switched, false);
+});

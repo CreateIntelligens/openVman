@@ -1,5 +1,5 @@
 /**
- * useLanguageRoutes — 知識庫語言分流的前台臨時開關。
+ * useLanguageRoutes — 使用者說哪幾種語言（設定裡的「我說的語言」）。
  *
  * 後台在知識庫設定勾的分流是上限（GET /api/v1/language-routes）；前台只能在這個
  * 範圍內臨時關掉或勾回，存在這台瀏覽器、依專案分開。送 ASR／TTS／聊天時帶
@@ -61,15 +61,23 @@ export function useLanguageRoutes(projectId: () => string) {
     return on.length ? on : available.value.slice(0, 1)
   })
   const taiwaneseOn = computed(() => active.value.includes(TAIWANESE_ROUTE))
+  const taiwaneseAvailable = computed(() => available.value.includes(TAIWANESE_ROUTE))
 
-  function toggle(route: string): void {
-    if (!available.value.includes(route)) return
-    const current = new Set(off.value)
-    if (current.has(route)) current.delete(route)
-    else if (active.value.length > 1) current.add(route)
-    else return
-    offMap.value = { ...offMap.value, [projectId()]: [...current] }
+  /** 一次換成這幾種；一種都沒有就不理（至少留一條）。 */
+  function setActive(routes: string[]): void {
+    const off = available.value.filter((route) => !routes.includes(route))
+    if (off.length === available.value.length) return
+    offMap.value = { ...offMap.value, [projectId()]: off }
     writePref(STORAGE_KEYS.LANGUAGE_ROUTES_OFF, JSON.stringify(offMap.value))
+  }
+
+  /**
+   * 合成這一句要帶的分流。用台語念跟聽不聽台語是兩回事：使用者沒勾自己會說台語，
+   * 還是可以選台語回答，所以要念台語時補上台語這條，後端再跟後台設定取交集。
+   */
+  function ttsRoutes(speechLanguage: string | null): string[] {
+    const needsTaiwanese = speechLanguage === TAIWANESE_ROUTE && taiwaneseAvailable.value && !taiwaneseOn.value
+    return needsTaiwanese ? [...active.value, TAIWANESE_ROUTE] : active.value
   }
 
   /** 每次 ASR 上傳附加的表單欄位。 */
@@ -78,7 +86,7 @@ export function useLanguageRoutes(projectId: () => string) {
   }
 
   /**
-   * 這一輪要用的 TTS provider：台語分流開著、而且使用者這句是語音被判成台語，
+   * 這一輪要用的 TTS provider：專案有台語、而且這句要念台語（使用者講台語，或選了台語回答），
    * 才換 CosyVoice（會把漢字轉成台文；VoxCPM 照字唸，Brain 的台語回答是華語文字，
    * 唸出來會是華語）。打字、快速問答、講華語都照原本選的。原本就是 VoxCPM／CosyVoice 不動。
    */
@@ -87,7 +95,7 @@ export function useLanguageRoutes(projectId: () => string) {
     speechLanguage: string | null,
   ): { provider: string; switched: boolean } {
     if (
-      !taiwaneseOn.value
+      !taiwaneseAvailable.value
       || speechLanguage !== TAIWANESE_ROUTE
       || TAIWANESE_TTS_PROVIDERS.includes(provider)
     ) {
@@ -96,5 +104,7 @@ export function useLanguageRoutes(projectId: () => string) {
     return { provider: TAIWANESE_TTS_PROVIDERS[0], switched: true }
   }
 
-  return { available, active, taiwaneseOn, toggle, load, asrFormFields, ttsProviderFor }
+  return {
+    available, active, taiwaneseOn, taiwaneseAvailable, setActive, load, asrFormFields, ttsRoutes, ttsProviderFor,
+  }
 }
