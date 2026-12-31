@@ -50,6 +50,7 @@ def _user_from_row(row: sqlite3.Row) -> UserRecord:
         admin_portal_access=bool(row["admin_portal_access"]),
         kiosk=bool(row["kiosk"]),
         ai_cleanup_access=bool(row["ai_cleanup_access"]),
+        mouth_engine_access=bool(row["mouth_engine_access"]),
         last_login_at=row["last_login_at"],
         vendor_name=row["vendor_name"],
         account_management_access=bool(row["account_management_access"]),

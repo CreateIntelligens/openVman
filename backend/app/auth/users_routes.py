@@ -54,6 +54,7 @@ class UpdateAccountAccessRequest(_StrictModel):
     # None 表示不變更：沿用舊版前端送來、不知道這個欄位的請求不會把它清掉。
     kiosk: bool | None = None
     ai_cleanup_access: bool | None = None
+    mouth_engine_access: bool | None = None
     web_search_access: bool | None = None
 
 
@@ -161,6 +162,7 @@ def update_account_access(
             admin_portal_access=bool(access and access.admin_portal_access),
             kiosk=access.kiosk if access else None,
             ai_cleanup_access=access.ai_cleanup_access if access else None,
+            mouth_engine_access=access.mouth_engine_access if access else None,
             project_permissions=access.grants.project_permissions if access else None,
             web_search_access=body.web_search_access,
         )
@@ -227,6 +229,7 @@ def create_account(
             admin_portal_access=bool(access and access.admin_portal_access),
             kiosk=bool(access and access.kiosk),
             ai_cleanup_access=bool(access and access.ai_cleanup_access),
+            mouth_engine_access=bool(access and access.mouth_engine_access),
             vendor_name=body.vendor_name,
             project_permissions=access.grants.project_permissions if access else None,
             web_search_access=bool(body.access and body.access.web_search_access),
@@ -363,6 +366,7 @@ def change_account_role(
             admin_portal_access=bool(access and access.admin_portal_access),
             kiosk=access.kiosk if access is not None else None,
             ai_cleanup_access=access.ai_cleanup_access if access is not None else None,
+            mouth_engine_access=access.mouth_engine_access if access is not None else None,
             project_permissions=access.grants.project_permissions if access else None,
             web_search_access=access.web_search_access if access else None,
         )

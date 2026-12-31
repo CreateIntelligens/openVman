@@ -46,6 +46,7 @@ export default function AccountRoleDialog({
         kiosk: account.kiosk ?? false,
         // 管理員回來的是生效值（一律為真）；降成一般帳號時不能因此默默開放。
         ai_cleanup_access: isAtLeastAdmin(account.role) ? false : (account.ai_cleanup_access ?? false),
+        mouth_engine_access: isAtLeastAdmin(account.role) ? false : (account.mouth_engine_access ?? false),
         web_search_access: account.web_search_access ?? false,
       }
       : { web_search_access: account.web_search_access ?? false },

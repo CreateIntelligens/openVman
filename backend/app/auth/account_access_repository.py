@@ -49,6 +49,7 @@ class AccountAccessRepository:
         admin_portal_access: bool = False,
         kiosk: bool | None = None,
         ai_cleanup_access: bool | None = None,
+        mouth_engine_access: bool | None = None,
         project_permissions: Mapping[str, ProjectWritePermissions] | None = None,
         web_search_access: bool | None = None,
     ) -> tuple[tuple[ResourceGrantRecord, ...], AccountDefaultsRecord | None]:
@@ -111,6 +112,7 @@ class AccountAccessRepository:
                         WHEN admin_portal_access != ? THEN 1 ELSE 0 END,
                     kiosk = COALESCE(?, kiosk),
                     ai_cleanup_access = COALESCE(?, ai_cleanup_access),
+                    mouth_engine_access = COALESCE(?, mouth_engine_access),
                     web_search_access = COALESCE(?, web_search_access),
                     updated_at = ?
                 WHERE id = ?
@@ -120,6 +122,7 @@ class AccountAccessRepository:
                     portal_update,
                     kiosk,
                     ai_cleanup_access,
+                    mouth_engine_access,
                     web_search_access,
                     now,
                     user_id,
@@ -129,6 +132,8 @@ class AccountAccessRepository:
                 metadata["kiosk"] = kiosk
             if ai_cleanup_access is not None:
                 metadata["ai_cleanup_access"] = ai_cleanup_access
+            if mouth_engine_access is not None:
+                metadata["mouth_engine_access"] = mouth_engine_access
             if web_search_access is not None:
                 metadata["web_search_access"] = web_search_access
             _append_auth_audit(

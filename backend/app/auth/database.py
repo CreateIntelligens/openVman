@@ -13,6 +13,8 @@ from pathlib import Path
 
 from .models import ROOT_USERNAME
 from .schema_migrations import (
+    _MOUTH_ENGINE_ACCESS_MIGRATION_NAME,
+    _MOUTH_ENGINE_ACCESS_SCHEMA_VERSION,
     _ACCOUNT_ASR_PROVIDER_SCHEMA_VERSION,
     _ADMIN_PORTAL_ACCESS_MIGRATION_NAME,
     _ADMIN_PORTAL_ACCESS_SCHEMA_VERSION,
@@ -233,6 +235,29 @@ class AuthDatabase:
         self._retire_mascots()
         self._add_trials()
         self._add_trial_contacts()
+        self._add_mouth_engine_access()
+
+    def _add_mouth_engine_access(self) -> None:
+        """Add the per-account mouth engine switch, off for every existing account (schema 35)."""
+        with self.transaction(write=True) as connection:
+            if connection.execute(
+                "SELECT 1 FROM schema_migrations WHERE version = ?",
+                (_MOUTH_ENGINE_ACCESS_SCHEMA_VERSION,),
+            ).fetchone():
+                return
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)")}
+            if "mouth_engine_access" not in columns:
+                connection.execute(
+                    "ALTER TABLE users ADD COLUMN mouth_engine_access "
+                    "INTEGER NOT NULL DEFAULT 0 CHECK (mouth_engine_access IN (0, 1))"
+                )
+            connection.execute(
+                "INSERT INTO schema_migrations(version, details_json) VALUES (?, ?)",
+                (
+                    _MOUTH_ENGINE_ACCESS_SCHEMA_VERSION,
+                    json.dumps({"name": _MOUTH_ENGINE_ACCESS_MIGRATION_NAME}, separators=(",", ":")),
+                ),
+            )
 
     def _add_trial_contacts(self) -> None:
         with self.transaction(write=True) as connection:

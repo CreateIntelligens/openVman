@@ -112,6 +112,7 @@ test("every custom select has an accessible name matching its visible field", ()
     draftProjectId: "知識庫",
     draftPersonaId: "個性",
     draftCharacterValue: "人物",
+    draftMouthEngine: "嘴型",
     draftTtsVoice: "聲音",
     draftTtsProvider: "語音引擎",
     draftAsrProvider: "語音辨識",

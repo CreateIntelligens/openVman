@@ -6,6 +6,8 @@
 
 - **[2026-12-31]** **內網語音 API 可以查模型與聲音，也串齊了所有引擎**：`GET /api/speech/v1/models`、`/voices` 列出能用的模型與聲音。自架的多了 `indextts-nurse`，內網免金鑰；Edge、Gemini、OpenAI 會把內容送到公司外部，要帶自己的帳號金鑰。台語模型可以用 `table` 指定詞表版本。`X-Client` 改成選填。用法見[內網語音 API](docs/guides/intranet-speech-api.md)。
 
+- **[2026-12-31]** **前台可以自己切換嘴型引擎**：設定的「人物」旁多了「嘴型」，可選原版或 v2，只影響自己看到的畫面。管理員一律可用，其他帳號要在後台帳號頁開啟「可以在前台切換嘴型引擎」，預設關閉。舊格式的 v2 資料現在當作沒有，不會再列成可用。見[人物素材](docs/guides/avatar-character-assets.md)與[帳號管理](docs/operations/account-administration.md#切換嘴型引擎)。
+
 ### Changed
 
 - **[2026-12-31]** **廠商帳號可以登入前台**：以前密碼對了也只看到「權限不足」，因為廠商只開放後台四頁。現在用帳密登入可以在前台對話，範圍是授權給它的專案、人物、聲音與背景；後台仍是四頁，代發的 API 金鑰範圍不變。見[廠商後台四頁與 API 授權](docs/specs/01_BACKEND_SPEC.md#廠商後台四頁與-api-授權)。

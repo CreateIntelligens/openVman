@@ -26,6 +26,7 @@ from .models import (
     UserRecord,
     has_admin_portal_access,
     has_ai_cleanup_access,
+    has_mouth_engine_access,
     has_web_search_access,
 )
 from .policy import is_vendor_account
@@ -170,6 +171,8 @@ class AccountProfile(_StrictModel):
     loadtest: bool = False
     # 生效值：管理員以上一律為真。後台據此決定要不要顯示「AI 整理排版」。
     ai_cleanup_access: bool = False
+    # 生效值，同上：能不能在前台自己切換人物的嘴型引擎。
+    mouth_engine_access: bool = False
     web_search_access: bool = False
     vendor_name: str | None = None
     account_management_access: bool = False
@@ -182,6 +185,7 @@ class AccountProfile(_StrictModel):
             if self.vendor_name and not isinstance(self, AdminAccountProfile):
                 result.pop("created_by", None)
                 result.pop("ai_cleanup_access", None)
+                result.pop("mouth_engine_access", None)
                 result.pop("web_search_access", None)
         return result
 
@@ -224,6 +228,7 @@ class AccountProfile(_StrictModel):
             kiosk=user.kiosk,
             loadtest=user.loadtest,
             ai_cleanup_access=has_ai_cleanup_access(user),
+            mouth_engine_access=has_mouth_engine_access(user),
             web_search_access=has_web_search_access(user),
             vendor_name=user.vendor_name,
             account_management_access=user.account_management_access,
@@ -255,6 +260,7 @@ class AdminAccountProfile(AccountProfile):
         profile["created_by"] = user.created_by
         # 對外的廠商 profile 不帶這個欄位；管理畫面要看到實際值，否則存檔會把權限關掉。
         profile["ai_cleanup_access"] = has_ai_cleanup_access(user)
+        profile["mouth_engine_access"] = has_mouth_engine_access(user)
         profile["web_search_access"] = has_web_search_access(user)
         preset = derive_account_preset(user, grant_records)
         return cls(
