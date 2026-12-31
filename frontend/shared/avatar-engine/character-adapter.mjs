@@ -100,7 +100,13 @@ const LIP_THICKNESS_KEPT = [0.85, 1.15];
 // (mouth widths) at which that is.
 const STRETCH_FULL = 0.16;
 const UPPER_THINS = 0.3;
-const LOWER_THINS = 0.14;
+// The lower lip starts thinning as soon as the mouth opens and goes on as it opens wide; held at
+// about a seventh, people saw a thick lip on every vowel. [share, more, from, to], the last two in mouth
+// widths. Much more than this and the lips lose the height the opening gains: the mouth's outline
+// stops growing, which read as a mouth pressed flat.
+const LOWER_THINS = [0.28, 0.08, 0.12, 0.28];
+// Rounded lips are gathered, not stretched, while the opening is this small.
+const ROUND_OPEN = [0.02, 0.08];
 const SPREAD_HELD = 0.85;
 const CORNER_HOLD = 0.6;
 // Measured on the original: its openings at the middle are this much (mouth widths)
@@ -557,7 +563,11 @@ export class CharacterBinding {
     // they left a sliver open at the corner and the opening read as a box.
     const PARTNER = { upper: 'lower', lower: 'upper', outerUpper: 'outerLower', outerLower: 'outerUpper' };
     // How far this opening stretches the lips: 0 shut, 1 wide open.
-    const stretch = smooth((raw('lower', 0)[1] - raw('upper', 0)[1]) * scale / STRETCH_FULL);
+    const parted = (raw('lower', 0)[1] - raw('upper', 0)[1]) * scale;
+    const stretch = smooth(parted / STRETCH_FULL);
+    const [share, more, from, to] = LOWER_THINS;
+    const upperThins = UPPER_THINS * stretch, lowerThins = share * stretch + more * smooth((parted - from) / (to - from));
+    const gathered = pucker * (1 - smooth((parted - ROUND_OPEN[0]) / (ROUND_OPEN[1] - ROUND_OPEN[0])));
     const field = (line, side) => {
       const [x, y] = raw(line, side), own = raw(line, 1), other = raw(PARTNER[line], 1);
       const s2 = side * side;
@@ -701,8 +711,10 @@ export class CharacterBinding {
         // and leave too little lip for the raised corner to come down without folding.
         const pull = stretch * (1 - cornerShare(side));
         const most = LIP_THICKNESS_KEPT[1] + (1 - LIP_THICKNESS_KEPT[1]) * pull;
-        const kept = clamp(upper ? innerY - outerY : outerY - innerY, thickness * LIP_THICKNESS_KEPT[0], thickness * most)
-          * (1 - (upper ? UPPER_THINS : LOWER_THINS) * pull) * (1 + (tuning.lips - 1) * expression);
+        // A gathered lip is not a stretched one, however far it is open.
+        const thins = (upper ? upperThins : lowerThins) * (1 - gathered);
+        const own = clamp(upper ? innerY - outerY : outerY - innerY, thickness * LIP_THICKNESS_KEPT[0], thickness * most);
+        const kept = own * (1 - thins * (1 - cornerShare(side))) * (1 + (tuning.lips - 1) * expression);
         outerShift[i * 2 + 1] = (upper ? innerY - kept : innerY + kept) - rest.outerLocal[i][1];
       }
       // That limit follows each lip's own outer edge; when both outer edges close in hard
