@@ -42,8 +42,10 @@ export function useLanguageRoutes(projectId: () => string) {
   const ready = computed(() => loadedFor.value === projectId())
   const offMap = ref<Record<string, string[]>>(readOffMap())
 
+  let latestLoad = 0
   async function load(): Promise<void> {
     const project = projectId()
+    const turn = ++latestLoad
     // 讀不到就當只有中文，不該因此不能講話。
     let languages = ['zh']
     try {
@@ -55,8 +57,8 @@ export function useLanguageRoutes(projectId: () => string) {
     } catch {
       // 用上面的預設。
     }
-    // 等回應的時候又換了專案：這份是舊的，不能蓋掉新專案的。
-    if (project !== projectId()) return
+    // 等回應的時候又換了專案（或換走又換回來）：只認最後一次，舊的不能蓋掉新的。
+    if (turn !== latestLoad || project !== projectId()) return
     available.value = languages
     loadedFor.value = project
   }
@@ -70,7 +72,7 @@ export function useLanguageRoutes(projectId: () => string) {
     return on.length ? on : available.value.slice(0, 1)
   })
   const taiwaneseOn = computed(() => active.value.includes(TAIWANESE_ROUTE))
-  const taiwaneseAvailable = computed(() => available.value.includes(TAIWANESE_ROUTE))
+  const taiwaneseAvailable = computed(() => ready.value && available.value.includes(TAIWANESE_ROUTE))
 
   /** 一次換成這幾種；一種都沒有就不理（至少留一條），清單還是舊專案的也不寫。 */
   function setActive(routes: string[]): void {
