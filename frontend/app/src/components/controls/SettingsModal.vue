@@ -13,7 +13,7 @@ import {
   parseOpenVmanCharacterValue,
   toOpenVmanCharacterValue,
 } from '../../utils/settingsOptions'
-import { LANGUAGE_ROUTE_LABELS, TAIWANESE_ROUTE } from "../../composables/useLanguageRoutes";
+import { LANGUAGE_ROUTE_LABELS } from "../../composables/useLanguageRoutes";
 import type { AvatarState } from "../../composables/useAvatarChat";
 import type { TtsProvider } from "../../composables/useTtsStreamer";
 import { TAIWANESE_REPLY } from "../../types/lockedLanguage";
@@ -72,7 +72,7 @@ const props = defineProps<{
   personasLoading?: boolean
   voiceMode?: 'live' | 'text'
   replyMode: ReplyMode
-  /** 設定裡選的回答語言；空字串是不指定。 */
+  /** 設定裡選的回答語言；空字串是跟著提問的語言。 */
   lockedLanguage?: string
   /** 網址 ?lang= 指定的語言；有的話優先於上面的設定，這裡不能改。 */
   urlLockedLanguage?: string
@@ -240,36 +240,40 @@ const projectOptions = computed(() =>
 
 const projectLanguages = computed(() => props.languageRoutesAvailable ?? [])
 const languageLabel = (code: string) => LANGUAGE_ROUTE_LABELS[code] ?? code
+/** 夾在中文句子裡的英文、西文名稱前後空一格。 */
+const inSentence = (code: string) => (/^\p{Script=Latin}/u.test(languageLabel(code)) ? ` ${languageLabel(code)} ` : languageLabel(code))
 
 /** 至少留一種；只剩一種時那一格不能再取消。 */
 function isOnlySpokenLanguage(route: string): boolean {
   return draftSpokenLanguages.value.length === 1 && draftSpokenLanguages.value[0] === route
 }
 
-const lockedLanguageOptions = computed(() => {
-  if (props.urlLockedLanguage) {
-    return [{ value: draftLockedLanguage.value, label: languageLabel(props.urlLockedLanguage) }]
-  }
-  const saved = draftLockedLanguage.value
-  return [
-    { value: '', label: '跟我說的語言一樣' },
-    // 專案沒開的語言不列；已經選著的留著，畫面才不會變空白。
-    ...[...projectLanguages.value, ...(saved && !projectLanguages.value.includes(saved) ? [saved] : [])]
-      .map((code) => ({ value: code, label: `一律用${languageLabel(code)}` })),
-  ]
+// 知識庫沒開的語言不列；已經存著的留著，才看得到、也改得掉。
+const answerLanguages = computed(() => {
+  const saved = props.lockedLanguage
+  return saved && !projectLanguages.value.includes(saved) ? [...projectLanguages.value, saved] : projectLanguages.value
 })
+const lockedLanguageOptions = computed(() =>
+  props.urlLockedLanguage
+    ? [{ value: draftLockedLanguage.value, label: languageLabel(props.urlLockedLanguage) }]
+    : [{ value: '', label: '跟著提問的語言' }, ...answerLanguages.value.map((code) => ({ value: code, label: languageLabel(code) }))]
+)
 const lockedLanguageHint = computed(() => {
-  if (props.urlLockedLanguage) return '這個網址已經指定語言，這裡不能改。'
+  if (props.urlLockedLanguage) return '這個網址已經指定回答語言，這裡不能改。'
   const code = draftLockedLanguage.value
   if (!code) return ''
-  if (code !== TAIWANESE_REPLY) return `不管說什麼語言都用${languageLabel(code)}回答，也只查${languageLabel(code)}的資料。`
-  return projectLanguages.value.includes(TAIWANESE_ROUTE)
+  if (!projectLanguages.value.includes(code)) {
+    return code === TAIWANESE_REPLY
+      ? '這個知識庫沒有開台語，目前不會用台語回答。'
+      : `這個知識庫沒有開${inSentence(code)}，可能查不到資料。`
+  }
+  return code === TAIWANESE_REPLY
     ? '每一句都用台語念，畫面上的文字仍是中文。'
-    : '這個專案沒有開台語，目前不會用台語回答。'
+    : `不管用什麼語言問，都用${inSentence(code)}回答，也只查${inSentence(code)}的資料。`
 })
-// 只有一種語言、也沒選過的專案沒得選，整張不顯示。
-const showLanguages = computed(() =>
-  projectLanguages.value.length > 1 || Boolean(draftLockedLanguage.value) || Boolean(props.urlLockedLanguage)
+// 只有一種語言的知識庫沒得選就不顯示；看存著的設定而不是草稿，改回「跟著提問的語言」時欄位才不會先消失。
+const showAnswerLanguage = computed(() =>
+  projectLanguages.value.length > 1 || Boolean(props.lockedLanguage) || Boolean(props.urlLockedLanguage)
 )
 
 const personaOptions = computed(() =>
@@ -470,6 +474,19 @@ function handleDialogClick(event: MouseEvent): void {
               </div>
             </div>
 
+            <div v-if="showAnswerLanguage" class="field-card field-card--full">
+              <span class="field-card__label">用哪種語言回答</span>
+              <CustomSelect
+                v-model="draftLockedLanguage"
+                aria-label="用哪種語言回答"
+                :options="lockedLanguageOptions"
+                :disabled="disabled || Boolean(urlLockedLanguage)"
+              />
+              <small v-if="lockedLanguageHint" class="field-card__hint">
+                {{ lockedLanguageHint }}
+              </small>
+            </div>
+
             <!-- 聲音的清單由引擎決定，所以緊接在引擎後面；名稱長（例如「Hayley · 青年女聲 02（臺灣台語）」），
                  有引擎可選時獨佔一列才放得下。 -->
             <div class="field-row">
@@ -505,40 +522,6 @@ function handleDialogClick(event: MouseEvent): void {
 
               <small v-if="selectedTtsOffline" class="field-card__hint field-card__hint--warn field-card--full">
                 {{ OFFLINE_ENGINE_NOTICE }}
-              </small>
-            </div>
-
-            <!-- 照對話的順序：先是使用者說什麼，再是虛擬人用什麼回。 -->
-            <div v-if="showLanguages" class="field-card field-card--full">
-              <fieldset v-if="projectLanguages.length > 1" class="language-group" :disabled="disabled">
-                <legend class="field-card__label">我說的語言</legend>
-                <div class="language-options">
-                  <label
-                    v-for="route in projectLanguages"
-                    :key="route"
-                    class="language-option"
-                    :class="{ 'language-option--active': draftSpokenLanguages.includes(route) }"
-                  >
-                    <input
-                      v-model="draftSpokenLanguages"
-                      type="checkbox"
-                      :value="route"
-                      :disabled="isOnlySpokenLanguage(route)"
-                    />
-                    {{ languageLabel(route) }}
-                  </label>
-                </div>
-                <small class="field-card__hint">只勾會說的，比較不會聽錯。</small>
-              </fieldset>
-              <span class="field-card__label">虛擬人回答的語言</span>
-              <CustomSelect
-                v-model="draftLockedLanguage"
-                aria-label="虛擬人回答的語言"
-                :options="lockedLanguageOptions"
-                :disabled="disabled || Boolean(urlLockedLanguage)"
-              />
-              <small v-if="lockedLanguageHint" class="field-card__hint">
-                {{ lockedLanguageHint }}
               </small>
             </div>
 
@@ -610,19 +593,41 @@ function handleDialogClick(event: MouseEvent): void {
             <details class="settings-advanced">
               <summary>進階設定</summary>
               <div class="settings-advanced__body">
-                <!-- 沒有被授權任何引擎就不顯示：給一個只有「預設」的選單，
-                     看起來像壞掉。 -->
-                <div v-if="asrEngines.length" class="field-card field-card--full">
+                <!-- 聽哪些語言是語音辨識的事，跟引擎放一起；放在「用哪種語言回答」旁邊會分不清。
+                     沒有被授權任何引擎就不列引擎：只有「預設」的選單看起來像壞掉。 -->
+                <div v-if="asrEngines.length || projectLanguages.length > 1" class="field-card field-card--full">
                   <span class="field-card__label">語音辨識</span>
-                  <CustomSelect
-                    v-model="draftAsrProvider"
-                    aria-label="語音辨識"
-                    :options="asrProviderOptions"
-                    :disabled="disabled"
-                  />
-                  <small v-if="selectedAsrOffline" class="field-card__hint field-card__hint--warn">
-                    {{ OFFLINE_ENGINE_NOTICE }}
-                  </small>
+                  <template v-if="asrEngines.length">
+                    <CustomSelect
+                      v-model="draftAsrProvider"
+                      aria-label="語音辨識"
+                      :options="asrProviderOptions"
+                      :disabled="disabled"
+                    />
+                    <small v-if="selectedAsrOffline" class="field-card__hint field-card__hint--warn">
+                      {{ OFFLINE_ENGINE_NOTICE }}
+                    </small>
+                  </template>
+                  <fieldset v-if="projectLanguages.length > 1" class="language-group" :disabled="disabled">
+                    <legend class="field-card__sublabel">麥克風要聽哪些語言</legend>
+                    <div class="language-options">
+                      <label
+                        v-for="route in projectLanguages"
+                        :key="route"
+                        class="language-option"
+                        :class="{ 'language-option--active': draftSpokenLanguages.includes(route) }"
+                      >
+                        <input
+                          v-model="draftSpokenLanguages"
+                          type="checkbox"
+                          :value="route"
+                          :disabled="isOnlySpokenLanguage(route)"
+                        />
+                        {{ languageLabel(route) }}
+                      </label>
+                    </div>
+                    <small class="field-card__hint">可以選好幾種。只勾會用到的，比較不會聽錯。</small>
+                  </fieldset>
                 </div>
 
             <div v-if="LIVE_VOICE_MODE_AVAILABLE" class="field-card field-card--full">

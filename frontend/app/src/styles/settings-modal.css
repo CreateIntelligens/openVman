@@ -421,12 +421,12 @@
   }
 }
 
-/* 語言：我說的（可複選）與虛擬人回答的（單選）放同一張卡片。 */
+/* 麥克風要聽哪些語言（可複選）。 */
 .language-group {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  margin: 0 0 0.75rem;
+  margin: 0.5rem 0 0;
   border: 0;
   padding: 0;
   min-inline-size: 0;

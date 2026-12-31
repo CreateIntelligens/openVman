@@ -18,7 +18,7 @@ export function normalizeLockedLanguage(value: string | null | undefined): strin
 }
 
 /**
- * 「虛擬人回答的語言」另外可以選台語：台語寫出來也是中文字，所以不鎖文字語言，只讓每一句都用
+ * 「用哪種語言回答」另外可以選台語：台語寫出來也是中文字，所以不鎖文字語言，只讓每一句都用
  * 台語念、先查台語文件（跟聽出使用者講台語時一樣）。
  */
 export const TAIWANESE_REPLY = 'nan'

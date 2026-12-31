@@ -1,5 +1,5 @@
 /**
- * useLanguageRoutes — 使用者說哪幾種語言（設定裡的「我說的語言」）。
+ * useLanguageRoutes — 麥克風聽哪幾種語言（設定「語音辨識」裡）。
  *
  * 後台在知識庫設定勾的分流是上限（GET /api/v1/language-routes）；前台只能在這個
  * 範圍內臨時關掉或勾回，存在這台瀏覽器、依專案分開。送 ASR／TTS／聊天時帶
