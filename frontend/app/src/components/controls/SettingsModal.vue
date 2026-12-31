@@ -227,9 +227,8 @@ function handleTtsProviderDraftChange(id: string): void {
 const activeTtsProvider = computed(() =>
   props.ttsProviders.find(p => p.id === draftTtsProvider.value)
 )
-const showVoicePicker = computed(() =>
-  draftTtsProvider.value !== 'auto' && Boolean(activeTtsProvider.value?.voices.length)
-)
+// 只有一個引擎的人沒得選，不要多出一個看不懂的欄位。
+const showEnginePicker = computed(() => props.ttsProviders.length > 1)
 
 const projectOptions = computed(() =>
   props.projects.map((p) => ({ value: p.project_id, label: p.label || p.project_id }))
@@ -277,7 +276,11 @@ const selectedAsrOffline = computed(() =>
   isSelectedOptionOffline(asrProviderOptions.value, draftAsrProvider.value)
 )
 
-const ttsVoiceOptions = computed(() => buildTtsVoiceOptions(activeTtsProvider.value))
+// 「自動」與沒有聲音可挑的引擎也留著這一格：換引擎時欄位忽然消失，會以為壞掉。
+const ttsVoiceOptions = computed(() => {
+  const options = buildTtsVoiceOptions(activeTtsProvider.value)
+  return options.length ? options : [{ value: draftTtsVoice.value, label: '由系統挑選' }]
+})
 const projectDisabled = computed(() => Boolean(props.disabled) || props.projects.length === 0)
 const personaDisabled = computed(() =>
   Boolean(props.disabled) || Boolean(props.personasLoading) || !draftProjectId.value
@@ -436,6 +439,8 @@ function handleDialogClick(event: MouseEvent): void {
               </div>
             </div>
 
+            <!-- 聲音的清單由引擎決定，所以緊接在引擎後面；名稱長（例如「Hayley · 青年女聲 02（臺灣台語）」），
+                 有引擎可選時獨佔一列才放得下。 -->
             <div class="field-row">
               <div class="field-card">
                 <span class="field-card__label">人物</span>
@@ -446,7 +451,18 @@ function handleDialogClick(event: MouseEvent): void {
                 />
               </div>
 
-              <div v-if="showVoicePicker" class="field-card">
+              <div v-if="showEnginePicker" class="field-card">
+                <span class="field-card__label">語音引擎</span>
+                <CustomSelect
+                  v-model="draftTtsProvider"
+                  aria-label="語音引擎"
+                  :options="ttsProviderOptions"
+                  :disabled="disabled"
+                  @change="handleTtsProviderDraftChange"
+                />
+              </div>
+
+              <div v-if="ttsProviders.length" class="field-card" :class="{ 'field-card--full': showEnginePicker }">
                 <span class="field-card__label">聲音</span>
                 <CustomSelect
                   v-model="draftTtsVoice"
@@ -456,6 +472,9 @@ function handleDialogClick(event: MouseEvent): void {
                 />
               </div>
 
+              <small v-if="selectedTtsOffline" class="field-card__hint field-card__hint--warn field-card--full">
+                {{ OFFLINE_ENGINE_NOTICE }}
+              </small>
             </div>
 
             <div class="field-card field-card--full">
@@ -522,28 +541,13 @@ function handleDialogClick(event: MouseEvent): void {
               </div>
             </div>
 
-            <!-- 一般人只需要上面那幾項；引擎名稱這些工作人員才看得懂，收起來。 -->
+            <!-- 一般人只需要上面那幾項；辨識引擎這些工作人員才看得懂，收起來。 -->
             <details class="settings-advanced">
               <summary>進階設定</summary>
               <div class="settings-advanced__body">
-                <div class="field-row">
-                <div class="field-card">
-                  <span class="field-card__label">語音引擎</span>
-                  <CustomSelect
-                    v-model="draftTtsProvider"
-                    aria-label="語音引擎"
-                    :options="ttsProviderOptions"
-                    :disabled="disabled"
-                    @change="handleTtsProviderDraftChange"
-                  />
-                  <small v-if="selectedTtsOffline" class="field-card__hint field-card__hint--warn">
-                    {{ OFFLINE_ENGINE_NOTICE }}
-                  </small>
-                </div>
-
                 <!-- 沒有被授權任何引擎就不顯示：給一個只有「預設」的選單，
                      看起來像壞掉。 -->
-                <div v-if="asrEngines.length" class="field-card">
+                <div v-if="asrEngines.length" class="field-card field-card--full">
                   <span class="field-card__label">語音辨識</span>
                   <CustomSelect
                     v-model="draftAsrProvider"
@@ -554,7 +558,6 @@ function handleDialogClick(event: MouseEvent): void {
                   <small v-if="selectedAsrOffline" class="field-card__hint field-card__hint--warn">
                     {{ OFFLINE_ENGINE_NOTICE }}
                   </small>
-                </div>
                 </div>
 
             <div
